@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
-import { parseTableQuery, buildPrismaArgs } from "@/lib/table/query-params";
+import { parseTableQuery, buildListArgs, applyDisplayOrderPage } from "@/lib/table/query-params";
 import { SUPPLIER_SPEC } from "@/lib/master-data/suppliers/table-spec";
 import { SuppliersClient } from "./suppliers-client";
 
@@ -16,15 +16,15 @@ export default async function SuppliersPage({ searchParams }: Props) {
   }
 
   const state = parseTableQuery(params, SUPPLIER_SPEC);
-  const args = buildPrismaArgs(state, SUPPLIER_SPEC);
+  // Every sortable column is text/select, so the list is sorted in memory by the displayed value.
+  const args = buildListArgs(state, SUPPLIER_SPEC);
+  const where = { ...args.where, deletedAt: null };
 
-  const [rows, total] = await Promise.all([
-    prisma.supplier.findMany({
-      ...args,
-      where: { ...args.where, deletedAt: null },
-    }),
-    prisma.supplier.count({ where: { ...args.where, deletedAt: null } }),
+  const [loadedRows, total] = await Promise.all([
+    prisma.supplier.findMany({ ...args, where }),
+    prisma.supplier.count({ where }),
   ]);
+  const rows = applyDisplayOrderPage(loadedRows, state, SUPPLIER_SPEC);
 
   return (
     <Suspense>

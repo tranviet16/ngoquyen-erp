@@ -158,7 +158,7 @@ export function DeliveryGrid({
   }));
 
   const columns: DataGridColumn<DeliveryGridRow>[] = [
-    { id: "date", title: "Ngày", kind: "text", width: 110, readonly: true },
+    { id: "date", title: "Ngày", kind: "text", sortKind: "date", width: 110, readonly: true },
     { id: "itemLabel", title: "Vật tư", kind: "text", width: 240, readonly: true },
     { id: "qty", title: "SL", kind: "number", width: 100 },
     { id: "unit", title: "ĐVT", kind: "text", width: 80, readonly: true },

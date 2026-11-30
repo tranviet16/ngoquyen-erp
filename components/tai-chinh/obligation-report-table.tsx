@@ -1,9 +1,11 @@
 "use client";
 
+import { useMemo } from "react";
 import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
 import { useGroupedSortableRows } from "@/components/grouped-table/use-grouped-sortable-rows";
 import { formatVND } from "@/lib/utils/format";
 import type { ObligationReportRow } from "@/lib/tai-chinh/state-obligation-report";
+import type { GroupOrder } from "@/lib/table/group-sort";
 
 interface Props {
   rows: ObligationReportRow[];
@@ -18,7 +20,7 @@ const CATEGORY_ORDER = ["thue", "bao_hiem", "khac"];
 
 const n = (v: string) => Number(v);
 
-interface Totals {
+export interface Totals {
   opening: number;
   increase: number;
   decrease: number;
@@ -27,7 +29,7 @@ interface Totals {
 
 const ZERO: Totals = { opening: 0, increase: 0, decrease: 0, closing: 0 };
 
-const sortColumns = {
+export const obligationSortColumns = {
   name: { accessor: (row: ObligationReportRow) => row.name, kind: "text" as const },
   opening: { accessor: (row: ObligationReportRow) => row.opening, kind: "currency" as const },
   increase: { accessor: (row: ObligationReportRow) => row.increase, kind: "currency" as const },
@@ -35,7 +37,33 @@ const sortColumns = {
   closing: { accessor: (row: ObligationReportRow) => row.closing, kind: "currency" as const },
 };
 
-function sum(rows: ObligationReportRow[]): Totals {
+export const obligationGroupKey = (row: ObligationReportRow) => row.category;
+
+/** Blocks move by their total when a money column is sorted (owner decision 30/11/2026). */
+export const OBLIGATION_GROUP_ORDER: GroupOrder = "by-aggregate";
+
+/**
+ * Rows in the default block order (Thuế, Bảo hiểm, Khác). The server orders by category code, so
+ * the blocks are reordered here; a sort then moves whole blocks only on money columns, by total.
+ */
+export function orderByCategoryBlock(rows: readonly ObligationReportRow[]): ObligationReportRow[] {
+  return CATEGORY_ORDER.flatMap((cat) => rows.filter((row) => row.category === cat));
+}
+
+/** Category blocks in the order their rows appear (already sorted), each with its rows. */
+export function categoryBlocks(
+  sortedRows: readonly ObligationReportRow[],
+): { category: string; rows: ObligationReportRow[] }[] {
+  const blocks = new Map<string, ObligationReportRow[]>();
+  for (const row of sortedRows) {
+    const block = blocks.get(row.category);
+    if (block) block.push(row);
+    else blocks.set(row.category, [row]);
+  }
+  return [...blocks].map(([category, blockRows]) => ({ category, rows: blockRows }));
+}
+
+export function obligationTotals(rows: readonly ObligationReportRow[]): Totals {
   return rows.reduce(
     (acc, r) => ({
       opening: acc.opening + n(r.opening),
@@ -48,11 +76,11 @@ function sum(rows: ObligationReportRow[]): Totals {
 }
 
 export function ObligationReportTable({ rows }: Props) {
-  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(
-    rows,
-    sortColumns,
-    (row) => row.category,
-  );
+  const blockRows = useMemo(() => orderByCategoryBlock(rows), [rows]);
+  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(blockRows, obligationSortColumns, obligationGroupKey, {
+    groupOrder: OBLIGATION_GROUP_ORDER,
+  });
+  const blocks = useMemo(() => categoryBlocks(sortedRows), [sortedRows]);
 
   if (rows.length === 0) {
     return (
@@ -62,7 +90,7 @@ export function ObligationReportTable({ rows }: Props) {
     );
   }
 
-  const grand = sum(rows);
+  const grand = obligationTotals(rows);
 
   return (
     <div className="overflow-x-auto rounded-lg border bg-card shadow-sm">
@@ -82,14 +110,14 @@ export function ObligationReportTable({ rows }: Props) {
           </tr>
         </thead>
         <tbody>
-          {CATEGORY_ORDER.map((cat) => {
-            const catRows = sortedRows.filter((r) => r.category === cat);
-            if (catRows.length === 0) return null;
-            const catTotal = sum(catRows);
-            return (
-              <GroupBlock key={cat} label={CATEGORY_LABELS[cat] ?? cat} rows={catRows} totals={catTotal} />
-            );
-          })}
+          {blocks.map(({ category, rows: catRows }) => (
+            <GroupBlock
+              key={category}
+              label={CATEGORY_LABELS[category] ?? category}
+              rows={catRows}
+              totals={obligationTotals(catRows)}
+            />
+          ))}
         </tbody>
         <tfoot>
           <tr className="border-t-[3px] border-indigo-500 bg-indigo-50 font-bold dark:border-indigo-400 dark:bg-indigo-950/60">

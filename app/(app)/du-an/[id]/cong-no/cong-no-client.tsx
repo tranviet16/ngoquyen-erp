@@ -5,6 +5,8 @@ import { useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { PendingDeliveriesNotice } from "@/components/du-an/pending-deliveries-notice";
+import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
+import { useSortableRows, type SortableColumn } from "@/components/sortable-table/use-sortable-rows";
 import { formatNumber } from "@/lib/utils/format";
 import type { PairTotals } from "@/lib/du-an/contract-detail/list-figures";
 import type { PendingSummary } from "@/lib/du-an/project-ledger/supplier-balances";
@@ -36,11 +38,25 @@ const AMOUNT_COLS = [
 
 const CELL = "px-3 py-1.5 border text-right tabular-nums";
 
+/**
+ * Cột sort của bảng: tên NCC, tám cột tiền (chuỗi thập phân gốc) và số phiếu chưa chốt. Ô phiếu chưa chốt
+ * để trống khi bằng 0 nên 0 được coi là ô trống (luôn xếp cuối), đúng như bảng hiển thị.
+ */
+const SORT_COLUMNS: Readonly<Record<string, SortableColumn<ProjectSupplierBalance>>> = {
+  supplier: { accessor: (s) => s.supplierName, kind: "text" },
+  ...Object.fromEntries(
+    AMOUNT_COLS.map(([key]) => [key, { accessor: (s: ProjectSupplierBalance) => s[key], kind: "currency" as const }]),
+  ),
+  pending: { accessor: (s) => (s.pendingCount > 0 ? s.pendingCount : null), kind: "number" },
+};
+
 export function CongNoClient({ projectId, suppliers, options, totals, pending, selected, canOpenSupplierBook }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [navigating, startTransition] = useTransition();
   const filtered = selected.length > 0;
+  // Dòng tổng (`totals`, `pending`) do server tính trên mọi NCC đang lọc; sort chỉ đổi thứ tự dòng NCC.
+  const { sort, sortedRows, toggleSort } = useSortableRows(suppliers, SORT_COLUMNS);
 
   const pushFilter = (next: number[]) => {
     const params = new URLSearchParams(searchParams?.toString());
@@ -103,21 +119,42 @@ export function CongNoClient({ projectId, suppliers, options, totals, pending, s
           <table className="w-full min-w-[1100px] border-collapse text-sm">
             <thead>
               <tr className="bg-muted text-xs font-semibold uppercase tracking-wide">
-                <th rowSpan={2} className="sticky left-0 z-10 min-w-[200px] border bg-muted px-3 py-2 text-left">
-                  Nhà cung cấp
-                </th>
+                <SortableTableHead
+                  column="supplier"
+                  label="Nhà cung cấp"
+                  sort={sort}
+                  onToggle={toggleSort}
+                  rowSpan={2}
+                  className="sticky left-0 z-10 min-w-[200px] border bg-muted"
+                />
                 <th colSpan={4} className="border px-3 py-2 text-center">Thực tế (TT)</th>
                 <th colSpan={4} className="border px-3 py-2 text-center">Hóa đơn (HĐ)</th>
-                <th rowSpan={2} className="min-w-[90px] border px-3 py-2 text-right">Phiếu chưa chốt</th>
+                <SortableTableHead
+                  column="pending"
+                  label="Phiếu chưa chốt"
+                  sort={sort}
+                  onToggle={toggleSort}
+                  align="right"
+                  rowSpan={2}
+                  className="min-w-[90px] border"
+                />
               </tr>
               <tr className="bg-muted text-xs font-semibold uppercase tracking-wide">
                 {AMOUNT_COLS.map(([key, label]) => (
-                  <th key={key} className="min-w-[110px] border px-3 py-2 text-right">{label}</th>
+                  <SortableTableHead
+                    key={key}
+                    column={key}
+                    label={label}
+                    sort={sort}
+                    onToggle={toggleSort}
+                    align="right"
+                    className="min-w-[110px] border"
+                  />
                 ))}
               </tr>
             </thead>
             <tbody>
-              {suppliers.map((s) => (
+              {sortedRows.map((s) => (
                 <tr key={s.supplierId} className="hover:bg-muted/40">
                   <td className="sticky left-0 z-10 border bg-background px-3 py-1.5">
                     <div>

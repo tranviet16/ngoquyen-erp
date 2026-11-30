@@ -1,5 +1,14 @@
 import { describe, it, expect, vi } from "vitest";
-import { parseTableQuery, buildPrismaArgs, buildQueryString } from "../query-params";
+import {
+  parseTableQuery,
+  buildPrismaArgs,
+  buildQueryString,
+  buildListArgs,
+  hasDisplayOrderSort,
+  applyDisplayOrderPage,
+  sortRowsPage,
+  type ComputedSorts,
+} from "../query-params";
 import type { ResourceSpec, TableQueryState } from "../types";
 
 // Spec with FK / nested sort keys for nested orderBy tests
@@ -446,5 +455,244 @@ describe("buildOrderBy — nested dot-notation", () => {
     expect(state.sort).toBeUndefined();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("entity.other"));
     warn.mockRestore();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Whitelist: inherited Object members never pass
+// ---------------------------------------------------------------------------
+
+describe("whitelist ignores inherited Object members", () => {
+  const SPEC_WITH_TIE: ResourceSpec = { ...SPEC, tieBreaker: { col: "id", dir: "asc" } };
+
+  it.each(["constructor:asc", "__proto__:desc", "toString:asc", "hasOwnProperty:desc"])(
+    "?sort=%s falls back to the default sort",
+    (raw) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const state = parseTableQuery(sp({ sort: raw }), SPEC_WITH_TIE);
+      expect(state.sort).toBeUndefined();
+      expect(buildPrismaArgs(state, SPEC_WITH_TIE).orderBy).toEqual([{ createdAt: "desc" }, { id: "asc" }]);
+      expect(buildListArgs(state, SPEC_WITH_TIE).orderBy).toEqual([{ createdAt: "desc" }, { id: "asc" }]);
+      warn.mockRestore();
+    },
+  );
+
+  it("a hand-built state with an inherited sort key still orders by the default", () => {
+    const args = buildPrismaArgs(
+      { search: undefined, sort: { col: "constructor", dir: "asc" }, filters: {}, page: 1, pageSize: 20 },
+      SPEC,
+    );
+    expect(args.orderBy).toEqual([{ createdAt: "desc" }]);
+  });
+
+  it("?filter.constructor and ?filter.__proto__ are ignored", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const state = parseTableQuery(sp({ "filter.constructor": "x", "filter.__proto__": "y" }), SPEC);
+    expect(state.filters).toEqual({});
+    expect(buildPrismaArgs(state, SPEC).where).toEqual({});
+    warn.mockRestore();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildOrderBy — NULL last on nullable keys
+// ---------------------------------------------------------------------------
+
+describe("buildOrderBy — nulls last", () => {
+  const NULLABLE_SPEC: ResourceSpec = {
+    ...SPEC,
+    sortable: { ...SPEC.sortable, endDate: "date", "entity.closedAt": "date" },
+    tieBreaker: { col: "id", dir: "asc" },
+    nullableSortKeys: ["endDate", "entity.closedAt"],
+  };
+  const state = (col: string | undefined, dir: "asc" | "desc"): TableQueryState => ({
+    search: undefined,
+    sort: col ? { col, dir } : undefined,
+    filters: {},
+    page: 1,
+    pageSize: 20,
+  });
+
+  it.each(["asc", "desc"] as const)("nullable key %s → { sort, nulls: 'last' }", (dir) => {
+    expect(buildPrismaArgs(state("endDate", dir), NULLABLE_SPEC).orderBy).toEqual([
+      { endDate: { sort: dir, nulls: "last" } },
+      { id: "asc" },
+    ]);
+  });
+
+  it("nested nullable key nests the null policy at the leaf", () => {
+    expect(buildPrismaArgs(state("entity.closedAt", "desc"), NULLABLE_SPEC).orderBy).toEqual([
+      { entity: { closedAt: { sort: "desc", nulls: "last" } } },
+      { id: "asc" },
+    ]);
+  });
+
+  it("NOT NULL keys keep a plain direction (Prisma rejects a null policy there)", () => {
+    expect(buildPrismaArgs(state("balance", "desc"), NULLABLE_SPEC).orderBy).toEqual([
+      { balance: "desc" },
+      { id: "asc" },
+    ]);
+    expect(buildPrismaArgs(state(undefined, "asc"), NULLABLE_SPEC).orderBy).toEqual([
+      { createdAt: "desc" },
+      { id: "asc" },
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// In-memory display-order sorting
+// ---------------------------------------------------------------------------
+
+describe("in-memory display-order sort", () => {
+  const VI_ORDER = ["an", "Ánh", "ânh", "Bình", "DA2", "DA10", "Dung", "Đức", "Vũ", "Zebra"];
+  // Scrambled on purpose; ids follow this load order so tie order is visible.
+  const SCRAMBLED = ["Zebra", "DA10", "ânh", null, "Vũ", "an", "Đức", "", "Bình", "DA2", "Ánh", "Dung"];
+  const STATUSES = ["paused", "active", "completed", "archived"];
+  type Row = { id: number; name: string | null; status: string; amount: number; entity: { name: string } | null };
+  const ROWS: Row[] = SCRAMBLED.map((name, index) => ({
+    id: index + 1,
+    name,
+    status: STATUSES[index % STATUSES.length],
+    amount: index,
+    entity: name ? { name } : null,
+  }));
+
+  const TEXT_SPEC: ResourceSpec = {
+    searchableColumns: ["name"],
+    sortable: { name: "string", status: "string", amount: "number", "entity.name": "string", "items._count": "number" },
+    filterable: {},
+    defaultSort: { col: "name", dir: "asc" },
+    tieBreaker: { col: "id", dir: "asc" },
+    // Label order: active "Đang thi công" < completed "Hoàn thành" < paused "Tạm dừng"; "archived" unknown.
+    displayOrder: { status: ["active", "completed", "paused"] },
+    defaultPageSize: 20,
+  };
+  const state = (col: string | undefined, dir: "asc" | "desc", page = 1, pageSize = 20): TableQueryState => ({
+    search: undefined,
+    sort: col ? { col, dir } : undefined,
+    filters: {},
+    page,
+    pageSize,
+  });
+  const names = (rows: readonly Row[]) => rows.map((row) => row.name);
+
+  it("orders text in Vietnamese natural order with empties last", () => {
+    expect(names(applyDisplayOrderPage(ROWS, state("name", "asc"), TEXT_SPEC))).toEqual([...VI_ORDER, null, ""]);
+  });
+
+  it("descending is the exact reverse for values and keeps empties last", () => {
+    expect(names(applyDisplayOrderPage(ROWS, state("name", "desc"), TEXT_SPEC))).toEqual([
+      ...[...VI_ORDER].reverse(),
+      null,
+      "",
+    ]);
+  });
+
+  it.each(["asc", "desc"] as const)("text pages (%s) are seamless: no duplicates, no gaps", (dir) => {
+    const full = applyDisplayOrderPage(ROWS, state("name", dir), TEXT_SPEC);
+    const pages = [1, 2, 3].map((page) => applyDisplayOrderPage(ROWS, state("name", dir, page, 5), TEXT_SPEC));
+    expect(pages.map((rows) => rows.length)).toEqual([5, 5, 2]);
+    expect(pages.flat()).toEqual(full);
+    expect(new Set(pages.flat().map((row) => row.id)).size).toBe(ROWS.length);
+    expect(applyDisplayOrderPage(ROWS, state("name", dir, 4, 5), TEXT_SPEC)).toEqual([]);
+  });
+
+  it("select pages with many ties stay seamless (ties keep load order)", () => {
+    const full = applyDisplayOrderPage(ROWS, state("status", "asc"), TEXT_SPEC);
+    const pages = [1, 2, 3, 4].map((page) => applyDisplayOrderPage(ROWS, state("status", "asc", page, 3), TEXT_SPEC));
+    expect(pages.flat()).toEqual(full);
+    expect(new Set(pages.flat().map((row) => row.id)).size).toBe(ROWS.length);
+  });
+
+  it("select keys order by label rank; unknown values last in both directions", () => {
+    const asc = applyDisplayOrderPage(ROWS, state("status", "asc"), TEXT_SPEC);
+    expect(asc.map((row) => `${row.status}#${row.id}`)).toEqual([
+      "active#2", "active#6", "active#10",
+      "completed#3", "completed#7", "completed#11",
+      "paused#1", "paused#5", "paused#9",
+      "archived#4", "archived#8", "archived#12",
+    ]);
+    const desc = applyDisplayOrderPage(ROWS, state("status", "desc"), TEXT_SPEC);
+    expect(desc.map((row) => row.status)).toEqual([
+      "paused", "paused", "paused", "completed", "completed", "completed",
+      "active", "active", "active", "archived", "archived", "archived",
+    ]);
+  });
+
+  it("relation keys read the nested path from the loaded row (fk sort)", () => {
+    const asc = applyDisplayOrderPage(ROWS, state("entity.name", "asc"), TEXT_SPEC);
+    expect(asc.map((row) => row.entity?.name ?? null)).toEqual([...VI_ORDER, null, null]);
+  });
+
+  it("warns in development when a relation key's relation was not loaded", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const flat = ROWS.map(({ id, name }) => ({ id, name }));
+    applyDisplayOrderPage(flat, state("entity.name", "asc"), TEXT_SPEC);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('relation "entity"'));
+    warn.mockRestore();
+  });
+
+  it("the default sort runs in memory when it is a text key", () => {
+    expect(hasDisplayOrderSort(state(undefined, "asc"), TEXT_SPEC)).toBe(true);
+    expect(names(applyDisplayOrderPage(ROWS, state(undefined, "asc"), TEXT_SPEC))).toEqual([...VI_ORDER, null, ""]);
+  });
+
+  it("number/date keys stay in the database: rows come back untouched", () => {
+    expect(hasDisplayOrderSort(state("amount", "desc"), TEXT_SPEC)).toBe(false);
+    const result = applyDisplayOrderPage(ROWS, state("amount", "desc"), TEXT_SPEC);
+    expect(result).toEqual(ROWS);
+    expect(result).not.toBe(ROWS);
+  });
+
+  it("computed keys sort by the page-supplied displayed value, not the database", () => {
+    type Counted = { id: number; _count: { items: number } };
+    const rows: Counted[] = [
+      { id: 1, _count: { items: 3 } },
+      { id: 2, _count: { items: 4 } },
+      { id: 3, _count: { items: 0 } },
+    ];
+    const computed: ComputedSorts<Counted> = { "items._count": { kind: "number", value: (row) => row._count.items } };
+    expect(hasDisplayOrderSort(state("items._count", "asc"), TEXT_SPEC)).toBe(false);
+    expect(hasDisplayOrderSort(state("items._count", "asc"), TEXT_SPEC, computed)).toBe(true);
+    const ids = (dir: "asc" | "desc") =>
+      applyDisplayOrderPage(rows, state("items._count", dir), TEXT_SPEC, computed).map((row) => row.id);
+    expect(ids("asc")).toEqual([3, 1, 2]);
+    expect(ids("desc")).toEqual([2, 1, 3]);
+  });
+
+  it("an inherited sort key resolves to the default sort, not a memory plan", () => {
+    const spec: ResourceSpec = { ...TEXT_SPEC, defaultSort: { col: "amount", dir: "asc" } };
+    expect(hasDisplayOrderSort(state("constructor", "asc"), spec)).toBe(false);
+    expect(applyDisplayOrderPage(ROWS, state("__proto__", "desc"), spec)).toEqual(ROWS);
+    expect(buildListArgs(state("constructor", "asc"), spec).orderBy).toEqual([{ amount: "asc" }, { id: "asc" }]);
+  });
+
+  it("buildListArgs loads every row in tie-breaker order for memory sorts", () => {
+    expect(buildListArgs(state("name", "asc", 3, 5), TEXT_SPEC)).toEqual({
+      where: {},
+      orderBy: [{ id: "asc" }],
+      skip: undefined,
+      take: undefined,
+    });
+  });
+
+  it("buildListArgs pages in the database for number/date sorts", () => {
+    expect(buildListArgs(state("amount", "desc", 3, 5), TEXT_SPEC)).toEqual({
+      where: {},
+      orderBy: [{ amount: "desc" }, { id: "asc" }],
+      skip: 10,
+      take: 5,
+    });
+  });
+
+  it("buildListArgs falls back to id asc when the spec has no tie-breaker", () => {
+    const noTie: ResourceSpec = { ...TEXT_SPEC, tieBreaker: undefined };
+    expect(buildListArgs(state("name", "asc"), noTie).orderBy).toEqual([{ id: "asc" }]);
+  });
+
+  it("sortRowsPage sorts with the shared comparator then slices", () => {
+    const rows = ["b", "a", "c", "đ", "d"].map((name, index) => ({ id: index, name }));
+    expect(sortRowsPage(rows, (row) => row.name, "asc", "text", 2, 2).map((row) => row.name)).toEqual(["c", "d"]);
+    expect(sortRowsPage(rows, (row) => row.name, "desc", "text", 1, 2).map((row) => row.name)).toEqual(["đ", "d"]);
   });
 });

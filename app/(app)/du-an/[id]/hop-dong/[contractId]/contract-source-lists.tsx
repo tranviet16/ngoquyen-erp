@@ -2,28 +2,29 @@
  * Phần 3 "Ba danh sách": lấy hàng / lấy hóa đơn / chuyển tiền (NCC, đội) hoặc nghiệm thu / hóa đơn đã
  * xuất / đã nhận (CĐT), mỗi danh sách có dòng tổng, ghi nguồn và link "Sửa ở sổ gốc". Người không có
  * quyền xem sổ công nợ chỉ thấy các tổng.
+ *
+ * Mỗi danh sách khai báo cột (tiêu đề + kiểu) và truyền giá trị gốc của từng ô (chuỗi thập phân, ngày
+ * `YYYY-MM-DD`) sang bảng client `SourceListTable`: sort chạy trên giá trị gốc, format chỉ lúc hiển thị.
  */
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDate, formatNumber } from "@/lib/utils/format";
+import { formatNumber } from "@/lib/utils/format";
+import { MISSING_INVOICE_NO_LABEL } from "@/lib/du-an/contract-detail/invoice-grouping";
 import type { ContractFigures } from "@/lib/du-an/contract-detail/types";
+import { SourceListTable, type SourceColumn, type SourceRow } from "./contract-source-list-table";
 
 interface ListProps {
   title: string;
   source: string;
   editHref: string;
-  heads: string[];
-  /** Cột số (căn phải) tính từ cuối. */
-  numericCols: number;
-  rows: ReactNode[][];
+  columns: SourceColumn[];
+  rows: SourceRow[];
   total: ReactNode[];
   note?: ReactNode;
   emptyText: string;
 }
 
-function SourceList({ title, source, editHref, heads, numericCols, rows, total, note, emptyText }: ListProps) {
-  const isNum = (i: number) => i >= heads.length - numericCols;
+function SourceList({ title, source, editHref, columns, rows, total, note, emptyText }: ListProps) {
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -33,28 +34,17 @@ function SourceList({ title, source, editHref, heads, numericCols, rows, total, 
         </span>
       </div>
       {note && <p className="text-xs text-muted-foreground">{note}</p>}
-      <Table className="min-w-0">
-        <TableHeader>
-          <TableRow>{heads.map((h, i) => <TableHead key={h} className={isNum(i) ? "text-right" : ""}>{h}</TableHead>)}</TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.length === 0 ? (
-            <TableRow><TableCell colSpan={heads.length} className="text-center text-muted-foreground">{emptyText}</TableCell></TableRow>
-          ) : (
-            rows.map((r, ri) => (
-              <TableRow key={ri}>{r.map((c, i) => <TableCell key={i} className={isNum(i) ? "text-right tabular-nums" : ""}>{c}</TableCell>)}</TableRow>
-            ))
-          )}
-        </TableBody>
-        <TableFooter>
-          <TableRow className="font-semibold">{total.map((c, i) => <TableCell key={i} className={isNum(i) ? "text-right tabular-nums" : ""}>{c}</TableCell>)}</TableRow>
-        </TableFooter>
-      </Table>
+      <SourceListTable columns={columns} rows={rows} total={total} emptyText={emptyText} />
     </div>
   );
 }
 
 const n = (v: string | null | undefined) => formatNumber(v ?? null);
+
+const dateCol = (head: string): SourceColumn => ({ head, kind: "date" });
+const textCol = (head: string): SourceColumn => ({ head, kind: "text" });
+const numberCol = (head: string): SourceColumn => ({ head, kind: "number" });
+const moneyCol = (head: string): SourceColumn => ({ head, kind: "currency" });
 
 interface Props {
   projectId: number;
@@ -71,20 +61,20 @@ export function ContractSourceLists({ projectId, figures, ledgerDetailHidden }: 
         <h3 className="font-semibold">Nghiệm thu, hóa đơn, tiền nhận</h3>
         <SourceList
           title="Lũy kế nghiệm thu (gồm VAT)" source="tab Nghiệm thu" editHref={`${base}/nghiem-thu`} emptyText="Chưa có nghiệm thu có giá trị CĐT."
-          heads={["Ngày", "Đợt", "Hạng mục", "Giá trị CĐT"]} numericCols={1}
-          rows={c.lists.nghiemThu.map((r) => [formatDate(r.acceptedAt), r.acceptanceBatch ?? "", r.checkItem, n(r.amount)])}
+          columns={[dateCol("Ngày"), textCol("Đợt"), textCol("Hạng mục"), moneyCol("Giá trị CĐT")]}
+          rows={c.lists.nghiemThu.map((r) => ({ key: r.id, cells: [r.acceptedAt, r.acceptanceBatch, r.checkItem, r.amount] }))}
           total={["Tổng", "", "", n(c.nghiemThu)]}
         />
         <SourceList
           title="Hóa đơn đã xuất" source="sổ hóa đơn xuất CĐT" editHref={`${base}/hop-dong/hoa-don-cdt`} emptyText="Chưa có hóa đơn xuất CĐT."
-          heads={["Ngày", "Ký hiệu", "Số HĐ", "Chưa VAT", "VAT", "Tổng"]} numericCols={3}
-          rows={c.lists.hoaDonXuat.map((r) => [formatDate(r.invoiceDate), r.invoiceSymbol ?? "", r.invoiceNo, n(r.amountVnd), n(r.vatVnd), n(r.total)])}
+          columns={[dateCol("Ngày"), textCol("Ký hiệu"), textCol("Số HĐ"), moneyCol("Chưa VAT"), moneyCol("VAT"), moneyCol("Tổng")]}
+          rows={c.lists.hoaDonXuat.map((r) => ({ key: r.id, cells: [r.invoiceDate, r.invoiceSymbol, r.invoiceNo, r.amountVnd, r.vatVnd, r.total] }))}
           total={["Tổng", "", "", "", "", n(c.hoaDonXuat)]}
         />
         <SourceList
           title="Đã nhận từ CĐT" source="tab Dòng tiền 3 bên (CĐT → công ty trừ công ty → CĐT)" editHref={`${base}/dong-tien-3-ben`} emptyText="Chưa có dòng tiền CĐT."
-          heads={["Ngày", "Bên trả", "Bên nhận", "Số tiền"]} numericCols={1}
-          rows={c.lists.daNhan.map((r) => [formatDate(r.date), r.payerName ?? "", r.payeeName ?? "", n(r.signedAmount)])}
+          columns={[dateCol("Ngày"), textCol("Bên trả"), textCol("Bên nhận"), moneyCol("Số tiền")]}
+          rows={c.lists.daNhan.map((r) => ({ key: r.id, cells: [r.date, r.payerName, r.payeeName, r.signedAmount] }))}
           total={["Tổng", "", "", n(c.daNhan)]}
         />
       </section>
@@ -124,21 +114,22 @@ export function ContractSourceLists({ projectId, figures, ledgerDetailHidden }: 
       <h3 className="font-semibold">Lấy hàng, hóa đơn, chuyển tiền</h3>
       <SourceList
         title="Lấy hàng" source={source} editHref={editHref} emptyText="Chưa có dòng lấy hàng."
-        heads={["Ngày", "Loại", "Nội dung", "Số lượng", "Thành tiền (TT)"]} numericCols={2}
-        rows={lists.layHang.map((r) => [formatDate(r.date), r.typeLabel, r.itemName ?? r.content ?? "", n(r.qty), n(r.amount)])}
+        columns={[dateCol("Ngày"), textCol("Loại"), textCol("Nội dung"), numberCol("Số lượng"), moneyCol("Thành tiền (TT)")]}
+        rows={lists.layHang.map((r) => ({ key: r.id, cells: [r.date, r.typeLabel, r.itemName ?? r.content, r.qty, r.amount] }))}
         total={["Tổng", `trong đó thuế HĐ: ${n(t.thueHd)}`, "", "", n(t.layHang)]}
       />
       <SourceList
         title="Lấy hóa đơn" source={source} editHref={editHref} emptyText="Chưa có hóa đơn."
         note={lists.hoaDonMissingNoCount > 0 ? `${lists.hoaDonMissingNoCount} dòng chưa ghi số HĐ.` : undefined}
-        heads={["Số HĐ", "Ngày HĐ", "Số dòng", "Giá trị HĐ"]} numericCols={2}
-        rows={lists.hoaDon.map((g) => [g.label, formatDate(g.invoiceDate), String(g.rows.length), n(g.total)])}
+        // Nhóm chưa ghi số HĐ hiện nhãn "Chưa ghi số HĐ" nhưng sort như ô trống (luôn cuối), không xen giữa các số HĐ.
+        columns={[{ head: "Số HĐ", kind: "text", empty: MISSING_INVOICE_NO_LABEL }, dateCol("Ngày HĐ"), numberCol("Số dòng"), moneyCol("Giá trị HĐ")]}
+        rows={lists.hoaDon.map((g) => ({ key: g.key, cells: [g.invoiceNo, g.invoiceDate, g.rows.length, g.total] }))}
         total={["Tổng", "", "", n(t.hoaDon)]}
       />
       <SourceList
         title="Chuyển tiền" source={source} editHref={editHref} emptyText="Chưa có lần chuyển tiền."
-        heads={["Ngày", "Loại", "Nội dung", "Theo TT", "Theo HĐ"]} numericCols={2}
-        rows={lists.chuyenTien.map((r) => [formatDate(r.date), r.typeLabel, r.content ?? "", n(r.amountTt), n(r.amountHd)])}
+        columns={[dateCol("Ngày"), textCol("Loại"), textCol("Nội dung"), moneyCol("Theo TT"), moneyCol("Theo HĐ")]}
+        rows={lists.chuyenTien.map((r) => ({ key: r.id, cells: [r.date, r.typeLabel, r.content, r.amountTt, r.amountHd] }))}
         total={["Tổng", "", "", n(t.chuyenTienTt), n(t.chuyenTienHd)]}
       />
     </section>

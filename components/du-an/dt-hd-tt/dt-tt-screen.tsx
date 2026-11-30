@@ -7,22 +7,31 @@
  *   - Phần II: mỗi đầu mối mang neo `#dm-{id}` (dòng "đầu mối cần chú ý" của Tổng quan), "chưa chốt" link tới lọc
  *     chưa chốt của Đầu mối; thực tế nhập chưa gắn đầu mối link tới Thực tế nhập lọc "không đầu mối";
  *   - Phần III: chênh bằng `phanIIIDiff` (cùng phép tính bản in); dự toán chưa có loại link tới Dự toán `loai=thieu`.
+ * Mỗi bảng có sort ba trạng thái riêng ở hàng đầu cột (quy tắc nhóm ở dt-tt-screen-sort.ts): Phần I cột tiền xếp
+ * nhóm theo tổng nhóm, cột khác chỉ xếp dòng trong nhóm; Phần II xếp đầu mối trong khối A / B / C; Phần III chỉ xếp
+ * dòng chi tiết trong khoản cộng của nó. Dòng nhóm, dòng cộng, dòng tổng và trạng thái mở nhóm (theo mã nhóm) giữ
+ * nguyên. Bản in không sort.
  * Hook đo: `data-dt-tt-screen` (+ `data-phan-ii-rows`), `data-dt-tt-jump`, `data-dt-tt-group` (+ `data-open`),
  * `data-dt-tt-counterparty`.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
 import type { DtTtReport, PhanIGroup, PhanIIRow } from "@/lib/du-an/dt-hd-tt/dt-tt-report";
 import { phanIIIDiff } from "@/lib/du-an/dt-hd-tt/overview";
 import type { PhanIIIReport } from "@/lib/du-an/dt-hd-tt/phan-iii";
 import {
   dauMoiQuery, DT_TT_ANCHORS, dtTtCounterpartyAnchor, DU_TOAN_KINDLESS, duToanQuery, NONE_FILTER_VALUE, screenHref, thucTeNhapQuery, UNSETTLED_ACTUAL,
 } from "@/lib/du-an/dt-hd-tt/screen-links";
+import { nextSortState, type SortSelection } from "@/lib/table/sort-state";
 import { cn } from "@/lib/utils";
 import { BrokenTieOut } from "./dt-hd-screen-block";
-import { money, moneyOrZero, pct, qty, ReportTable, TD, TD_NUM, TH } from "./report-bits";
+import {
+  PHAN_I_COLUMNS, PHAN_II_COLUMNS, PHAN_III_COLUMNS, sortPhanII, sortPhanIGroups, sortPhanIIIRows,
+} from "./dt-tt-screen-sort";
+import { money, moneyOrZero, pct, qty, ReportTable, TD, TD_NUM, TH_SORT } from "./report-bits";
 
 const JUMPS = [
   { anchor: DT_TT_ANCHORS.phanI, label: "Phần I", title: "Vật tư chính" },
@@ -32,11 +41,31 @@ const JUMPS = [
 /** Chừa chỗ cho thanh nhảy dính khi nhảy tới neo. */
 const SECTION = "scroll-mt-14 space-y-1";
 const LINK = "underline underline-offset-2 hover:text-foreground";
-const PHAN_I_HEAD = ["Vật tư", "ĐVT", "KL dự toán", "KL thực nhận", "Đơn giá DT", "Đơn giá TT (chưa VAT)", "Giá trị DT", "Giá trị TT (chưa VAT)", "Chênh DT − TT", "Do KL", "Do đơn giá"];
 const checkLabelOf = (rowLabel: string) => `Phần I ${rowLabel}: do KL + do đơn giá = chênh`;
 const negative = (v: number | null) => v !== null && Math.round(v) < 0;
 
-function PhanIGroupRows({ g, open, onToggle }: { g: PhanIGroup; open: boolean; onToggle: () => void }) {
+/** Sort ba trạng thái của một bảng: trạng thái hiện tại và thao tác bấm đầu cột. */
+function useSortSelection(): [SortSelection, (column: string) => void] {
+  const [sort, setSort] = useState<SortSelection>({ mode: "default" });
+  return [sort, (column) => setSort((current) => nextSortState(column, current))];
+}
+
+/** Hàng đầu cột sort được của một bảng màn hình (bản in giữ đầu cột thường của nó). */
+function SortHeadRow({ columns, sort, onToggle }: { columns: readonly { id: string; label: string }[]; sort: SortSelection; onToggle: (column: string) => void }) {
+  return (
+    <tr>
+      {columns.map((c) => <SortableTableHead key={c.id} column={c.id} label={c.label} sort={sort} onToggle={onToggle} className={TH_SORT} />)}
+    </tr>
+  );
+}
+
+function PhanIGroupRows({ g, open, onToggle, rowKeys }: {
+  g: PhanIGroup;
+  open: boolean;
+  onToggle: () => void;
+  /** Keys from each row's source position, so a row keeps its identity when a sort moves it. */
+  rowKeys: ReadonlyMap<PhanIGroup["rows"][number], string>;
+}) {
   return (
     <>
       <tr className="bg-muted/30 font-medium" data-dt-tt-group={g.groupCodeId} data-open={open ? "true" : "false"}>
@@ -53,7 +82,7 @@ function PhanIGroupRows({ g, open, onToggle }: { g: PhanIGroup; open: boolean; o
         <td className={TD} colSpan={2} />
       </tr>
       {open && g.rows.map((r, i) => (
-        <tr key={`${g.groupCodeId}-${i}`} className={r.groupOnly ? "text-muted-foreground" : undefined}>
+        <tr key={rowKeys.get(r) ?? `${g.groupCodeId}-${i}`} className={r.groupOnly ? "text-muted-foreground" : undefined}>
           <td className={`${TD} ${r.groupOnly ? "pl-8" : "pl-6"}`}>{r.label}</td>
           <td className={TD}>{r.unit}</td>
           <td className={TD_NUM}>{qty(r.qtyDt)}</td>
@@ -85,6 +114,13 @@ function PhanI({ report }: { report: DtTtReport }) {
       return next;
     });
   const allOpen = report.phanI.length > 0 && report.phanI.every((g) => open.has(g.groupCodeId));
+  const [sort, toggleSort] = useSortSelection();
+  const groups = useMemo(() => sortPhanIGroups(report.phanI, sort), [report.phanI, sort]);
+  const rowKeys = useMemo(() => {
+    const keys = new Map<PhanIGroup["rows"][number], string>();
+    for (const g of report.phanI) g.rows.forEach((r, i) => keys.set(r, `${g.groupCodeId}-${i}`));
+    return keys;
+  }, [report.phanI]);
   return (
     <section id={DT_TT_ANCHORS.phanI} className={SECTION}>
       <div className="flex flex-wrap items-center gap-2">
@@ -98,8 +134,8 @@ function PhanI({ report }: { report: DtTtReport }) {
       {report.phanI.length === 0 ? (
         <p className="text-xs text-muted-foreground">Chưa có mã nhóm nào đánh dấu là vật tư chính.</p>
       ) : (
-        <ReportTable head={<tr>{PHAN_I_HEAD.map((h) => <th key={h} className={TH}>{h}</th>)}</tr>}>
-          {report.phanI.map((g) => <PhanIGroupRows key={g.groupCodeId} g={g} open={open.has(g.groupCodeId)} onToggle={() => toggle(g.groupCodeId)} />)}
+        <ReportTable head={<SortHeadRow columns={PHAN_I_COLUMNS} sort={sort} onToggle={toggleSort} />}>
+          {groups.map((g) => <PhanIGroupRows key={g.groupCodeId} g={g} open={open.has(g.groupCodeId)} onToggle={() => toggle(g.groupCodeId)} rowKeys={rowKeys} />)}
         </ReportTable>
       )}
       {report.checks.length > 0 && broken.length === 0 ? (
@@ -140,12 +176,12 @@ function PhanIIRows({ projectId, title, rows, total, note }: { projectId: number
 }
 
 function PhanII({ projectId, report }: { projectId: number; report: DtTtReport }) {
-  const p = report.phanII;
-  const head = <tr>{["Đầu mối", "Dự toán chưa VAT", "Dự toán gồm VAT", "Thực tế gồm VAT", "Chênh DT − TT"].map((h) => <th key={h} className={TH}>{h}</th>)}</tr>;
+  const [sort, toggleSort] = useSortSelection();
+  const p = useMemo(() => sortPhanII(report.phanII, sort), [report.phanII, sort]);
   return (
     <section id={DT_TT_ANCHORS.phanII} className={SECTION}>
       <h3 className="text-sm font-semibold">Phần II. Theo đầu mối</h3>
-      <ReportTable head={head}>
+      <ReportTable head={<SortHeadRow columns={PHAN_II_COLUMNS} sort={sort} onToggle={toggleSort} />}>
         <PhanIIRows projectId={projectId} title="A. Nhà cung cấp" rows={p.a} total={p.totalA} />
         <PhanIIRows projectId={projectId} title="B. Tổ nhân công" rows={p.b} total={p.totalB} />
         <tr className="font-semibold">
@@ -168,12 +204,13 @@ function PhanII({ projectId, report }: { projectId: number; report: DtTtReport }
 
 function PhanIII({ projectId, report }: { projectId: number; report: PhanIIIReport }) {
   const strong = new Set(["direct", "indirect", "beforeTax", "total"]);
-  const head = <tr>{["Khoản mục chi phí", "Tỷ lệ", "Dự toán", "Thực tế", "Chênh DT − TT"].map((h) => <th key={h} className={TH}>{h}</th>)}</tr>;
+  const [sort, toggleSort] = useSortSelection();
+  const rows = useMemo(() => sortPhanIIIRows(report.rows, sort), [report.rows, sort]);
   return (
     <section id={DT_TT_ANCHORS.phanIII} className={SECTION}>
       <h3 className="text-sm font-semibold">Phần III. Tổng hợp theo cấp chi phí</h3>
-      <ReportTable head={head}>
-        {report.rows.map((r) => {
+      <ReportTable head={<SortHeadRow columns={PHAN_III_COLUMNS} sort={sort} onToggle={toggleSort} />}>
+        {rows.map((r) => {
           const diff = phanIIIDiff(r);
           return (
             <tr key={r.key} className={strong.has(r.key) ? "font-semibold" : undefined}>

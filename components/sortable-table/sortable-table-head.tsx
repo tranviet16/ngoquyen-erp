@@ -10,6 +10,11 @@ interface SortableTableHeadProps extends Omit<React.ComponentProps<"th">, "child
   sort: SortSelection;
   onToggle: (column: string) => void;
   align?: "left" | "center" | "right";
+  /**
+   * Screen-reader name when the visible label repeats under several header groups
+   * (for example "Còn nợ" under both TT and HĐ). Defaults to `label`.
+   */
+  srLabel?: string;
 }
 
 export function SortableTableHead({
@@ -18,6 +23,8 @@ export function SortableTableHead({
   sort,
   onToggle,
   align = "left",
+  srLabel,
+  title,
   className,
   ...props
 }: SortableTableHeadProps) {
@@ -45,8 +52,9 @@ export function SortableTableHead({
           align === "left" && "justify-start text-left",
           active ? "text-foreground" : "text-muted-foreground",
         )}
-        aria-label={`Sắp xếp theo ${label}. ${stateLabel}. Kích hoạt để chuyển sang ${nextAction}.`}
-        title={stateLabel}
+        aria-label={`Sắp xếp theo ${srLabel ?? label}. ${stateLabel}. Kích hoạt để chuyển sang ${nextAction}.`}
+        // The button covers the whole cell, so a column hint (formula, note) must live on it too.
+        title={title ? `${title}\n${stateLabel}` : stateLabel}
       >
         <span className="print:hidden">{label}</span>
         <Icon className="size-3 shrink-0 print:hidden" aria-hidden />

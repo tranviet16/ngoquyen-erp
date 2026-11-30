@@ -1,36 +1,46 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { stableSemanticSort, type SemanticKind } from "@/lib/table/semantic-compare";
+import { sortGroupedRows, type GroupOrder, type GroupSortColumn } from "@/lib/table/group-sort";
 import { nextSortState, type SortSelection } from "@/lib/table/sort-state";
 
-interface GroupedColumn<T> {
-  accessor: (row: T) => unknown;
-  kind?: SemanticKind;
+export type GroupedSortColumn<T> = GroupSortColumn<T>;
+
+export interface GroupedSortOptions {
+  /**
+   * How groups react to a numeric-column sort: one order for every level or one per level.
+   * Defaults to `by-aggregate` (groups move by their total). Use `fixed` for groups that follow a
+   * paper form or the team workbook.
+   */
+  groupOrder?: GroupOrder | readonly GroupOrder[];
 }
 
+/**
+ * Three-state column sort for grouped reports. `groupKey` returns one key (single level) or the
+ * group path from the outermost level inwards. Rows of a group do not need to be contiguous.
+ */
 export function useGroupedSortableRows<T>(
   rows: readonly T[],
-  columns: Readonly<Record<string, GroupedColumn<T>>>,
-  groupKey: (row: T) => string,
+  columns: Readonly<Record<string, GroupedSortColumn<T>>>,
+  groupKey: (row: T) => string | readonly string[],
+  options: GroupedSortOptions = {},
 ) {
   const [sort, setSort] = useState<SortSelection>({ mode: "default" });
+  const { groupOrder } = options;
   const sortedRows = useMemo(() => {
     if (sort.mode === "default") return [...rows];
     const column = columns[sort.col];
     if (!column) return [...rows];
-
-    const result: T[] = [];
-    let start = 0;
-    while (start < rows.length) {
-      const key = groupKey(rows[start]);
-      let end = start + 1;
-      while (end < rows.length && groupKey(rows[end]) === key) end += 1;
-      result.push(...stableSemanticSort(rows.slice(start, end), column.accessor, sort.mode, column.kind));
-      start = end;
-    }
-    return result;
-  }, [columns, groupKey, rows, sort]);
+    return sortGroupedRows(rows, {
+      groupPath: (row) => {
+        const key = groupKey(row);
+        return typeof key === "string" ? [key] : key;
+      },
+      column,
+      mode: sort.mode,
+      groupOrder,
+    });
+  }, [columns, groupKey, groupOrder, rows, sort]);
 
   return {
     sort,

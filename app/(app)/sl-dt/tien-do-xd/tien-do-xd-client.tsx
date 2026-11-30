@@ -2,6 +2,7 @@
 
 import type { TienDoXdLotRow } from "@/lib/sl-dt/report-service";
 import { cleanHierarchyLabel, hasHierarchyLabel } from "@/lib/sl-dt/hierarchy";
+import { SL_DT_GROUP_ORDER, slDtGroupPath } from "@/lib/sl-dt/grouped-sort";
 import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
 import { useGroupedSortableRows } from "@/components/grouped-table/use-grouped-sortable-rows";
 
@@ -22,11 +23,9 @@ export function TienDoXdClient({ rows }: { rows: TienDoXdLotRow[] }) {
   const sortableColumns = Object.fromEntries(
     columns.map((column) => [column.key, { accessor: (row: TienDoXdLotRow) => row[column.key], kind: "text" as const }]),
   );
-  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(
-    rows,
-    sortableColumns,
-    (row) => `${row.phaseCode}\u0000${row.groupCode}`,
-  );
+  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(rows, sortableColumns, slDtGroupPath, {
+    groupOrder: SL_DT_GROUP_ORDER,
+  });
 
   if (rows.length === 0) {
     return (

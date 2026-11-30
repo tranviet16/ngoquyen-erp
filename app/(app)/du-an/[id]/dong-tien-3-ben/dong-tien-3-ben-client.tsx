@@ -145,7 +145,7 @@ export function DongTien3BenClient({ projectId, initialData, summary, canCreate,
   }));
 
   const columns: DataGridColumn<CfGridRow>[] = [
-    { id: "date", title: "Ngày", kind: "text", width: 100, readonly: true },
+    { id: "date", title: "Ngày", kind: "text", sortKind: "date", width: 100, readonly: true },
     { id: "flowDirection", title: "Chiều GD", kind: "text", width: 120, readonly: true },
     { id: "category", title: "Phân loại", kind: "text", width: 110, readonly: true },
     { id: "payerName", title: "Bên TT", kind: "text", width: 140, readonly: adminEditable<CfGridRow>(true) },

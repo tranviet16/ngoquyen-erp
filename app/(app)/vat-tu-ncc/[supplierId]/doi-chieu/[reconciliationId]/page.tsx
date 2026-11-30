@@ -91,7 +91,8 @@ export default async function ReconDetailPage({ params, searchParams }: Props) {
     unitPrice: { accessor: (row) => row.unitPrice, kind: "number" },
     amount: { accessor: (row) => row.amount, kind: "currency" },
   };
-  const sort = (!view.signedBySupplier || isMonthView) && sortCol && layHangColumns[sortCol] && (sortDir === "asc" || sortDir === "desc")
+  // Own-key check: `?sort=constructor:asc` must not match an inherited Object member.
+  const sort = (!view.signedBySupplier || isMonthView) && sortCol && Object.hasOwn(layHangColumns, sortCol) && (sortDir === "asc" || sortDir === "desc")
     ? toSortSelection(sortCol, sortDir)
     : { mode: "default" } as const;
   const activeColumn = sort.mode === "default" ? undefined : layHangColumns[sort.col];

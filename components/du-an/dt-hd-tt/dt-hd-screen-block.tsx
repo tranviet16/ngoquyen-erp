@@ -2,12 +2,15 @@
  * Một khối đầu mối trên màn DT-HĐ (phần của dt-hd-screen.tsx): dòng tóm tắt (bấm để mở) và, khi mở, bảng
  * con nhóm → dòng dự toán → "↳" dòng HĐ (chỉ khi bật "Hiện dòng hóa đơn"). Mọi số là ô của báo cáo, định
  * dạng bằng đúng hàm của bản in. Bảng con không có `<thead>` để không dính chồng lên đầu bảng tóm tắt.
+ * Khối là đơn vị sort của bảng tóm tắt (một dòng tóm tắt mỗi khối): sort đổi chỗ cả khối, bảng con bên trong giữ
+ * thứ tự nguồn (nhóm theo thứ tự mã nhóm, dòng theo báo cáo).
  * Hook đo: `data-dt-hd-summary-row` (+ `data-open`, `data-statuses`), `data-dt-hd-line` (mã tình trạng).
  */
 
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import type { SortableColumn } from "@/components/sortable-table/use-sortable-rows";
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import type { DtHdInvoiceRow, DtHdLineRow } from "@/lib/du-an/dt-hd-tt/dt-hd-report";
 import {
@@ -21,6 +24,18 @@ import { money, moneyOrZero, qty, TD, TD_NUM, TH } from "./report-bits";
 
 /** Số cột của bảng tóm tắt: đầu mối + các cột số + tình trạng. */
 export const SUMMARY_COLS = SUMMARY_COLUMNS.length + 2;
+
+/**
+ * Cột sort của bảng tóm tắt: tên đầu mối và từng cột số, đọc ĐÚNG trường mà ô tóm tắt hiện (`summary.values`).
+ * Ô trống (thực tế chưa chốt) xếp cuối cả hai chiều. Cột tình trạng là danh sách huy hiệu đếm, không có một giá
+ * trị để xếp — không sort.
+ */
+export const SUMMARY_SORT_COLUMNS: Readonly<Record<string, SortableColumn<ScreenBlock>>> = Object.fromEntries(
+  [
+    ["name", { accessor: (sb) => sb.summary.name, kind: "text" }],
+    ...SUMMARY_COLUMNS.map((c): [string, SortableColumn<ScreenBlock>] => [c.id, { accessor: (sb) => sb.summary.values[c.id], kind: "currency" }]),
+  ] satisfies [string, SortableColumn<ScreenBlock>][],
+);
 const INNER_HEAD = ["Mã nhóm / vật tư / dòng HĐ", "ĐVT", "KL dự toán", "KL HĐ (quy đổi)", "KL thiếu", "KL vượt", "Giá trị DT", "Giá trị HĐ", "Còn lại (DT − HĐ)", "Tình trạng"];
 const STATUS_TONE: Record<ScreenStatus, StatusTone> = {
   vuot: "danger", "con-thieu": "warning", "chua-co-hd": "neutral", "thieu-he-so": "info", "theo-gia-tri": "neutral", du: "success",

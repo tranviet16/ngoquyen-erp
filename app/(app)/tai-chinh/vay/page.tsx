@@ -1,15 +1,22 @@
 import { prisma } from "@/lib/prisma";
-import { parseTableQuery, buildPrismaArgs, hasDisplayOrderSort, applyDisplayOrderPage } from "@/lib/table/query-params";
+import { parseTableQuery, buildListArgs, applyDisplayOrderPage, type ComputedSorts } from "@/lib/table/query-params";
 import { LOAN_SPEC } from "@/lib/tai-chinh/loans/table-spec";
 import { serializeDecimals } from "@/lib/serialize";
 import { LoanListClient } from "@/components/tai-chinh/loan-list-client";
-import { stableSemanticSort } from "@/lib/table/semantic-compare";
 
 export const dynamic = "force-dynamic";
 
 interface Props {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
+
+/** "Kỳ chưa trả" is computed from the loaded payments, so it sorts in memory on the shown count. */
+const LOAN_COMPUTED_SORTS: ComputedSorts<{ payments: { status: string }[] }> = {
+  _pending: {
+    kind: "number",
+    value: (loan) => loan.payments.filter((payment) => payment.status === "pending").length,
+  },
+};
 
 export default async function VayPage({ searchParams }: Props) {
   const sp = await searchParams;
@@ -19,28 +26,17 @@ export default async function VayPage({ searchParams }: Props) {
   }
 
   const state = parseTableQuery(params, LOAN_SPEC);
-  const args = buildPrismaArgs(state, LOAN_SPEC);
+  // Text/select/computed sorts load every matching loan and sort by the displayed value in
+  // memory; money, rate and date sorts page in the database (all NOT NULL columns).
+  const args = buildListArgs(state, LOAN_SPEC, LOAN_COMPUTED_SORTS);
   const where = { ...args.where, deletedAt: null };
 
   const include = { payments: { where: { deletedAt: null }, orderBy: { dueDate: "asc" as const } } };
-  const pendingSort = state.sort?.col === "_pending" ? state.sort.dir : null;
-  const displaySort = hasDisplayOrderSort(state, LOAN_SPEC);
   const [loadedLoans, total] = await Promise.all([
-    pendingSort || displaySort
-      ? prisma.loanContract.findMany({ where, include, orderBy: [{ id: "asc" }] })
-      : prisma.loanContract.findMany({ ...args, where, include }),
+    prisma.loanContract.findMany({ ...args, where, include }),
     prisma.loanContract.count({ where }),
   ]);
-  const loans = pendingSort
-    ? stableSemanticSort(
-        loadedLoans,
-        (loan) => loan.payments.filter((payment) => payment.status === "pending").length,
-        pendingSort,
-        "number",
-      ).slice(args.skip, args.skip + args.take)
-    : displaySort
-      ? applyDisplayOrderPage(loadedLoans, state, LOAN_SPEC)
-      : loadedLoans;
+  const loans = applyDisplayOrderPage(loadedLoans, state, LOAN_SPEC, LOAN_COMPUTED_SORTS);
 
   return (
     <LoanListClient

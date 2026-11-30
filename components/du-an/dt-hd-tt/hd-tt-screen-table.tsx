@@ -6,12 +6,17 @@
  * Đủ 13 cột tiền theo 4 nhóm; dòng xếp theo đầu mối; dấu "(H)", "(tạm = HĐ)", "(tách)" thành huy hiệu; E và G là
  * link tới sổ Hóa đơn / Chi thực tế lọc theo NCC. Chế độ nhập (chỉ người có quyền `edit`) thêm cột ô nhập H trước I
  * và S trước T, X và Z thành ô nhập — chỉ ở dòng có dòng NCC (`linkId`). Dòng tổng luôn là tổng CẢ BẢNG.
+ * Sort ba trạng thái (hd-tt-screen-sort.ts) ở hàng đầu cột lá: NCC, 13 cột tiền, L, Z. Cột tiền xếp nhóm đầu mối
+ * theo tổng nhóm và NCC trong nhóm; NCC, L, Z chỉ xếp NCC trong nhóm. Đầu nhóm cột và cột ô nhập H / S không sort.
+ * Bảng không giữ sort: màn cha giữ trạng thái sort, sort nhóm đang hiện (đã lọc) một lần và đưa vào đây cả nhóm đã
+ * sort lẫn trạng thái — cùng thứ tự đó cho Enter "xuống dòng dưới". Dòng tổng không đổi. Chỉ import từ màn client.
  * Hook đo: `data-hd-tt-box`, `data-hd-tt-head`, `data-money-col`, `data-edit-col`, `data-ncc-cell`, `data-ncc-name`,
  * `data-hd-tt-group`, `data-hd-tt-row`, `data-hd-tt-total`.
  */
 
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
+import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import type { HdTtReport } from "@/lib/du-an/dt-hd-tt/hd-tt-report";
 import {
@@ -19,6 +24,7 @@ import {
   type Drafts, type HdTtEditField, type HdTtMoneyKey, type HdTtScreenGroup, type HdTtScreenRow,
 } from "@/lib/du-an/dt-hd-tt/hd-tt-screen-model";
 import { chiThucTeQuery, DAU_MOI_ANCHORS, dauMoiQuery, hoaDonQuery, screenHref, UNSETTLED_ACTUAL } from "@/lib/du-an/dt-hd-tt/screen-links";
+import type { SortSelection } from "@/lib/table/sort-state";
 import { cn } from "@/lib/utils";
 import { HdTtEditCell, type CommitMove } from "./hd-tt-edit-cell";
 import { money, moneyOrZero, pct } from "./report-bits";
@@ -35,7 +41,12 @@ export interface HdTtEditController {
 
 export interface HdTtScreenTableProps {
   projectId: number;
+  /** Nhóm đang hiện, đã lọc và đã sort theo `sort` (`sortHdTtGroups`), đúng thứ tự vẽ. */
   groups: readonly HdTtScreenGroup[];
+  /** Sort đang áp cho `groups` — chỉ để vẽ trạng thái đầu cột. */
+  sort: SortSelection;
+  /** Bấm đầu cột sort: màn cha chuyển trạng thái (`nextSortState`). */
+  onToggleSort: (column: string) => void;
   totals: HdTtReport["totals"];
   /** Đang lọc: dòng tổng ghi "Tổng cộng (cả bảng)". */
   filtering: boolean;
@@ -46,6 +57,8 @@ export interface HdTtScreenTableProps {
 const CELL = "border-b border-r px-2 py-1 align-top";
 const NUM = `${CELL} text-right tabular-nums whitespace-nowrap`;
 const HEAD = "border-b border-r bg-muted px-2 py-1 font-medium align-bottom";
+/** Đầu cột sort được: cùng viền / nền với HEAD, đệm do nút sort lo. */
+const HEAD_SORT = "border-b border-r bg-muted font-medium align-bottom";
 const BADGE = "ml-1 gap-1 px-1.5 py-0 text-[10px] leading-4";
 const LINK = "text-primary underline-offset-2 hover:underline";
 const EDIT_HEAD: Record<"H" | "S", { label: string; tip: string }> = {
@@ -156,7 +169,7 @@ function SupplierRow({ projectId, row, edit }: { projectId: number; row: HdTtScr
   );
 }
 
-export function HdTtScreenTable({ projectId, groups, totals, filtering, edit = null }: HdTtScreenTableProps) {
+export function HdTtScreenTable({ projectId, groups, sort, onToggleSort: toggleSort, totals, filtering, edit = null }: HdTtScreenTableProps) {
   const editCols = edit ? Object.keys(EDIT_COLUMN_BEFORE).length : 0;
   const columns = 1 + HD_TT_COLUMN_GROUPS.reduce((n, g) => n + g.keys.length, 0) + editCols + 2;
   return (
@@ -164,14 +177,14 @@ export function HdTtScreenTable({ projectId, groups, totals, filtering, edit = n
       <table className="w-max min-w-full border-separate border-spacing-0 text-xs">
         <thead className="sticky top-0 z-20" data-hd-tt-head="">
           <tr>
-            <th rowSpan={2} className={cn(HEAD, "sticky left-0 z-40 text-left")}>Nhà cung cấp</th>
+            <SortableTableHead column="supplierName" label="Nhà cung cấp" sort={sort} onToggle={toggleSort} rowSpan={2} className={cn(HEAD_SORT, "sticky left-0 z-40")} />
             {HD_TT_COLUMN_GROUPS.map((g) => (
               <th key={g.id} colSpan={g.keys.length + (edit ? g.keys.filter((k) => EDIT_COLUMN_BEFORE[k]).length : 0)} className={cn(HEAD, "text-center")} data-col-group={g.id}>
                 {g.label}
               </th>
             ))}
-            <th rowSpan={2} className={cn(HEAD, "text-right")} title="L = I / E">Đã trả / HĐ <span className="font-normal text-muted-foreground">· L</span></th>
-            <th rowSpan={2} className={cn(HEAD, "text-left")} title="Z nhập tay">Việc cần làm <span className="font-normal text-muted-foreground">· Z</span></th>
+            <SortableTableHead column="paidRatio" label="Đã trả / HĐ · L" sort={sort} onToggle={toggleSort} align="right" rowSpan={2} title="L = I / E" className={HEAD_SORT} />
+            <SortableTableHead column="todo" label="Việc cần làm · Z" sort={sort} onToggle={toggleSort} rowSpan={2} title="Z nhập tay" className={HEAD_SORT} />
           </tr>
           <tr>
             {HD_TT_COLUMN_GROUPS.flatMap((g) => g.keys).map((k) => {
@@ -180,10 +193,16 @@ export function HdTtScreenTable({ projectId, groups, totals, filtering, edit = n
               return (
                 <Fragment key={k}>
                   {edit && before && <th className={cn(HEAD, "min-w-28 text-right")} title={EDIT_HEAD[before].tip} data-edit-col={before}>{EDIT_HEAD[before].label}</th>}
-                  <th className={cn(HEAD, "min-w-24 text-right")} title={tip} data-money-col={k}>
-                    {label}
-                    {code && <span className="font-normal text-muted-foreground"> · {code}</span>}
-                  </th>
+                  <SortableTableHead
+                    column={k}
+                    label={code ? `${label} · ${code}` : label}
+                    sort={sort}
+                    onToggle={toggleSort}
+                    align="right"
+                    title={tip}
+                    data-money-col={k}
+                    className={cn(HEAD_SORT, "min-w-24")}
+                  />
                 </Fragment>
               );
             })}

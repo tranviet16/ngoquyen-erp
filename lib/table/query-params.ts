@@ -2,8 +2,14 @@
  * URL ↔ Prisma query-params helper.
  * Pure functions — no React/Next deps.
  *
- * Security: all column access is gated by ResourceSpec whitelists.
+ * Security: all column access is gated by ResourceSpec whitelists, checked with
+ * `Object.hasOwn` so inherited names (`constructor`, `__proto__`) never pass.
  * Non-whitelisted columns are silently skipped with console.warn.
+ *
+ * Ordering parity with client tables: text, select and computed sort keys are
+ * sorted in memory by the shared semantic comparator (Vietnamese natural order,
+ * empties last in both directions); number and date keys stay in the database
+ * with NULL last on nullable columns. See `buildListArgs` + `applyDisplayOrderPage`.
  */
 
 import type {
@@ -13,9 +19,11 @@ import type {
   SortDir,
   SortState,
   PrismaArgs,
+  PrismaListArgs,
+  PrismaOrderBy,
   PrismaWhere,
 } from "./types";
-import { stableSemanticSort } from "./semantic-compare";
+import { stableSemanticSort, type SemanticKind } from "./semantic-compare";
 
 // ---------------------------------------------------------------------------
 // parseTableQuery
@@ -54,7 +62,7 @@ function parseSort(
 ): TableQueryState["sort"] {
   if (!raw) return undefined;
   const [col, dir] = raw.split(":");
-  if (!col || !spec.sortable[col]) {
+  if (!col || !Object.hasOwn(spec.sortable, col)) {
     if (col) {
       console.warn(
         `[table] sort column "${col}" is not in spec.sortable — ignored.`
@@ -84,15 +92,14 @@ function parseFilters(
   });
 
   for (const col of filterKeys) {
-    const filterSpec = spec.filterable[col];
-    if (!filterSpec) {
+    if (!Object.hasOwn(spec.filterable, col)) {
       console.warn(
         `[table] filter column "${col}" is not in spec.filterable — ignored.`
       );
       continue;
     }
 
-    const parsed = parseFilterValue(searchParams, col, filterSpec.kind);
+    const parsed = parseFilterValue(searchParams, col, spec.filterable[col].kind);
     if (parsed !== null) {
       filters[col] = parsed;
     }
@@ -169,7 +176,7 @@ function buildWhere(state: TableQueryState, spec: ResourceSpec): PrismaWhere {
 
   // Per-column filters (AND)
   for (const [col, filter] of Object.entries(state.filters)) {
-    if (!spec.filterable[col]) continue; // extra safety guard
+    if (!Object.hasOwn(spec.filterable, col)) continue; // extra safety guard
 
     const clause = buildFilterClause(col, filter);
     if (clause) andClauses.push(clause);
@@ -210,47 +217,48 @@ function buildFilterClause(
 }
 
 /**
- * Build Prisma `orderBy` clause, supporting nested dot-notation.
- *
- * - `"name"` → `[{ name: "asc" }]`
- * - `"entity.name"` → `[{ entity: { name: "asc" } }]`
- * - `"a.b.c"` → `[{ a: { b: { c: "desc" } } }]`
- *
- * Whitelist check: `spec.sortable[sort.col]` must exist. If the parsed sort
- * column is not whitelisted, falls back to `spec.defaultSort` (which is always
- * pre-whitelisted by the spec author).
+ * The sort that actually applies: the parsed sort when it is whitelisted, otherwise
+ * `spec.defaultSort` (always pre-whitelisted by the spec author).
  */
-function buildOrderEntry(sort: SortState): Record<string, unknown> {
+function resolveSort(state: TableQueryState, spec: ResourceSpec): SortState {
+  return state.sort && Object.hasOwn(spec.sortable, state.sort.col)
+    ? state.sort
+    : spec.defaultSort;
+}
+
+/**
+ * One Prisma `orderBy` entry, supporting nested dot-notation:
+ *
+ * - `"name"` → `{ name: "asc" }`
+ * - `"entity.name"` → `{ entity: { name: "asc" } }`
+ * - `"a.b.c"` → `{ a: { b: { c: "desc" } } }`
+ *
+ * With `nullsLast`, the innermost value is `{ sort, nulls: "last" }` so NULL stays
+ * last in both directions (Postgres puts NULL first on DESC by default).
+ */
+function buildOrderEntry(sort: SortState, nullsLast: boolean): PrismaOrderBy {
   const parts = sort.col.split(".");
-  return parts.reduceRight<Record<string, unknown>>(
-    (acc, key, idx) => ({ [key]: idx === parts.length - 1 ? sort.dir : acc }),
-    {},
-  );
+  const leaf: PrismaOrderBy[string] = nullsLast ? { sort: sort.dir, nulls: "last" } : sort.dir;
+  // Build right-to-left: ["a","b","c"] → { a: { b: { c: leaf } } }
+  let entry: PrismaOrderBy = { [parts[parts.length - 1]]: leaf };
+  for (let index = parts.length - 2; index >= 0; index -= 1) {
+    entry = { [parts[index]]: entry };
+  }
+  return entry;
+}
+
+function isNullableSortKey(spec: ResourceSpec, col: string): boolean {
+  return spec.nullableSortKeys?.includes(col) ?? false;
 }
 
 function buildOrderBy(
   state: TableQueryState,
   spec: ResourceSpec
 ): PrismaArgs["orderBy"] {
-  const resolved = state.sort && spec.sortable[state.sort.col]
-    ? state.sort
-    : spec.defaultSort;
-
-  const parts = resolved.col.split(".");
-
-  // Build nested object right-to-left: ["a","b","c"] → { a: { b: { c: dir } } }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Prisma nested orderBy is dynamically typed
-  const nested = parts.reduceRight<any>((acc, key, idx) => {
-    if (idx === parts.length - 1) {
-      // Innermost level: value is the sort direction
-      return { [key]: resolved.dir };
-    }
-    return { [key]: acc };
-  }, null);
-
-  const orderBy = [nested];
+  const resolved = resolveSort(state, spec);
+  const orderBy = [buildOrderEntry(resolved, isNullableSortKey(spec, resolved.col))];
   if (spec.tieBreaker && spec.tieBreaker.col !== resolved.col) {
-    orderBy.push(buildOrderEntry(spec.tieBreaker));
+    orderBy.push(buildOrderEntry(spec.tieBreaker, isNullableSortKey(spec, spec.tieBreaker.col)));
   }
   return orderBy;
 }
@@ -294,25 +302,157 @@ export function buildQueryString(
   return params.toString();
 }
 
-export function hasDisplayOrderSort(state: TableQueryState, spec: ResourceSpec): boolean {
-  return Boolean(state.sort && spec.displayOrder?.[state.sort.col]);
+// ---------------------------------------------------------------------------
+// In-memory display-order sorting (parity with client tables)
+// ---------------------------------------------------------------------------
+
+/** Accessor + comparator kind for a sort key computed on the server (no database column). */
+export type ComputedSort<T> = {
+  kind: SemanticKind;
+  value: (row: T) => unknown;
+};
+
+/** Computed sort keys of one list page, keyed by the whitelisted sort key. */
+export type ComputedSorts<T> = Readonly<Record<string, ComputedSort<T>>>;
+
+type DisplaySortPlan<T> = {
+  /** Row path read for the sort value; absent for computed keys. */
+  path?: string;
+  accessor: (row: T) => unknown;
+  kind: SemanticKind;
+  dir: SortDir;
+};
+
+/** Read a dot path (`"entity.name"`) from a loaded row; undefined when a segment is missing. */
+function readPath(row: unknown, path: string): unknown {
+  let value: unknown = row;
+  for (const key of path.split(".")) {
+    if (value == null || typeof value !== "object") return undefined;
+    value = Reflect.get(value, key);
+  }
+  return value;
 }
 
-export function applyDisplayOrderPage<T extends Record<string, unknown>>(
+/**
+ * How the active sort must run in memory, or null when the database orders it.
+ * - computed key (page-supplied accessor): its own kind;
+ * - select key with `displayOrder`: rank of the raw value among labels in Vietnamese order;
+ * - `"string"` key (text, fk relation field): the row value at the key's path, as text.
+ * Number and date keys return null and stay in the database.
+ */
+function planDisplaySort<T>(
+  state: TableQueryState,
+  spec: ResourceSpec,
+  computed?: ComputedSorts<T>,
+): DisplaySortPlan<T> | null {
+  const { col, dir } = resolveSort(state, spec);
+
+  if (computed && Object.hasOwn(computed, col)) {
+    return { accessor: computed[col].value, kind: computed[col].kind, dir };
+  }
+
+  if (spec.displayOrder && Object.hasOwn(spec.displayOrder, col)) {
+    const rank = new Map(spec.displayOrder[col].map((value, index) => [value, index]));
+    return {
+      path: col,
+      accessor: (row) => {
+        const raw = readPath(row, col);
+        return raw == null ? null : rank.get(String(raw)) ?? null;
+      },
+      kind: "number",
+      dir,
+    };
+  }
+
+  if (Object.hasOwn(spec.sortable, col) && spec.sortable[col] === "string") {
+    return { path: col, accessor: (row) => readPath(row, col), kind: "text", dir };
+  }
+
+  return null;
+}
+
+/**
+ * True when the active sort (explicit or `defaultSort`) runs in memory: text, select and
+ * computed keys. Pass the same `computed` map given to `applyDisplayOrderPage`.
+ */
+export function hasDisplayOrderSort<T>(
+  state: TableQueryState,
+  spec: ResourceSpec,
+  computed?: ComputedSorts<T>,
+): boolean {
+  return planDisplaySort(state, spec, computed) !== null;
+}
+
+/**
+ * findMany args for one list page. Database-sorted keys page in the database
+ * (`buildPrismaArgs`). Memory-sorted keys load every row matching `where` in the stable
+ * tie-breaker order (`id asc` when the spec has none) with no skip/take; the caller then
+ * cuts the page with `applyDisplayOrderPage`. `count` is unaffected.
+ */
+export function buildListArgs<T>(
+  state: TableQueryState,
+  spec: ResourceSpec,
+  computed?: ComputedSorts<T>,
+): PrismaListArgs {
+  const args = buildPrismaArgs(state, spec);
+  if (!hasDisplayOrderSort(state, spec, computed)) return args;
+  const stable = spec.tieBreaker ?? { col: "id", dir: "asc" };
+  return {
+    where: args.where,
+    orderBy: [buildOrderEntry(stable, false)],
+    skip: undefined,
+    take: undefined,
+  };
+}
+
+/**
+ * Sort every loaded row by `accessor` with the shared semantic comparator (Vietnamese natural
+ * collation, empties last in both directions) and return one page. Ties keep load order, so
+ * rows must be loaded in a deterministic order for pages to have no duplicates or gaps.
+ */
+export function sortRowsPage<T>(
+  rows: readonly T[],
+  accessor: (row: T) => unknown,
+  dir: SortDir,
+  kind: SemanticKind,
+  page: number,
+  pageSize: number,
+): T[] {
+  const start = (page - 1) * pageSize;
+  return stableSemanticSort(rows, accessor, dir, kind).slice(start, start + pageSize);
+}
+
+/**
+ * Apply the active sort in memory and cut the requested page, for rows loaded with
+ * `buildListArgs`. Returns a copy of `rows` unchanged when the database already sorted and
+ * paged them.
+ */
+export function applyDisplayOrderPage<T>(
   rows: readonly T[],
   state: TableQueryState,
   spec: ResourceSpec,
+  computed?: ComputedSorts<T>,
 ): T[] {
-  if (!state.sort) return [...rows];
-  const order = spec.displayOrder?.[state.sort.col];
-  if (!order) return [...rows];
-  const rank = new Map(order.map((value, index) => [value, index]));
-  return stableSemanticSort(
-    rows,
-    (row) => rank.get(String(row[state.sort!.col])) ?? null,
-    state.sort.dir,
-    "number",
-  ).slice((state.page - 1) * state.pageSize, state.page * state.pageSize);
+  const plan = planDisplaySort(state, spec, computed);
+  if (!plan) return [...rows];
+  if (plan.path) warnUnloadedRelation(rows, plan.path);
+  return sortRowsPage(rows, plan.accessor, plan.dir, plan.kind, state.page, state.pageSize);
+}
+
+/**
+ * A relation sort key (`"entity.name"`) needs the relation loaded (`include`). Without it every
+ * value reads as empty and the sort silently keeps load order, so say so in development.
+ */
+function warnUnloadedRelation<T>(rows: readonly T[], path: string): void {
+  if (process.env.NODE_ENV === "production" || !path.includes(".") || rows.length === 0) return;
+  const relation = path.slice(0, path.indexOf("."));
+  const first = rows[0];
+  if (first != null && typeof first === "object" && !Object.hasOwn(first, relation)) {
+    console.warn(
+      `[table] sort key "${path}" reads relation "${relation}", which is not loaded on the rows — ` +
+        "include it in findMany or the sort keeps load order.",
+    );
+  }
 }
 
 function serializeFilter(

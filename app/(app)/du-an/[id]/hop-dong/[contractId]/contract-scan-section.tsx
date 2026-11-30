@@ -5,10 +5,12 @@
  * tự từng tệp, mỗi tệp báo kết quả riêng. Client chặn trước tệp > 25 MB; server kiểm lại tất cả.
  */
 
-import { useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
+import { useSortableRows, type SortableColumn } from "@/components/sortable-table/use-sortable-rows";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/utils/format";
 import { deleteContractScan, purgeContractScan, uploadContractScan } from "./scan-actions";
@@ -16,6 +18,19 @@ import { deleteContractScan, purgeContractScan, uploadContractScan } from "./sca
 /** Khớp MAX_SCAN_BYTES của server; body server action (multipart) được đặt rộng hơn ở next.config.ts. */
 const MAX_BYTES = 25 * 1024 * 1024;
 const TYPE_LABEL: Record<string, string> = { "application/pdf": "PDF", "image/jpeg": "JPG", "image/png": "PNG" };
+const typeLabel = (mimeType: string) => TYPE_LABEL[mimeType] ?? mimeType;
+
+/** Kiểu chữ của `TableHead` (shadcn) cho tiêu đề sort được; khoảng đệm và màu chữ do nút sort lo. */
+const SORT_HEAD = "h-10 align-middle text-xs font-semibold uppercase tracking-wider";
+
+/** Cột sort: cỡ theo số byte (ô hiện MB đã làm tròn), loại theo nhãn đang hiện, ngày theo thời điểm tải. */
+const SORT_COLUMNS: Readonly<Record<string, SortableColumn<ScanRow>>> = {
+  filename: { accessor: (s) => s.filename, kind: "text" },
+  type: { accessor: (s) => typeLabel(s.mimeType), kind: "text" },
+  size: { accessor: (s) => s.sizeBytes, kind: "number" },
+  uploader: { accessor: (s) => s.uploaderName, kind: "text" },
+  createdAt: { accessor: (s) => s.createdAt, kind: "date" },
+};
 
 export interface ScanRow {
   id: number;
@@ -47,8 +62,15 @@ export function ContractScanSection({ projectId, contractId, scans, canEdit, isA
   const [, startTransition] = useTransition();
   const refresh = () => startTransition(() => router.refresh());
   const href = (id: number) => `/api/du-an/${projectId}/hop-dong/${contractId}/scan/${id}`;
-  const active = scans.filter((s) => !s.deletedAt);
-  const deleted = isAdmin ? scans.filter((s) => s.deletedAt) : [];
+  // Một trạng thái sort cho cả hai danh sách: sort chung rồi tách (sort ổn định nên mỗi phần giữ đúng thứ
+  // tự), bản đã xóa (chỉ admin thấy) luôn nằm sau bản đang dùng.
+  const listed = useMemo(() => (isAdmin ? scans : scans.filter((s) => !s.deletedAt)), [scans, isAdmin]);
+  const { sort, sortedRows, toggleSort } = useSortableRows(listed, SORT_COLUMNS);
+  const active = sortedRows.filter((s) => !s.deletedAt);
+  const deleted = sortedRows.filter((s) => s.deletedAt);
+  const sortHead = (column: string, label: string, align?: "right") => (
+    <SortableTableHead column={column} label={label} sort={sort} onToggle={toggleSort} align={align} className={SORT_HEAD} />
+  );
 
   async function upload(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -99,7 +121,7 @@ export function ContractScanSection({ projectId, contractId, scans, canEdit, isA
   const row = (s: ScanRow, isDeleted: boolean) => (
     <TableRow key={s.id} className={isDeleted ? "text-muted-foreground" : ""}>
       <TableCell className="max-w-[280px] truncate" title={s.filename}>{s.filename}{isDeleted && " (đã xóa)"}</TableCell>
-      <TableCell>{TYPE_LABEL[s.mimeType] ?? s.mimeType}</TableCell>
+      <TableCell>{typeLabel(s.mimeType)}</TableCell>
       <TableCell className="text-right tabular-nums">{mb(s.sizeBytes)}</TableCell>
       <TableCell>{s.uploaderName}</TableCell>
       <TableCell>{formatDateTime(s.createdAt)}</TableCell>
@@ -145,11 +167,11 @@ export function ContractScanSection({ projectId, contractId, scans, canEdit, isA
         <Table className="min-w-0">
           <TableHeader>
             <TableRow>
-              <TableHead>Tên tệp</TableHead>
-              <TableHead>Loại</TableHead>
-              <TableHead className="text-right">Cỡ</TableHead>
-              <TableHead>Người tải</TableHead>
-              <TableHead>Ngày</TableHead>
+              {sortHead("filename", "Tên tệp")}
+              {sortHead("type", "Loại")}
+              {sortHead("size", "Cỡ", "right")}
+              {sortHead("uploader", "Người tải")}
+              {sortHead("createdAt", "Ngày")}
               <TableHead />
             </TableRow>
           </TableHeader>

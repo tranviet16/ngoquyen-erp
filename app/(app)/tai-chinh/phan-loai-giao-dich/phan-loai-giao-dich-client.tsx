@@ -57,7 +57,7 @@ export function PhanLoaiGiaoDichClient({ rows: source, summary, initialFilters }
   }));
 
   const columns: DataGridColumn<ExpenseGridRow>[] = [
-    { id: "date", title: "Ngày", kind: "text", width: 110, readonly: true },
+    { id: "date", title: "Ngày", kind: "text", sortKind: "date", width: 110, readonly: true },
     { id: "categoryName", title: "Loại GD", kind: "text", width: 200, readonly: true },
     { id: "description", title: "Nội dung", kind: "text", width: 320, readonly: true },
     { id: "amountVnd", title: "Số tiền", kind: "currency", width: 160, readonly: true },

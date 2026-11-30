@@ -3,8 +3,8 @@ import { semanticCompare, stableSemanticSort } from "../semantic-compare";
 
 describe("semanticCompare", () => {
   it("compares numbers and numeric strings numerically", () => {
-    expect(semanticCompare("20", "100", "asc")).toBeLessThan(0);
-    expect(semanticCompare(20, 100, "desc")).toBeGreaterThan(0);
+    expect(semanticCompare("20", "100", "asc", "number")).toBeLessThan(0);
+    expect(semanticCompare(20, 100, "desc", "number")).toBeGreaterThan(0);
   });
 
   it("compares dates chronologically", () => {
@@ -16,9 +16,9 @@ describe("semanticCompare", () => {
   });
 
   it.each(["asc", "desc"] as const)("keeps null and empty values last in %s", (dir) => {
-    expect(semanticCompare(null, 1, dir)).toBeGreaterThan(0);
-    expect(semanticCompare(undefined, "A", dir)).toBeGreaterThan(0);
-    expect(semanticCompare("", "A", dir)).toBeGreaterThan(0);
+    expect(semanticCompare(null, 1, dir, "number")).toBeGreaterThan(0);
+    expect(semanticCompare(undefined, "A", dir, "text")).toBeGreaterThan(0);
+    expect(semanticCompare("", "A", dir, "text")).toBeGreaterThan(0);
   });
 });
 

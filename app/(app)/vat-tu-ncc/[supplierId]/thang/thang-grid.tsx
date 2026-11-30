@@ -48,7 +48,7 @@ export function ThangGrid({ rows: source, scopeLabel }: Props) {
   });
 
   const columns: DataGridColumn<ThangRow>[] = [
-    { id: "monthLabel", title: "Tháng", kind: "text", width: 120, readonly: true },
+    { id: "monthLabel", title: "Tháng", kind: "text", sortKind: "date", width: 120, readonly: true },
     { id: "itemName", title: "Vật tư", kind: "text", width: 280, readonly: true },
     { id: "qty", title: "Tổng SL", kind: "number", width: 120, readonly: true },
     { id: "unit", title: "ĐVT", kind: "text", width: 80, readonly: true },

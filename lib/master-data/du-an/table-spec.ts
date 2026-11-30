@@ -73,6 +73,8 @@ export const DU_AN_SPEC: ResourceSpec = deriveResourceSpec(DU_AN_COLUMNS, {
   filterable: {},
   defaultSort: { col: "createdAt", dir: "desc" },
   tieBreaker: { col: "id", dir: "asc" },
+  // Nullable DateTime columns: projects without a start/end date stay last in both directions.
+  nullableSortKeys: ["startDate", "endDate"],
   defaultPageSize: 20,
 });
 

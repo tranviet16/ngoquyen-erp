@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { deriveResourceSpec } from "../derive-spec";
 import type { ColumnDef } from "@/components/data-table/types";
 import type { ResourceSpec } from "../types";
@@ -66,6 +66,34 @@ describe("deriveResourceSpec — default-on (kind set)", () => {
     ]);
     expect(spec.sortable["status"]).toBe("string");
     expect(spec.filterable["status"]).toEqual({ kind: "equals", options: opts });
+  });
+
+  it("select column ranks option ids by label in the shared Vietnamese order", () => {
+    const spec = derive([
+      {
+        key: "status",
+        header: "Status",
+        kind: "select",
+        filterOptions: [
+          { id: "z", name: "Zebra" },
+          { id: "d2", name: "Đức" },
+          { id: "a3", name: "ânh" },
+          { id: "dg", name: "Dung" },
+          { id: "a2", name: "Ánh" },
+          { id: "d10", name: "DA10" },
+          { id: "a1", name: "an" },
+          { id: "dx2", name: "DA2" },
+        ],
+      },
+    ]);
+    expect(spec.displayOrder).toEqual({ status: ["a1", "a2", "a3", "dx2", "d10", "dg", "d2", "z"] });
+  });
+
+  it("select column with a sortKey ranks under that key", () => {
+    const spec = derive([
+      { key: "status", header: "Status", kind: "select", sortKey: "state", filterOptions: [{ id: "a", name: "A" }] },
+    ]);
+    expect(spec.displayOrder).toEqual({ state: ["a"] });
   });
 
   it("boolean column → sortable as 'string', filterable as 'equals'", () => {
@@ -173,6 +201,19 @@ describe("deriveResourceSpec — FK columns", () => {
     expect(spec.filterable["entityId"]).toEqual({ kind: "equals", options: opts });
   });
 
+  it("fk column gets no displayOrder: its sort key reads the relation's label as text", () => {
+    const spec = derive([
+      {
+        key: "entityId",
+        header: "Entity",
+        kind: "fk",
+        fk: { relation: "entity", sortField: "name", options: [{ id: "1", name: "Acme" }] },
+      },
+    ]);
+    expect(spec.sortable["entity.name"]).toBe("string");
+    expect(spec.displayOrder).toEqual({});
+  });
+
   it("fk.options takes priority over filterOptions", () => {
     const fkOpts = [{ id: "1", name: "FK" }];
     const filterOpts = [{ id: "2", name: "Filter" }];
@@ -221,11 +262,58 @@ describe("deriveResourceSpec — override map wins", () => {
     expect(spec.defaultPageSize).toBe(BASE.defaultPageSize);
   });
 
+  it("base nullableSortKeys pass through to the derived spec", () => {
+    const spec = deriveResourceSpec(
+      [{ key: "endDate", header: "End", kind: "date" }],
+      { ...BASE, nullableSortKeys: ["endDate"] },
+    );
+    expect(spec.nullableSortKeys).toEqual(["endDate"]);
+  });
+
+  it("warns when defaultSort names an inherited Object member instead of a sortable key", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    deriveResourceSpec([{ key: "name", header: "Name", kind: "text" }], {
+      ...BASE,
+      defaultSort: { col: "constructor", dir: "asc" },
+    });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"constructor"'));
+    warn.mockRestore();
+  });
+
   it("without override, base fields are preserved and maps are derived", () => {
     const spec = derive([{ key: "name", header: "Name", kind: "text" }]);
     expect(spec.searchableColumns).toEqual(BASE.searchableColumns);
     expect(spec.defaultSort).toEqual(BASE.defaultSort);
     expect(spec.sortable["name"]).toBe("string");
     expect(spec.filterable["name"]).toEqual({ kind: "text" });
+  });
+});
+
+describe("PROJECT_SPEC", () => {
+  it("keeps the injected Chủ thể sort key next to the derived ones", async () => {
+    const { PROJECT_SPEC } = await import("@/lib/master-data/projects/table-spec");
+    expect(PROJECT_SPEC.sortable["entity.name"]).toBe("string");
+    expect(PROJECT_SPEC.sortable.name).toBeDefined();
+    expect(PROJECT_SPEC.sortable["categories._count"]).toBeDefined();
+  });
+});
+
+describe("master-data projects: Chủ thể sort through the page pipeline", () => {
+  it("orders projects by the displayed entity name with unassigned projects last", async () => {
+    const { PROJECT_SPEC, PROJECT_COMPUTED_SORTS } = await import("@/lib/master-data/projects/table-spec");
+    const { parseTableQuery, applyDisplayOrderPage } = await import("../query-params");
+    const rows = [
+      { id: 1, _count: { categories: 0 }, entity: { name: "Trần Văn Ba" } },
+      { id: 2, _count: { categories: 0 }, entity: null },
+      { id: 3, _count: { categories: 0 }, entity: { name: "Công ty Xây dựng Một" } },
+      { id: 4, _count: { categories: 0 }, entity: { name: "Đỗ Văn Hai" } },
+    ];
+    const order = (dir: "asc" | "desc") => {
+      const state = parseTableQuery(new URLSearchParams(`sort=entity.name:${dir}`), PROJECT_SPEC);
+      expect(state.sort).toEqual({ col: "entity.name", dir });
+      return applyDisplayOrderPage(rows, state, PROJECT_SPEC, PROJECT_COMPUTED_SORTS).map((row) => row.id);
+    };
+    expect(order("asc")).toEqual([3, 4, 1, 2]);
+    expect(order("desc")).toEqual([1, 4, 3, 2]);
   });
 });

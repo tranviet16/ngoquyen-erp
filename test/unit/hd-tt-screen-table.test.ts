@@ -37,7 +37,9 @@ const NOOP_EDIT: HdTtEditController = { drafts: {}, saving: new Set(), change: (
 
 function table(report: HdTtReport, edit: HdTtEditController | null) {
   const view = buildHdTtView(buildScreenRows(report.rows), undefined);
-  return renderToStaticMarkup(createElement(HdTtScreenTable, { projectId: 4, groups: view.groups, totals: report.totals, filtering: false, edit }));
+  return renderToStaticMarkup(
+    createElement(HdTtScreenTable, { projectId: 4, groups: view.groups, sort: { mode: "default" }, onToggleSort: () => {}, totals: report.totals, filtering: false, edit }),
+  );
 }
 
 describe("HĐ-TT screen, read and edit rights", () => {
@@ -109,7 +111,8 @@ describe("HĐ-TT table, columns and sticky axes", () => {
     expect(count(html, "data-money-col=")).toBe(13);
     expect(count(html, "data-col-group=")).toBe(4);
     expect(html).not.toContain("data-edit-col");
-    expect(html).toContain('title="J = max(0, E − I)" data-money-col="toPay"');
+    // Nút sort phủ cả ô đầu cột, nên công thức nằm trên nút, kèm trạng thái sort.
+    expect(html).toMatch(/<th [^>]*data-money-col="toPay"><button [^>]*title="J = max\(0, E − I\)\nThứ tự mặc định"/);
     expect(text(html)).toContain("HĐ gồm VAT · E");
     expect(text(html)).toContain("Còn phải lấy về · Y");
   });
@@ -118,7 +121,8 @@ describe("HĐ-TT table, columns and sticky axes", () => {
     expect(count(html, "data-hd-tt-box")).toBe(1);
     expect(html).toMatch(/<div class="[^"]*max-h-\[70vh\][^"]*overflow-auto[^"]*" data-hd-tt-box="">/);
     expect(html).toMatch(/<thead class="sticky top-0 z-20" data-hd-tt-head="">/);
-    expect(html).toMatch(/<th [^>]*class="[^"]*sticky left-0 z-40[^"]*"[^>]*>Nhà cung cấp<\/th>/);
+    // Đầu cột NCC là nút sort trong ô đầu bảng dính trái.
+    expect(html).toMatch(/<th [^>]*class="[^"]*sticky left-0 z-40[^"]*"[^>]*><button[^>]*aria-label="Sắp xếp theo Nhà cung cấp\./);
     expect(count(html, "data-ncc-cell=")).toBe(5);
     expect(html).toMatch(/<td class="[^"]*sticky left-0 z-10 bg-card" data-ncc-cell="">/);
     expect(html).toMatch(/<tfoot class="sticky bottom-0 z-20 bg-muted font-semibold" data-hd-tt-total="">/);

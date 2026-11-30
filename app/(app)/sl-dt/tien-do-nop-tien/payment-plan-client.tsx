@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import type { PaymentPlanRow } from "@/lib/sl-dt/report-service";
 import { cleanHierarchyLabel, hasHierarchyLabel } from "@/lib/sl-dt/hierarchy";
+import { SL_DT_GROUP_ORDER, slDtGroupPath } from "@/lib/sl-dt/grouped-sort";
 import { deletePaymentPlansByLot, patchPaymentPlanByLot } from "./actions";
 import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
 import { useGroupedSortableRows } from "@/components/grouped-table/use-grouped-sortable-rows";
@@ -32,11 +33,9 @@ function money(value: number) {
 export function PaymentPlanClient({ rows, milestoneOptions }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(
-    rows,
-    paymentSortColumns,
-    (row) => `${row.phaseCode}\u0000${row.groupCode}`,
-  );
+  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(rows, paymentSortColumns, slDtGroupPath, {
+    groupOrder: SL_DT_GROUP_ORDER,
+  });
 
   function patch(lotId: number, field: string, value: unknown) {
     startTransition(async () => {
