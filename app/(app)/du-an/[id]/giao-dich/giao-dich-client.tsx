@@ -225,7 +225,7 @@ export function GiaoDichClient({ projectId, initialData, categories, canCreate, 
   };
 
   const columns: DataGridColumn<TxGridRow>[] = [
-    { id: "date", title: "Ngày", kind: "text", width: 100, readonly: true },
+    { id: "date", title: "Ngày", kind: "text", sortKind: "date", width: 100, readonly: true },
     { id: "txTypeLabel", title: "Loại", kind: "text", width: 100, readonly: true },
     { id: "itemCode", title: "Mã hàng", kind: "text", width: 100, readonly: true },
     { id: "itemName", title: "Tên hàng", kind: "text", width: 220, readonly: lockDerived },

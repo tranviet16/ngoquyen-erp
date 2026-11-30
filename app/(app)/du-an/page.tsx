@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { auth } from "@/lib/auth";
 import { getViewableProjectIds } from "@/lib/acl";
 import { prisma } from "@/lib/prisma";
-import { parseTableQuery, buildPrismaArgs, hasDisplayOrderSort, applyDisplayOrderPage } from "@/lib/table/query-params";
+import { parseTableQuery, buildListArgs, applyDisplayOrderPage } from "@/lib/table/query-params";
 import { DU_AN_SPEC } from "@/lib/master-data/du-an/table-spec";
 import { isAdmin } from "@/lib/rbac";
 import { DuAnListClient } from "./du-an-list-client";
@@ -45,8 +45,9 @@ export default async function DuAnPage({ searchParams }: Props) {
     );
   }
 
-  const args = buildPrismaArgs(state, DU_AN_SPEC);
-  const displaySort = hasDisplayOrderSort(state, DU_AN_SPEC);
+  // Text/select sorts load every viewable project and sort by the displayed value in memory;
+  // date sorts page in the database with NULL dates last.
+  const args = buildListArgs(state, DU_AN_SPEC);
   const where = {
     ...args.where,
     deletedAt: null,
@@ -56,13 +57,12 @@ export default async function DuAnPage({ searchParams }: Props) {
   const [loadedRows, total] = await Promise.all([
     prisma.project.findMany({
       ...args,
-      ...(displaySort ? { skip: undefined, take: undefined, orderBy: [{ id: "asc" as const }] } : {}),
       where,
       include: { _count: { select: { categories: { where: { deletedAt: null } } } } },
     }),
     prisma.project.count({ where }),
   ]);
-  const rows = displaySort ? applyDisplayOrderPage(loadedRows, state, DU_AN_SPEC) : loadedRows;
+  const rows = applyDisplayOrderPage(loadedRows, state, DU_AN_SPEC);
 
   const items = rows.map((p) => ({
     id: p.id,

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useTransition } from "react";
+import React, { useCallback, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,12 @@ import { SortableTableHead } from "@/components/sortable-table/sortable-table-he
 import { useGroupedSortableRows } from "@/components/grouped-table/use-grouped-sortable-rows";
 import { vndFormatter } from "@/lib/format";
 import type { NormRow } from "@/lib/du-an/norm-service";
+import { buildDinhMucSortColumns } from "@/lib/du-an/dinh-muc-sort-columns";
+import {
+  clusterMaterialBlocks,
+  MATERIAL_BLOCK_GROUP_ORDER,
+  materialBlockGroupPath,
+} from "@/lib/du-an/grouped-report-sort";
 import {
   rollupNormByGroup,
   type GroupNormRow,
@@ -27,19 +33,7 @@ const FLAG_STYLES: Record<string, string> = {
   red: "bg-red-100 text-red-800",
 };
 
-const sortColumns = {
-  itemCode: { accessor: (row: NormRow) => row.itemCode, kind: "text" as const },
-  itemName: { accessor: (row: NormRow) => row.itemName, kind: "text" as const },
-  unit: { accessor: (row: NormRow) => row.unit, kind: "text" as const },
-  estimateQty: { accessor: (row: NormRow) => row.estimate_qty, kind: "number" as const },
-  estimateTotal: { accessor: (row: NormRow) => row.estimate_total_vnd, kind: "currency" as const },
-  actualQty: { accessor: (row: NormRow) => row.actual_qty, kind: "number" as const },
-  actualAmount: { accessor: (row: NormRow) => row.actual_amount_tt, kind: "currency" as const },
-  usedPct: { accessor: (row: NormRow) => row.used_pct, kind: "number" as const },
-  remainingQty: { accessor: (row: NormRow) => row.remaining_qty, kind: "number" as const },
-  remainingAmount: { accessor: (row: NormRow) => row.remaining_amount_vnd, kind: "currency" as const },
-  flag: { accessor: (row: NormRow) => FLAG_LABELS[row.flag ?? ""] ?? row.flag, kind: "text" as const },
-};
+const flagLabel = (flag: string) => FLAG_LABELS[flag] ?? flag;
 
 interface Props {
   projectId: number;
@@ -190,30 +184,24 @@ export function DinhMucClient({ projectId, rows, groups, thresholds, canEdit }: 
     () => rollupNormByGroup(rows, groups, thresholds),
     [rows, groups, thresholds],
   );
-  const presentationRows = useMemo(() => {
-    const rendered = new Set<number>();
-    const ordered: NormRow[] = [];
-    for (const row of rows) {
-      if (rendered.has(row.estimate_id)) continue;
-      if (row.materialGroupId != null) {
-        for (const member of rows) {
-          if (member.materialGroupId === row.materialGroupId && !rendered.has(member.estimate_id)) {
-            ordered.push(member);
-            rendered.add(member.estimate_id);
-          }
-        }
-      } else {
-        ordered.push(row);
-        rendered.add(row.estimate_id);
-      }
-    }
-    return ordered;
-  }, [rows]);
-  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(
-    presentationRows,
-    sortColumns,
-    (row) => row.materialGroupId != null ? `material:${row.materialGroupId}` : `category:${row.categoryId}`,
+  const presentationRows = useMemo(() => clusterMaterialBlocks(rows, (row) => row.materialGroupId), [rows]);
+  // A block sorts by the values on its NHÓM row (see buildDinhMucSortColumns).
+  const sortColumns = useMemo(() => buildDinhMucSortColumns(groupRows, flagLabel), [groupRows]);
+  // Hạng mục keep the workbook order; inside one, a group block (rendered under its NHÓM row) and the
+  // ungrouped rows are sorted together as units. A row whose group is missing from the rollup is
+  // rendered on its own, so it also sorts on its own.
+  const groupPath = useCallback(
+    (row: NormRow) =>
+      materialBlockGroupPath(
+        row.categoryId,
+        groupedEstimateIds.has(row.estimate_id) ? row.materialGroupId : null,
+        row.estimate_id,
+      ),
+    [groupedEstimateIds],
   );
+  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(presentationRows, sortColumns, groupPath, {
+    groupOrder: MATERIAL_BLOCK_GROUP_ORDER,
+  });
   const groupRowByFirstMember = useMemo(() => {
     const map = new Map<number, GroupNormRow>();
     for (const g of groupRows) {

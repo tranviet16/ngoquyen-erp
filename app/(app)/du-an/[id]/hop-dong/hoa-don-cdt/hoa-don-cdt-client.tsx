@@ -3,6 +3,8 @@
 /**
  * Bảng sổ hóa đơn xuất CĐT: dòng nhập ở đầu bảng, dòng tổng ở cuối (chưa VAT, VAT, tổng). Sửa một dòng
  * ngay trên bảng; xóa có xác nhận. Mọi thao tác ghi xong thì tải lại dữ liệu của trang.
+ * Sort theo cột chỉ xếp lại các hóa đơn đã lưu: dòng nhập mới luôn ở đầu, dòng đang sửa giữ danh tính theo
+ * id (sort đọc số đã lưu, không đọc bản nháp), dòng tổng là số của server.
  */
 
 import { useState, useTransition } from "react";
@@ -11,6 +13,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
+import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
+import { useSortableRows, type SortableColumn } from "@/components/sortable-table/use-sortable-rows";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { createCdtInvoice, softDeleteCdtInvoice, updateCdtInvoice } from "@/lib/du-an/cdt-invoice-service";
 import { formatDate, formatNumber } from "@/lib/utils/format";
@@ -39,6 +43,21 @@ interface Draft {
 }
 
 const EMPTY: Draft = { invoiceDate: "", invoiceSymbol: "", invoiceNo: "", amountVnd: "", vatVnd: "", acceptanceBatch: "", note: "" };
+
+/** Kiểu chữ của `TableHead` (shadcn) cho tiêu đề sort được; khoảng đệm và màu chữ do nút sort lo. */
+const SORT_HEAD = "h-10 align-middle text-xs font-semibold uppercase tracking-wider";
+
+/** Cột sort theo giá trị đã lưu: ngày ISO, tiền là chuỗi thập phân của server, còn lại là chữ. */
+const SORT_COLUMNS: Readonly<Record<string, SortableColumn<CdtInvoiceRow>>> = {
+  invoiceDate: { accessor: (r) => r.invoiceDate, kind: "date" },
+  invoiceSymbol: { accessor: (r) => r.invoiceSymbol, kind: "text" },
+  invoiceNo: { accessor: (r) => r.invoiceNo, kind: "text" },
+  amountVnd: { accessor: (r) => r.amountVnd, kind: "currency" },
+  vatVnd: { accessor: (r) => r.vatVnd, kind: "currency" },
+  total: { accessor: (r) => r.total, kind: "currency" },
+  acceptanceBatch: { accessor: (r) => r.acceptanceBatch, kind: "text" },
+  note: { accessor: (r) => r.note, kind: "text" },
+};
 
 /** Chỉ để xem trước tổng của dòng đang nhập; tổng của sổ tính chính xác ở server. */
 const previewTotal = (d: Draft) => (Number(d.amountVnd) || 0) + (Number(d.vatVnd) || 0);
@@ -87,6 +106,10 @@ export function HoaDonCdtClient({ projectId, rows, batches, canCreate, canEdit, 
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [busy, startTransition] = useTransition();
   const refresh = () => startTransition(() => router.refresh());
+  const { sort, sortedRows, toggleSort } = useSortableRows(rows, SORT_COLUMNS);
+  const sortHead = (column: string, label: string, align?: "right") => (
+    <SortableTableHead column={column} label={label} sort={sort} onToggle={toggleSort} align={align} className={SORT_HEAD} />
+  );
 
   const toInput = (d: Draft) => ({
     projectId,
@@ -141,14 +164,14 @@ export function HoaDonCdtClient({ projectId, rows, batches, canCreate, canEdit, 
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Ngày HĐ *</TableHead>
-            <TableHead>Ký hiệu</TableHead>
-            <TableHead>Số HĐ *</TableHead>
-            <TableHead className="text-right">Giá trị chưa VAT *</TableHead>
-            <TableHead className="text-right">VAT</TableHead>
-            <TableHead className="text-right">Tổng</TableHead>
-            <TableHead>Đợt nghiệm thu</TableHead>
-            <TableHead>Ghi chú</TableHead>
+            {sortHead("invoiceDate", "Ngày HĐ *")}
+            {sortHead("invoiceSymbol", "Ký hiệu")}
+            {sortHead("invoiceNo", "Số HĐ *")}
+            {sortHead("amountVnd", "Giá trị chưa VAT *", "right")}
+            {sortHead("vatVnd", "VAT", "right")}
+            {sortHead("total", "Tổng", "right")}
+            {sortHead("acceptanceBatch", "Đợt nghiệm thu")}
+            {sortHead("note", "Ghi chú")}
             {(canCreate || canEdit) && <TableHead />}
           </TableRow>
         </TableHeader>
@@ -162,7 +185,7 @@ export function HoaDonCdtClient({ projectId, rows, batches, canCreate, canEdit, 
           {rows.length === 0 && (
             <TableRow><TableCell colSpan={9} className="py-6 text-center text-muted-foreground">Chưa có hóa đơn xuất CĐT nào.</TableCell></TableRow>
           )}
-          {rows.map((r) =>
+          {sortedRows.map((r) =>
             editId === r.id ? (
               <TableRow key={r.id}>
                 <DraftCells d={editDraft} set={(k, v) => setEditDraft((s) => ({ ...s, [k]: v }))} batchListId={batchListId} />

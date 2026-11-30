@@ -17,12 +17,14 @@ export default async function AdminImportPage({ searchParams }: { searchParams: 
     id: { accessor: (row) => row.id, kind: "number" },
     fileName: { accessor: (row) => row.fileName, kind: "text" },
     adapter: { accessor: (row) => row.adapter, kind: "text" },
-    status: { accessor: (row) => row.status, kind: "text" },
+    // The cell shows the Vietnamese label, so sort by it rather than the raw status code.
+    status: { accessor: (row) => importRunStatusLabel(row.status), kind: "text" },
     rowsImported: { accessor: (row) => row.rowsImported, kind: "number" },
     rowsSkipped: { accessor: (row) => row.rowsSkipped, kind: "number" },
     createdAt: { accessor: (row) => row.createdAt, kind: "date" },
   };
-  const sort: SortSelection = (sortDir === "asc" || sortDir === "desc") && sortColumns[sortCol]
+  // Own-key check: `?sort=constructor:asc` must not match an inherited Object member.
+  const sort: SortSelection = (sortDir === "asc" || sortDir === "desc") && sortCol && Object.hasOwn(sortColumns, sortCol)
     ? { mode: sortDir, col: sortCol }
     : { mode: "default" };
   const displayedRuns = sort.mode === "default"

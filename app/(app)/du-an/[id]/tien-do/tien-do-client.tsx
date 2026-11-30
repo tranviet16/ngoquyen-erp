@@ -181,10 +181,10 @@ export function TienDoClient({ projectId, initialData, categories, canCreate, ca
   const columns: DataGridColumn<ScheduleGridRow>[] = [
     { id: "taskName", title: "Công việc", kind: "text", width: 240 },
     { id: "categoryLabel", title: "Hạng mục", kind: "text", width: 150, readonly: true },
-    { id: "planStart", title: "BĐ KH", kind: "text", width: 110, readonly: adminEditable<ScheduleGridRow>(true) },
-    { id: "planEnd", title: "KT KH", kind: "text", width: 110, readonly: adminEditable<ScheduleGridRow>(true) },
-    { id: "actualStart", title: "BĐ TT", kind: "text", width: 110, readonly: adminEditable<ScheduleGridRow>(true) },
-    { id: "actualEnd", title: "KT TT", kind: "text", width: 110, readonly: adminEditable<ScheduleGridRow>(true) },
+    { id: "planStart", title: "BĐ KH", kind: "text", sortKind: "date", width: 110, readonly: adminEditable<ScheduleGridRow>(true) },
+    { id: "planEnd", title: "KT KH", kind: "text", sortKind: "date", width: 110, readonly: adminEditable<ScheduleGridRow>(true) },
+    { id: "actualStart", title: "BĐ TT", kind: "text", sortKind: "date", width: 110, readonly: adminEditable<ScheduleGridRow>(true) },
+    { id: "actualEnd", title: "KT TT", kind: "text", sortKind: "date", width: 110, readonly: adminEditable<ScheduleGridRow>(true) },
     {
       id: "pctComplete", title: "% HT", kind: "number", width: 80,
       format: (v) => `${(Number(v) * 100).toFixed(0)}%`,

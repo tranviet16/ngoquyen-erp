@@ -5,6 +5,7 @@ import { BarChart3, Calculator, FileText } from "lucide-react";
 import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
 import { useGroupedSortableRows } from "@/components/grouped-table/use-grouped-sortable-rows";
 import { fmtNum } from "@/lib/sl-dt/format";
+import { placeSortedLots, SL_DT_GROUP_ORDER, slDtGroupPath } from "@/lib/sl-dt/grouped-sort";
 import {
   updateProgressStatus,
   adminPatchChiTieuRow,
@@ -99,28 +100,10 @@ export function ChiTieuClient({ rows, year, month, milestoneOptions, role }: Pro
   const [labelEdit, setLabelEdit] = useState<string | null>(null); // "scope:key"
   const [labelDraft, setLabelDraft] = useState<string>("");
   const lotRows = useMemo(() => rows.filter((row) => row.kind === "lot"), [rows]);
-  const groupedSort = useGroupedSortableRows(
-    lotRows,
-    sortColumns,
-    (row) => `${row.phaseCode}\u0000${row.groupCode}`,
-  );
-  const displayRows = useMemo(() => {
-    const sortedByGroup = new Map<string, ChiTieuRow[]>();
-    for (const row of groupedSort.sortedRows) {
-      const key = `${row.phaseCode}\u0000${row.groupCode}`;
-      const groupRows = sortedByGroup.get(key) ?? [];
-      groupRows.push(row);
-      sortedByGroup.set(key, groupRows);
-    }
-    const offsets = new Map<string, number>();
-    return rows.map((row) => {
-      if (row.kind !== "lot") return row;
-      const key = `${row.phaseCode}\u0000${row.groupCode}`;
-      const offset = offsets.get(key) ?? 0;
-      offsets.set(key, offset + 1);
-      return sortedByGroup.get(key)?.[offset] ?? row;
-    });
-  }, [groupedSort.sortedRows, rows]);
+  const groupedSort = useGroupedSortableRows(lotRows, sortColumns, slDtGroupPath, {
+    groupOrder: SL_DT_GROUP_ORDER,
+  });
+  const displayRows = useMemo(() => placeSortedLots(rows, groupedSort.sortedRows), [groupedSort.sortedRows, rows]);
 
   const rowRefs = useRef(new Map<number, HTMLTableRowElement>());
   const editingRef = useRef<{ lotId: number; original: ChiTieuRow } | null>(null);

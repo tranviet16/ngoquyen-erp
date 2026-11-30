@@ -9,23 +9,27 @@
  * screen-links) qua `useUrlState`: đọc URL đang hiện khi gắn trang, chỉ nhận props khi chúng bằng URL,
  * ghi lại bằng replaceState — nên giữ nguyên sau reload và Back. Ô tìm và nhóm đang mở chỉ ở client.
  * Bảng tóm tắt KHÔNG bọc `overflow-x-auto` để đầu bảng dính theo `main` (app/globals.css).
+ * Sort ba trạng thái theo tên đầu mối và từng cột số của bảng tóm tắt (`SUMMARY_SORT_COLUMNS`): mỗi khối có đúng
+ * một dòng tóm tắt nên cả khối (dòng tóm tắt + bảng con đang mở) đổi chỗ cùng nhau; bảng con giữ thứ tự nguồn.
+ * Sort chạy sau bộ lọc; khối mở / nhóm mở gắn theo khóa (`mo`, khóa nhóm), không theo vị trí, nên vẫn mở sau sort.
  * Hook đo: `data-dt-hd-screen`, `data-dt-hd-state` (JSON trạng thái URL), `data-dt-hd-open`,
  * `data-dt-hd-blocks`, `data-visible-lines` / `data-total-lines`, `data-loc-chip`.
  */
 
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
+import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
+import { useSortableRows } from "@/components/sortable-table/use-sortable-rows";
 import { Input } from "@/components/ui/input";
 import type { DtHdReport } from "@/lib/du-an/dt-hd-tt/dt-hd-report";
 import { blockKey, buildScreenView, locCounts, openBlockKeys, SCREEN_STATUSES, SUMMARY_COLUMNS, toggleBlock } from "@/lib/du-an/dt-hd-tt/dt-hd-screen-model";
 import { canonicalJson } from "@/lib/du-an/dt-hd-tt/grid-url-codec";
 import { DT_HD_LOCS, DT_HD_URL, NONE_FILTER_VALUE, type DtHdBlockKey, type DtHdLoc, type DtHdParams } from "@/lib/du-an/dt-hd-tt/screen-links";
-import { BrokenTieOut, DtHdScreenBlock, SUMMARY_COLS } from "./dt-hd-screen-block";
+import { BrokenTieOut, DtHdScreenBlock, SUMMARY_COLS, SUMMARY_SORT_COLUMNS } from "./dt-hd-screen-block";
 import { DtHdScreenPartB } from "./dt-hd-screen-part-b";
-import { ActiveFilterLine, FilterChip, moneyOrZero, TH } from "./report-bits";
+import { ActiveFilterLine, FilterChip, moneyOrZero, TH, TH_SORT } from "./report-bits";
 import { useUrlState } from "./use-url-state";
 
-const TH_NUM = TH.replace("text-left", "text-right");
 const locLabel = (loc: DtHdLoc): string => SCREEN_STATUSES.find((s) => s.slug === loc)?.label ?? loc;
 const pickerValue = (v: string): DtHdBlockKey | undefined => (v === "" ? undefined : v === NONE_FILTER_VALUE ? NONE_FILTER_VALUE : Number(v));
 
@@ -48,6 +52,7 @@ export function DtHdScreen({ projectId, report, initialParams, partBKeys }: DtHd
 
   const view = useMemo(() => buildScreenView(report, { dauMoi: params.dauMoi, loc: params.loc, q }), [report, params.dauMoi, params.loc, q]);
   const counts = useMemo(() => locCounts(report), [report]);
+  const { sort, sortedRows: blocks, toggleSort } = useSortableRows(view.blocks, SUMMARY_SORT_COLUMNS);
   const open = new Set(openBlockKeys(params.mo, view));
 
   // Đổi bộ lọc = cách xem mới: các khối khớp mở lại theo mặc định.
@@ -130,14 +135,14 @@ export function DtHdScreen({ projectId, report, initialParams, partBKeys }: DtHd
       <table className="w-full border-collapse text-xs">
         <thead>
           <tr>
-            <th className={TH}>Đầu mối</th>
+            <SortableTableHead column="name" label="Đầu mối" sort={sort} onToggle={toggleSort} className={TH_SORT} />
             {SUMMARY_COLUMNS.map((c) => (
-              <th key={c.id} className={TH_NUM}>{c.label}</th>
+              <SortableTableHead key={c.id} column={c.id} label={c.label} sort={sort} onToggle={toggleSort} align="right" className={TH_SORT} />
             ))}
             <th className={TH}>Tình trạng dòng DT</th>
           </tr>
         </thead>
-        {view.blocks.map((sb) => (
+        {blocks.map((sb) => (
           <DtHdScreenBlock
             key={String(sb.key)}
             projectId={projectId}

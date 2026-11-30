@@ -82,11 +82,11 @@ export function LoanPaymentSchedule({ payments }: Props) {
   }));
 
   const columns: DataGridColumn<PaymentGridRow>[] = [
-    { id: "dueDate", title: "Kỳ hạn", kind: "text", width: 120, readonly: true },
+    { id: "dueDate", title: "Kỳ hạn", kind: "text", sortKind: "date", width: 120, readonly: true },
     { id: "principalDue", title: "Gốc phải trả", kind: "currency", width: 140, readonly: true },
     { id: "interestDue", title: "Lãi phải trả", kind: "currency", width: 140, readonly: true },
     { id: "totalDue", title: "Tổng phải trả", kind: "currency", width: 140, readonly: true },
-    { id: "paidDate", title: "Ngày trả", kind: "text", width: 120, readonly: true },
+    { id: "paidDate", title: "Ngày trả", kind: "text", sortKind: "date", width: 120, readonly: true },
     {
       id: "principalPaid", title: "Gốc đã trả", kind: "currency", width: 130, readonly: true,
       format: (v) => Number(v) > 0 ? formatVND(Number(v)) : "—",

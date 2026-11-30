@@ -38,6 +38,8 @@ function entityColumn(
   const names = new Map(entities.map((e) => [e.id, e.name]));
   return {
     key: "entityId",
+    // Sorted on the server by the entity name the cell shows (PROJECT_SPEC "entity.name").
+    sortKey: "entity.name",
     header: "Chủ thể",
     className: "w-[200px]",
     editable: true,

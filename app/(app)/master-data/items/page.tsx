@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
-import { parseTableQuery, buildPrismaArgs, hasDisplayOrderSort, applyDisplayOrderPage } from "@/lib/table/query-params";
+import { parseTableQuery, buildListArgs, applyDisplayOrderPage } from "@/lib/table/query-params";
 import { ITEM_SPEC } from "@/lib/master-data/items/table-spec";
 import { ItemsClient } from "./items-client";
 
@@ -16,18 +16,15 @@ export default async function ItemsPage({ searchParams }: Props) {
   }
 
   const state = parseTableQuery(params, ITEM_SPEC);
-  const args = buildPrismaArgs(state, ITEM_SPEC);
-  const displaySort = hasDisplayOrderSort(state, ITEM_SPEC);
+  // Every sortable column is text/select, so the list is sorted in memory by the displayed value.
+  const args = buildListArgs(state, ITEM_SPEC);
+  const where = { ...args.where, deletedAt: null };
 
   const [loadedRows, total] = await Promise.all([
-    prisma.item.findMany({
-      ...args,
-      ...(displaySort ? { skip: undefined, take: undefined, orderBy: [{ id: "asc" as const }] } : {}),
-      where: { ...args.where, deletedAt: null },
-    }),
-    prisma.item.count({ where: { ...args.where, deletedAt: null } }),
+    prisma.item.findMany({ ...args, where }),
+    prisma.item.count({ where }),
   ]);
-  const rows = displaySort ? applyDisplayOrderPage(loadedRows, state, ITEM_SPEC) : loadedRows;
+  const rows = applyDisplayOrderPage(loadedRows, state, ITEM_SPEC);
 
   return (
     <Suspense>

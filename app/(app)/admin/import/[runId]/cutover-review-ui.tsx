@@ -79,7 +79,8 @@ export function DataTable<T>({
   maxHeight?: string;
 }) {
   const sortColumns: Record<string, SortableColumn<T>> = {};
-  for (const c of columns) sortColumns[c.key] = { accessor: c.accessor, kind: c.kind };
+  // Columns without a kind hold names and labels, so they sort as Vietnamese text.
+  for (const c of columns) sortColumns[c.key] = { accessor: c.accessor, kind: c.kind ?? "text" };
   const { sort, sortedRows, toggleSort } = useSortableRows(rows, sortColumns);
   if (rows.length === 0) return <p className="text-muted-foreground">{empty}</p>;
   return (

@@ -230,7 +230,7 @@ export function PhatSinhClient({ projectId, initialData, categories, canCreate, 
   }));
 
   const columns: DataGridColumn<CoGridRow>[] = [
-    { id: "date", title: "Ngày", kind: "text", width: 100, readonly: true },
+    { id: "date", title: "Ngày", kind: "text", sortKind: "date", width: 100, readonly: true },
     { id: "coCode", title: "Mã CO", kind: "text", width: 100, readonly: true },
     { id: "description", title: "Mô tả", kind: "text", width: 280, readonly: adminEditable<CoGridRow>(true) },
     { id: "category", title: "Hạng mục", kind: "text", width: 140, readonly: true },

@@ -1,34 +1,50 @@
+"use client";
+
 /**
  * Phần B của màn DT-HĐ: hóa đơn chưa nằm trong dự toán, tách hai danh sách theo `outsideReason`
  *   - "Chưa gán": mỗi dòng có link "Gán ở Ánh xạ" mở ĐÚNG khóa tên|ĐVT mà engine đã xếp xuống Phần B
  *     (`anh-xa?tab=hd&key=…`, builder của screen-links). Khóa đọc ở trang theo id dòng HĐ;
  *   - "Ngoài DT": đã quyết định nằm ngoài dự toán, chỉ xem.
  * Số tiền duy nhất ở mức Phần B là `partBTotal` của báo cáo; từng dòng hiện số tiền của chính nó.
- * Hai danh sách thu gọn mặc định để trang mở ra ngắn.
+ * Hai danh sách thu gọn mặc định để trang mở ra ngắn. Mỗi danh sách sort phẳng ba trạng thái theo từng cột
+ * (giá trị gốc: SL và tiền là số, số HĐ trống xếp cuối); cột link "Gán ở Ánh xạ" không sort.
  */
 
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
+import { useSortableRows, type SortableColumn } from "@/components/sortable-table/use-sortable-rows";
 import type { DtHdInvoiceRow, DtHdReport } from "@/lib/du-an/dt-hd-tt/dt-hd-report";
 import { splitPartB } from "@/lib/du-an/dt-hd-tt/dt-hd-screen-model";
 import { anhXaQuery, screenHref } from "@/lib/du-an/dt-hd-tt/screen-links";
-import { CollapsibleSection, money, moneyOrZero, qty, TD, TD_NUM, TH } from "./report-bits";
+import { CollapsibleSection, money, moneyOrZero, qty, TD, TD_NUM, TH, TH_SORT } from "./report-bits";
 
-const HEAD = ["NCC", "Số HĐ", "Tên hàng", "ĐVT", "SL", "Số tiền chưa VAT"];
+/** Cột của hai danh sách Phần B, theo thứ tự hiện; khóa là khóa sort. */
+const COLUMNS: readonly { id: string; label: string; sort: SortableColumn<DtHdInvoiceRow> }[] = [
+  { id: "supplierName", label: "NCC", sort: { accessor: (i) => i.supplierName, kind: "text" } },
+  { id: "invoiceNo", label: "Số HĐ", sort: { accessor: (i) => i.invoiceNo, kind: "text" } },
+  { id: "itemName", label: "Tên hàng", sort: { accessor: (i) => i.itemName, kind: "text" } },
+  { id: "unit", label: "ĐVT", sort: { accessor: (i) => i.unit, kind: "text" } },
+  { id: "qty", label: "SL", sort: { accessor: (i) => i.qty, kind: "number" } },
+  { id: "amount", label: "Số tiền chưa VAT", sort: { accessor: (i) => i.amount, kind: "currency" } },
+];
+
+export const PART_B_SORT_COLUMNS: Readonly<Record<string, SortableColumn<DtHdInvoiceRow>>> = Object.fromEntries(COLUMNS.map((c) => [c.id, c.sort]));
 
 function LinesTable({ lines, link }: { lines: DtHdInvoiceRow[]; link?: (i: DtHdInvoiceRow) => string | null }) {
+  const { sort, sortedRows, toggleSort } = useSortableRows(lines, PART_B_SORT_COLUMNS);
   return (
     <table className="w-full border-collapse text-xs">
       <thead>
         <tr>
-          {HEAD.map((h) => (
-            <th key={h} className={TH}>{h}</th>
+          {COLUMNS.map((c) => (
+            <SortableTableHead key={c.id} column={c.id} label={c.label} sort={sort} onToggle={toggleSort} className={TH_SORT} />
           ))}
           {link && <th className={TH} />}
         </tr>
       </thead>
       <tbody>
-        {lines.map((i) => {
+        {sortedRows.map((i) => {
           const href = link?.(i) ?? null;
           return (
             <tr key={i.invoiceLineId} data-part-b-line={i.outsideReason ?? ""}>

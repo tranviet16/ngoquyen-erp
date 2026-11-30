@@ -3,6 +3,7 @@
 import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
 import { useGroupedSortableRows } from "@/components/grouped-table/use-grouped-sortable-rows";
 import type { DetailRow, SubtotalRow } from "@/lib/cong-no-vt/balance-report-service";
+import type { GroupOrder, GroupSortColumn } from "@/lib/table/group-sort";
 
 interface Props {
   rows: DetailRow[];
@@ -68,8 +69,14 @@ const COLS: ColDef[] = [
   { id: "cuoiKyHd", header: "Cuối kỳ" },
 ];
 
-const sortColumns = {
-  projectName: { accessor: (row: DetailRow) => row.projectName, kind: "text" as const },
+/**
+ * Chủ thể and NCC/đối tác columns order their groups by name and keep the rows inside; money
+ * columns move both group levels by their total, which is the subtotal shown for the group.
+ */
+export const detailSortColumns: Readonly<Record<string, GroupSortColumn<DetailRow>>> = {
+  entityName: { accessor: (row) => row.entityName, kind: "text", groupLevel: 1 },
+  partyName: { accessor: (row) => row.partyName, kind: "text", groupLevel: 2 },
+  projectName: { accessor: (row) => row.projectName, kind: "text" },
   ...Object.fromEntries(
     COLS.map((column) => [
       column.id,
@@ -78,25 +85,33 @@ const sortColumns = {
   ),
 };
 
+/** Group path: chủ thể, then NCC/đối tác inside it (same keys as `buildGroups` and the subtotals). */
+export function detailGroupPath(row: DetailRow): readonly string[] {
+  return [String(row.entityId), String(row.partyId)];
+}
+
+export const DETAIL_GROUP_ORDER: GroupOrder = "by-aggregate";
+
 function getVal(row: DetailRow | SubtotalRow, id: ColId): string {
   return row[id];
 }
 
 // ─── Build render structure ────────────────────────────────────────────────────
 
-interface EntityGroup {
+export interface EntityGroup {
   entityId: number;
   entityName: string;
   partyGroups: PartyGroup[];
 }
 
-interface PartyGroup {
+export interface PartyGroup {
   partyId: number;
   partyName: string;
   detailRows: DetailRow[];
 }
 
-function buildGroups(rows: DetailRow[]): EntityGroup[] {
+/** Nests rows by first appearance, so the order of the (sorted, contiguous) groups is kept as is. */
+export function buildGroups(rows: readonly DetailRow[]): EntityGroup[] {
   const entityMap = new Map<number, EntityGroup>();
   const partyMap = new Map<string, PartyGroup>();
 
@@ -154,11 +169,9 @@ function SubtotalTr({
 // ─── Main component ────────────────────────────────────────────────────────────
 
 export function DetailReportTable({ rows, subtotals, partyLabel }: Props) {
-  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(
-    rows,
-    sortColumns,
-    (row) => `${row.entityId}\u0000${row.partyId}`,
-  );
+  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(rows, detailSortColumns, detailGroupPath, {
+    groupOrder: DETAIL_GROUP_ORDER,
+  });
   const groups = buildGroups(sortedRows);
 
   if (rows.length === 0) {
@@ -174,15 +187,10 @@ export function DetailReportTable({ rows, subtotals, partyLabel }: Props) {
       <table className="w-full text-sm border-collapse min-w-[980px]">
         <thead>
           <tr className="bg-muted text-xs font-semibold uppercase tracking-wide">
-            <th
-              rowSpan={2}
-              className="px-3 py-2 border sticky left-0 bg-muted z-10 min-w-[140px] text-left"
-            >
-              Chủ thể
-            </th>
-            <th rowSpan={2} className="px-3 py-2 border min-w-[160px] text-left">
-              {partyLabel}
-            </th>
+            <SortableTableHead rowSpan={2} column="entityName" label="Chủ thể" sort={sort}
+              onToggle={toggleSort} className="border sticky left-0 bg-muted z-10 min-w-[140px]" />
+            <SortableTableHead rowSpan={2} column="partyName" label={partyLabel} sort={sort}
+              onToggle={toggleSort} className="border min-w-[160px]" />
             <SortableTableHead rowSpan={2} column="projectName" label="Công trình" sort={sort}
               onToggle={toggleSort} className="border min-w-[160px]" />
             <th colSpan={4} className="px-3 py-2 border text-center">

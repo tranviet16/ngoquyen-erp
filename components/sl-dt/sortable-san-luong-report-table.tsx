@@ -5,6 +5,7 @@ import { EditableLotNumberCell, EditableNumberCell, EditableTextCell } from "@/c
 import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
 import { useGroupedSortableRows } from "@/components/grouped-table/use-grouped-sortable-rows";
 import { fmtNum, fmtPct } from "@/lib/sl-dt/format";
+import { placeSortedLots, SL_DT_GROUP_ORDER, slDtGroupPath } from "@/lib/sl-dt/grouped-sort";
 import type { SanLuongRow } from "@/lib/sl-dt/rollup";
 
 interface Props {
@@ -36,12 +37,10 @@ function rowClass(kind: SanLuongRow["kind"]) {
 
 export function SortableSanLuongReportTable({ rows, year, month }: Props) {
   const lotRows = useMemo(() => rows.filter((row) => row.kind === "lot"), [rows]);
-  const groupKey = (row: SanLuongRow) => `${row.phaseCode}\u0000${row.groupCode}`;
-  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(lotRows, columns, groupKey);
-  const displayRows = useMemo(() => {
-    let lotIndex = 0;
-    return rows.map((row) => row.kind === "lot" ? sortedRows[lotIndex++] : row);
-  }, [rows, sortedRows]);
+  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(lotRows, columns, slDtGroupPath, {
+    groupOrder: SL_DT_GROUP_ORDER,
+  });
+  const displayRows = useMemo(() => placeSortedLots(rows, sortedRows), [rows, sortedRows]);
   const head = (column: keyof typeof columns, label: string, className: string, align: "left" | "right" = "right") => (
     <SortableTableHead rowSpan={2} column={column} label={label} sort={sort} onToggle={toggleSort} align={align} className={className} />
   );

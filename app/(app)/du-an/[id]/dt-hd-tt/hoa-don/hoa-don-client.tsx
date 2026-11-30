@@ -39,6 +39,8 @@ const SYNCED = Object.keys(HOA_DON_GRID_SPEC.filterable);
 interface GridRow extends RowWithId {
   /** Ô chữ dd/mm/yyyy (hoặc chữ ngày gốc của file khi chưa đọc được). */
   invoiceDate: string;
+  /** Ngày HĐ ISO gốc, chỉ để sort cột Ngày (không có cột riêng); null khi dòng chỉ có chữ ngày gốc. */
+  invoiceDateIso: string | null;
   invoiceNo: string;
   supplierId: number;
   itemName: string;
@@ -54,7 +56,8 @@ interface GridRow extends RowWithId {
 }
 
 const toGrid = (r: InvoiceLineRow): GridRow => ({
-  id: r.id, invoiceDate: r.invoiceDate ? isoToDmy(r.invoiceDate) : r.invoiceDateText ?? "", invoiceNo: r.invoiceNo, supplierId: r.supplierId,
+  id: r.id, invoiceDate: r.invoiceDate ? isoToDmy(r.invoiceDate) : r.invoiceDateText ?? "", invoiceDateIso: r.invoiceDate,
+  invoiceNo: r.invoiceNo, supplierId: r.supplierId,
   itemName: r.itemName, unit: r.unit, qty: r.qty, unitPrice: r.unitPrice, amountVnd: r.amountVnd,
   vatPercent: r.vatPct === null ? null : Math.round(r.vatPct * 10_000) / 100, vatVnd: r.vatVnd, totalVnd: r.amountVnd + r.vatVnd,
   mapping: r.mapped ? "" : UNMAPPED_TEXT, note: r.note ?? "",
@@ -113,7 +116,8 @@ export function HoaDonClient({ projectId, rows, suppliers, canCreate, canEdit, i
   const locked = !canEdit; // cột nhập được chỉ sửa khi có quyền `edit`
 
   const columns: DataGridColumn<GridRow>[] = [
-    { id: "invoiceDate", title: "Ngày", kind: "text", width: 100, readonly: locked },
+    // Sort theo ngày ISO gốc: dòng chỉ có chữ ngày tự do xếp như ô trống thay vì xếp theo chữ.
+    { id: "invoiceDate", title: "Ngày", kind: "text", sortKind: "date", sortAccessor: (row) => row.invoiceDateIso, width: 100, readonly: locked },
     { id: "invoiceNo", title: "Số HĐ", kind: "text", width: 100, readonly: locked, filterable: true },
     { id: "supplierId", title: "NCC", kind: "select", width: 200, options: gridOptions, readonly: locked, filterable: true },
     { id: "itemName", title: "Tên hàng", kind: "text", width: 240, readonly: locked },

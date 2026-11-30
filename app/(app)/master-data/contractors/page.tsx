@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
-import { parseTableQuery, buildPrismaArgs } from "@/lib/table/query-params";
+import { parseTableQuery, buildListArgs, applyDisplayOrderPage } from "@/lib/table/query-params";
 import { CONTRACTOR_SPEC } from "@/lib/master-data/contractors/table-spec";
 import { ContractorsClient } from "./contractors-client";
 
@@ -16,15 +16,15 @@ export default async function ContractorsPage({ searchParams }: Props) {
   }
 
   const state = parseTableQuery(params, CONTRACTOR_SPEC);
-  const args = buildPrismaArgs(state, CONTRACTOR_SPEC);
+  // Every sortable column is text, so the list is sorted in memory by the displayed value.
+  const args = buildListArgs(state, CONTRACTOR_SPEC);
+  const where = { ...args.where, deletedAt: null };
 
-  const [rows, total] = await Promise.all([
-    prisma.contractor.findMany({
-      ...args,
-      where: { ...args.where, deletedAt: null },
-    }),
-    prisma.contractor.count({ where: { ...args.where, deletedAt: null } }),
+  const [loadedRows, total] = await Promise.all([
+    prisma.contractor.findMany({ ...args, where }),
+    prisma.contractor.count({ where }),
   ]);
+  const rows = applyDisplayOrderPage(loadedRows, state, CONTRACTOR_SPEC);
 
   return (
     <Suspense>

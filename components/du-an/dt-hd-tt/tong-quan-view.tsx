@@ -2,7 +2,8 @@
  * Trang Tổng quan của Đối chiếu DT-HĐ-TT (Server Component, chỉ trình bày mô hình của `buildOverview`):
  *   1. Số chính — thẻ `StatCard` (dùng chung với Dashboard), mỗi số là một ô báo cáo có nhãn cơ sở VAT,
  *      định dạng bằng `moneyOrZero` như bản in, bấm vào mở nơi số đó nằm;
- *   2. Đầu mối vượt dự toán (Phần II A + B, chênh < 0) — 5 dòng, "xem thêm" tới 10;
+ *   2. Đầu mối vượt dự toán (Phần II A + B, chênh < 0) — 5 dòng, "xem thêm" tới 10; bảng sort được ở client
+ *      (tong-quan-over-budget-table.tsx), server chỉ dựng dòng;
  *   3. Việc cần làm và 4. Kiểm tổng (tong-quan-todos.tsx);
  *   5. Lối tắt Mở / Xuất Excel ba báo cáo (không tự in).
  * Hook cho lệnh đo `todos`: `data-tong-quan`, `data-figure` + `data-value` (số đã làm tròn đồng),
@@ -17,7 +18,8 @@ import { OVER_BUDGET_SHOWN, type FigureId, type OverBudget, type OverBudgetRow, 
 import { linkHref } from "@/lib/du-an/dt-hd-tt/overview-todos";
 import { COUNTERPARTY_KIND_LABEL } from "@/lib/du-an/dt-hd-tt/register-ui";
 import { screenHref } from "@/lib/du-an/dt-hd-tt/screen-links";
-import { CollapsibleSection, money, moneyOrZero, reportExportHref, TD, TD_NUM, TH, type ReportKey } from "./report-bits";
+import { INLINE_LINK, moneyOrZero, reportExportHref, type ReportKey } from "./report-bits";
+import { OverBudgetSortableTable, type OverBudgetTableRow } from "./tong-quan-over-budget-table";
 import { TongQuanChecks, TongQuanTodos } from "./tong-quan-todos";
 
 const FIGURE_GROUPS: { title: string; note: string; ids: FigureId[] }[] = [
@@ -31,8 +33,6 @@ const REPORTS: { key: ReportKey; label: string; title: string }[] = [
   { key: "dt-tt", label: "DT-TT", title: "Dự toán – thực tế" },
   { key: "hd-tt", label: "HĐ-TT", title: "Hóa đơn – thực tế" },
 ];
-
-const LINK = "inline-flex items-center gap-0.5 text-primary hover:underline";
 
 /** Giá trị của hook `data-value`: số đã làm tròn đồng, trống khi ô báo cáo trống. */
 export const figureDataValue = (value: number | null): string => (value === null ? "" : String(Math.round(value)));
@@ -59,39 +59,18 @@ function FigureCard({ projectId, figure }: { projectId: number; figure: Overview
   );
 }
 
+/** Dòng của bảng client: nhãn loại và href dựng ở server. */
 function OverBudgetTable({ projectId, rows }: { projectId: number; rows: OverBudgetRow[] }) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-xs">
-        <thead>
-          <tr>
-            {["Đầu mối", "Loại", "Dự toán gồm VAT", "Thực tế gồm VAT", "Chênh DT − TT"].map((h) => (
-              <th key={h} className={TH}>{h}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.counterpartyId} data-over-budget={r.counterpartyId} className="bg-red-50/40 dark:bg-red-500/5">
-              <td className={TD}>
-                <Link href={linkHref(projectId, r.link)} className={LINK}>{r.name}</Link>
-              </td>
-              <td className={TD}>{COUNTERPARTY_KIND_LABEL[r.kind]}</td>
-              {/* Cùng hàm định dạng với ô tương ứng của Phần II trên bản in. */}
-              <td className={TD_NUM} data-cell="dtInclVat">{money(r.dtInclVat)}</td>
-              <td className={TD_NUM} data-cell="actual">{moneyOrZero(r.actual)}</td>
-              <td className={TD_NUM}>
-                <span className="inline-flex items-center gap-2">
-                  <StatusBadge label="Vượt" tone="danger" />
-                  <span data-cell="diff">{moneyOrZero(r.diff)}</span>
-                </span>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+  const tableRows: OverBudgetTableRow[] = rows.map((r) => ({
+    counterpartyId: r.counterpartyId,
+    name: r.name,
+    kindLabel: COUNTERPARTY_KIND_LABEL[r.kind],
+    dtInclVat: r.dtInclVat,
+    actual: r.actual,
+    diff: r.diff,
+    href: linkHref(projectId, r.link),
+  }));
+  return <OverBudgetSortableTable rows={tableRows} shown={OVER_BUDGET_SHOWN} />;
 }
 
 function OverBudgetSection({ projectId, overBudget }: { projectId: number; overBudget: OverBudget }) {
@@ -105,23 +84,18 @@ function OverBudgetSection({ projectId, overBudget }: { projectId: number; overB
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <StatusBadge tone={count > 0 ? "danger" : "success"} label={count > 0 ? `${count} đầu mối vượt` : "Không đầu mối nào vượt"} />
           {unsettled > 0 && (
-            <Link href={linkHref(projectId, overBudget.unsettledLink)} className={LINK} data-unsettled={unsettled}>
+            <Link href={linkHref(projectId, overBudget.unsettledLink)} className={INLINE_LINK} data-unsettled={unsettled}>
               {unsettled} đầu mối chưa chốt thực tế
               <ChevronRight className="size-3.5" aria-hidden="true" />
             </Link>
           )}
-          <Link href={linkHref(projectId, overBudget.allLink)} className={LINK}>
+          <Link href={linkHref(projectId, overBudget.allLink)} className={INLINE_LINK}>
             Xem đủ Phần II
             <ChevronRight className="size-3.5" aria-hidden="true" />
           </Link>
         </div>
       </div>
-      {rows.length > 0 && <OverBudgetTable projectId={projectId} rows={rows.slice(0, OVER_BUDGET_SHOWN)} />}
-      {rows.length > OVER_BUDGET_SHOWN && (
-        <CollapsibleSection title={`Xem thêm ${rows.length - OVER_BUDGET_SHOWN} đầu mối`}>
-          <OverBudgetTable projectId={projectId} rows={rows.slice(OVER_BUDGET_SHOWN)} />
-        </CollapsibleSection>
-      )}
+      {rows.length > 0 && <OverBudgetTable projectId={projectId} rows={rows} />}
     </section>
   );
 }
@@ -136,11 +110,11 @@ function ReportShortcuts({ projectId }: { projectId: number }) {
             <span>
               <span className="font-medium">{r.label}</span> <span className="text-muted-foreground">{r.title}</span>
             </span>
-            <Link href={screenHref(projectId, r.key)} className={LINK}>
+            <Link href={screenHref(projectId, r.key)} className={INLINE_LINK}>
               Mở
               <ChevronRight className="size-3.5" aria-hidden="true" />
             </Link>
-            <a href={reportExportHref(projectId, r.key)} className={LINK}>
+            <a href={reportExportHref(projectId, r.key)} className={INLINE_LINK}>
               <FileSpreadsheet className="size-3.5" aria-hidden="true" />
               Xuất Excel
             </a>

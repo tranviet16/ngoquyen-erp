@@ -71,11 +71,18 @@ export type FilterSpec =
   | { kind: "range" }
   | { kind: "dateRange" };
 
+/**
+ * Sort type hint per sortable key. `"string"` keys are sorted in memory with the Vietnamese
+ * natural collator (the database's code-point order disagrees with client tables); `"number"`
+ * and `"date"` keys are ordered by the database.
+ */
+export type SortType = "string" | "number" | "date";
+
 export type ResourceSpec = {
   /** Columns whose text is searched via OR-contains when `search` is set. */
   searchableColumns: string[];
   /** Map of column → type hint; only keys here are accepted for sorting. */
-  sortable: Record<string, "string" | "number" | "date">;
+  sortable: Record<string, SortType>;
   /** Map of column → filter configuration; only keys here are accepted for filtering. */
   filterable: Record<string, FilterSpec>;
   defaultSort: SortState;
@@ -83,6 +90,12 @@ export type ResourceSpec = {
   tieBreaker?: SortState;
   /** Raw values ordered by their displayed labels for semantic server sorting. */
   displayOrder?: Record<string, string[]>;
+  /**
+   * Database-sorted keys backed by a nullable column. Their orderBy puts NULL last in both
+   * directions, like client tables. Prisma rejects a null policy on NOT NULL columns
+   * (`Expected SortOrder, provided Object`), so list only columns that are nullable in the schema.
+   */
+  nullableSortKeys?: string[];
   defaultPageSize: number;
 };
 
@@ -104,4 +117,16 @@ export type PrismaArgs = {
   orderBy: PrismaOrderBy[];
   skip: number;
   take: number;
+};
+
+/**
+ * findMany args for one list page. When the active sort runs in memory, `skip`/`take` are
+ * undefined and `orderBy` is the stable tie-breaker: every matching row is loaded and
+ * `applyDisplayOrderPage` cuts the page after sorting.
+ */
+export type PrismaListArgs = {
+  where: PrismaWhere;
+  orderBy: PrismaOrderBy[];
+  skip: number | undefined;
+  take: number | undefined;
 };

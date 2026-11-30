@@ -6,7 +6,7 @@ import { nextSortState, type SortSelection } from "@/lib/table/sort-state";
 
 export interface SortableColumn<T> {
   accessor: (row: T) => unknown;
-  kind?: SemanticKind;
+  kind: SemanticKind;
 }
 
 export function useSortableRows<T>(

@@ -11,17 +11,17 @@
  */
 
 import type { ColumnDef } from "@/components/data-table/types";
-import type { ResourceSpec, FilterSpec } from "./types";
+import type { ResourceSpec, FilterSpec, SortType } from "./types";
+import { stableSemanticSort } from "./semantic-compare";
 
 // ---------------------------------------------------------------------------
 // Kind → SortType
 // ---------------------------------------------------------------------------
 
-type SortType = "string" | "number" | "date";
-
 /**
- * Map a ColumnDef `kind` to the Prisma sort type hint used in ResourceSpec.
- * `currency` is treated as `number`; `select`, `boolean`, `fk` are `string`.
+ * Map a ColumnDef `kind` to the sort type hint used in ResourceSpec.
+ * `currency` is treated as `number`; `select`, `boolean`, `fk` are `string`
+ * (sorted in memory by their displayed text — see `applyDisplayOrderPage`).
  */
 function mapKindToSortType(kind: ColumnDef<never>["kind"]): SortType {
   switch (kind) {
@@ -117,10 +117,12 @@ export function deriveResourceSpec<T extends Record<string, unknown>>(
         ? `${col.fk.relation}.${col.fk.sortField}`
         : col.key);
       sortable[sortKey] = mapKindToSortType(col.kind);
-      const displayOptions = col.fk?.options ?? col.filterOptions;
-      if ((col.kind === "select" || col.kind === "fk") && displayOptions) {
-        displayOrder[sortKey] = [...displayOptions]
-          .sort((a, b) => a.name.localeCompare(b.name, "vi", { sensitivity: "base" }))
+      // Select: the row holds the raw option id at the sort key, so rank ids by their labels in
+      // the client tables' Vietnamese order. FK is deliberately excluded: its sort key reads the
+      // relation's display field (`entity.name`), which is already the label, so it is sorted
+      // as text from the loaded relation (the page must `include` it).
+      if (col.kind === "select" && col.filterOptions) {
+        displayOrder[sortKey] = stableSemanticSort(col.filterOptions, (option) => option.name, "asc", "text")
           .map((option) => String(option.id));
       }
     }
@@ -159,7 +161,7 @@ export function deriveResourceSpec<T extends Record<string, unknown>>(
   if (
     process.env.NODE_ENV !== "production" &&
     finalSpec.defaultSort &&
-    !finalSpec.sortable[finalSpec.defaultSort.col]
+    !Object.hasOwn(finalSpec.sortable, finalSpec.defaultSort.col)
   ) {
     console.warn(
       `[deriveResourceSpec] defaultSort.col "${finalSpec.defaultSort.col}" not in sortable map — header-click sort on it will be rejected.`

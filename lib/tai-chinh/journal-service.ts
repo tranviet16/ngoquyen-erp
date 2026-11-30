@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireActiveAdmin } from "@/lib/admin/require-active-admin";
 import { requireReleasedModuleRequest } from "@/lib/acl/released-module-request";
 import { Prisma } from "@prisma/client";
-import { stableSemanticSort } from "@/lib/table/semantic-compare";
+import { sortRowsPage } from "@/lib/table/query-params";
 import type { SortDir } from "@/lib/table/types";
 import {
   normalizeJournalText,
@@ -59,9 +59,90 @@ export interface JournalAggregate {
   avgAmountVnd: Prisma.Decimal;
 }
 
+const JOURNAL_LIST_INCLUDE = {
+  expenseCategory: { select: { id: true, name: true, code: true } },
+  fromAccountRef: { select: { id: true, name: true } },
+  toAccountRef: { select: { id: true, name: true } },
+} satisfies Prisma.JournalEntryInclude;
+
+type JournalListEntry = Prisma.JournalEntryGetPayload<{ include: typeof JOURNAL_LIST_INCLUDE }>;
+
+/** Just the fields the text sorts read, so a text sort scans narrow rows before loading one page. */
+const JOURNAL_SORT_SELECT = {
+  id: true,
+  entryType: true,
+  costBehavior: true,
+  description: true,
+  fromAccount: true,
+  toAccount: true,
+  expenseCategory: { select: { name: true, code: true } },
+  fromAccountRef: { select: { name: true } },
+  toAccountRef: { select: { name: true } },
+} satisfies Prisma.JournalEntrySelect;
+
+type JournalSortEntry = Prisma.JournalEntryGetPayload<{ select: typeof JOURNAL_SORT_SELECT }>;
+
+/** Largest page a caller may ask for (the journal page reads 200). */
+const JOURNAL_MAX_PAGE_SIZE = 200;
+
+/** Group badge labels of the "Nhóm" column (`expense-filter-client.tsx`, `GROUP_LABEL`). */
+const JOURNAL_GROUP_LABEL: Record<string, string> = {
+  "thu|fixed": "Thu cố định",
+  "thu|variable": "Thu biến đổi",
+  "chi|fixed": "Chi cố định",
+  "chi|variable": "Chi biến đổi",
+  "chuyen_khoan|transfer": "Chuyển khoản",
+};
+
+function journalGroupLabel(entry: Pick<JournalSortEntry, "entryType" | "costBehavior">): string {
+  const key = `${entry.entryType}|${entry.costBehavior}`;
+  return Object.hasOwn(JOURNAL_GROUP_LABEL, key) ? JOURNAL_GROUP_LABEL[key] : `${entry.entryType} ${entry.costBehavior}`;
+}
+
+/**
+ * Text columns of the expense classification table, read exactly as their cells display them
+ * (`app/(app)/tai-chinh/phan-loai-chi-phi/page.tsx` + `expense-filter-client.tsx`). They sort in
+ * memory with the shared Vietnamese comparator, empties last; date and amount stay in the database.
+ */
+const JOURNAL_TEXT_SORTS: Partial<Record<JournalSortKey, (entry: JournalSortEntry) => string | null>> = {
+  group: journalGroupLabel,
+  category: (entry) => entry.expenseCategory ? `${entry.expenseCategory.code} - ${entry.expenseCategory.name}` : null,
+  description: (entry) => entry.description,
+  source: (entry) => {
+    const from = entry.fromAccountRef?.name ?? entry.fromAccount ?? null;
+    const to = entry.toAccountRef?.name ?? entry.toAccount ?? null;
+    if (entry.entryType === "chi") return from;
+    if (entry.entryType === "thu") return to;
+    return `${from ?? "?"} → ${to ?? "?"}`;
+  },
+};
+
+/**
+ * One page of a text-sorted list: scan the narrow sort fields of every matching entry in id order
+ * (stable ties), sort them with the shared Vietnamese comparator, then load full rows for that page
+ * only and return them in the sorted order.
+ */
+async function loadTextSortedPage(
+  where: Prisma.JournalEntryWhereInput,
+  textSort: (entry: JournalSortEntry) => string | null,
+  dir: SortDir,
+  page: number,
+  pageSize: number,
+): Promise<JournalListEntry[]> {
+  const sortRows = await prisma.journalEntry.findMany({ where, orderBy: [{ id: "asc" }], select: JOURNAL_SORT_SELECT });
+  const pageIds = sortRowsPage(sortRows, textSort, dir, "text", page, pageSize).map((row) => row.id);
+  if (pageIds.length === 0) return [];
+  const pageRows = await prisma.journalEntry.findMany({ where: { id: { in: pageIds } }, include: JOURNAL_LIST_INCLUDE });
+  const byId = new Map(pageRows.map((row) => [row.id, row]));
+  return pageIds.flatMap((id) => byId.get(id) ?? []);
+}
+
 export async function listJournalEntries(filter: JournalFilter = {}) {
   await requireReleasedModuleRequest("tai-chinh");
-  const { dateFrom, dateTo, entryType, costBehavior, expenseCategoryId, q, page = 1, pageSize = 50, sort } = filter;
+  const { dateFrom, dateTo, entryType, costBehavior, expenseCategoryId, q, sort } = filter;
+  // Server action input: clamp paging so a caller cannot ask for an unbounded page.
+  const page = Math.max(1, Math.floor(filter.page ?? 1));
+  const pageSize = Math.min(JOURNAL_MAX_PAGE_SIZE, Math.max(1, Math.floor(filter.pageSize ?? 50)));
   const where: Prisma.JournalEntryWhereInput = {
     deletedAt: null,
     ...(entryType ? { entryType } : {}),
@@ -76,29 +157,24 @@ export async function listJournalEntries(filter: JournalFilter = {}) {
     } : {}),
   };
 
-  const dir = sort?.dir ?? "desc";
+  // Server action input: never trust the direction or the key beyond the declared union.
+  const dir: SortDir = sort?.dir === "asc" ? "asc" : "desc";
+  const textSort = sort && Object.hasOwn(JOURNAL_TEXT_SORTS, sort.col) ? JOURNAL_TEXT_SORTS[sort.col] : undefined;
   const orderBy: Prisma.JournalEntryOrderByWithRelationInput[] = (() => {
     switch (sort?.col) {
-      case "group": return [{ entryType: dir }, { costBehavior: dir }, { id: "asc" }];
-      case "category": return [{ expenseCategory: { name: dir } }, { id: "asc" }];
-      case "description": return [{ description: dir }, { id: "asc" }];
       case "amountVnd": return [{ amountVnd: dir }, { id: "asc" }];
       case "date": return [{ date: dir }, { id: "asc" }];
       default: return [{ date: "desc" }, { createdAt: "desc" }, { id: "asc" }];
     }
   })();
-  const sourceSort = sort?.col === "source" ? sort.dir : null;
 
-  const [loadedItems, total, agg] = await Promise.all([
-    prisma.journalEntry.findMany({
+  const [items, total, agg] = await Promise.all([
+    textSort ? loadTextSortedPage(where, textSort, dir, page, pageSize) : prisma.journalEntry.findMany({
       where,
-      orderBy: sourceSort ? [{ id: "asc" }] : orderBy,
-      ...(sourceSort ? {} : { skip: (page - 1) * pageSize, take: pageSize }),
-      include: {
-        expenseCategory: { select: { id: true, name: true, code: true } },
-        fromAccountRef: { select: { id: true, name: true } },
-        toAccountRef: { select: { id: true, name: true } },
-      },
+      orderBy,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      include: JOURNAL_LIST_INCLUDE,
     }),
     prisma.journalEntry.count({ where }),
     prisma.journalEntry.aggregate({
@@ -107,18 +183,6 @@ export async function listJournalEntries(filter: JournalFilter = {}) {
       _avg: { amountVnd: true },
     }),
   ]);
-  const items = sourceSort
-    ? stableSemanticSort(
-        loadedItems,
-        (entry) => entry.entryType === "chi"
-          ? entry.fromAccountRef?.name ?? entry.fromAccount
-          : entry.entryType === "thu"
-            ? entry.toAccountRef?.name ?? entry.toAccount
-            : `${entry.fromAccountRef?.name ?? entry.fromAccount ?? ""} → ${entry.toAccountRef?.name ?? entry.toAccount ?? ""}`,
-        sourceSort,
-        "text",
-      ).slice((page - 1) * pageSize, page * pageSize)
-    : loadedItems;
 
   const aggregate: JournalAggregate = {
     totalAmountVnd: agg._sum.amountVnd ?? new Prisma.Decimal(0),

@@ -10,6 +10,10 @@
  *   - lưu lỗi (cả dòng NCC đã bị xóa) → giữ nháp, đánh dấu ô kèm thông báo; con trỏ ở lại ô khi lưu bằng Enter,
  *     còn khi rời ô (Tab, bấm ô khác) thì đi theo người dùng — không nhốt con trỏ trong ô lỗi;
  *   - lưu xong → Enter xuống dòng dưới. Không gọi `router.refresh()`: action đã revalidate trang đang xem.
+ * Sort cột do màn này giữ: nhóm đang hiện (đã lọc) được sort một lần (`sortHdTtGroups`) rồi dùng cho cả bảng lẫn
+ * "dòng dưới" của Enter (`nextEditKey`), nên Enter đi tới dòng ngay dưới trên màn. Ô đích chốt lúc bấm Enter, trước
+ * khi lưu: lưu xong mà giá trị cột đang sort đổi làm dòng vừa sửa đổi chỗ thì con trỏ vẫn tới dòng người dùng đã
+ * thấy ngay dưới, không tính lại theo thứ tự mới.
  * Hook đo: `data-hd-tt-screen`, `data-hd-tt-state` (JSON trạng thái URL), `data-hd-tt-rows`, `data-visible-rows`,
  * `data-can-edit`, `data-editing`, `data-loc-chip` (+ `data-count`), `data-hd-tt-edit-toggle`.
  */
@@ -18,13 +22,15 @@ import { useMemo, useRef, useState } from "react";
 import { updateCounterpartySupplier } from "@/lib/du-an/dt-hd-tt/counterparty-service";
 import type { HdTtReport } from "@/lib/du-an/dt-hd-tt/hd-tt-report";
 import {
-  buildHdTtView, buildScreenRows, canTypeSplit, draftKey, hdTtCellPatch, hdTtLocCounts, mergeDrafts, splitBlockers, textMatchesStored,
+  buildHdTtView, buildScreenRows, draftKey, hdTtCellPatch, hdTtLocCounts, mergeDrafts, splitBlockers, textMatchesStored,
   type Drafts, type HdTtEditField, type HdTtScreenRow,
 } from "@/lib/du-an/dt-hd-tt/hd-tt-screen-model";
 import type { HdTtLoc } from "@/lib/du-an/dt-hd-tt/overview-todos";
 import { canonicalJson, HD_TT_LOCS, HD_TT_URL, type HdTtParams } from "@/lib/du-an/dt-hd-tt/screen-links";
+import { nextSortState, type SortSelection } from "@/lib/table/sort-state";
 import type { CommitMove } from "./hd-tt-edit-cell";
 import { HdTtScreenChecks } from "./hd-tt-screen-checks";
+import { nextEditKey, sortHdTtGroups } from "./hd-tt-screen-sort";
 import { HdTtScreenTable, type HdTtEditController } from "./hd-tt-screen-table";
 import { ActiveFilterLine, FilterChip } from "./report-bits";
 import { useUrlState } from "./use-url-state";
@@ -51,6 +57,7 @@ export function HdTtScreen({ projectId, report, initialParams, canEdit }: HdTtSc
   const [editing, setEditing] = useState(false);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [saving, setSaving] = useState<ReadonlySet<string>>(() => new Set());
+  const [sort, setSort] = useState<SortSelection>({ mode: "default" });
   // Dòng server mới (sau một lần lưu, của ô này hay ô khác): bỏ nháp đã bằng giá trị server, giữ phần còn lại.
   const [seenRows, setSeenRows] = useState(report.rows);
   if (seenRows !== report.rows) {
@@ -64,6 +71,9 @@ export function HdTtScreen({ projectId, report, initialParams, canEdit }: HdTtSc
 
   const rows = useMemo(() => buildScreenRows(report.rows), [report.rows]);
   const view = useMemo(() => buildHdTtView(rows, params.loc), [rows, params.loc]);
+  /** Nhóm đúng thứ tự trên màn (đã lọc, đã sort): bảng vẽ theo nó và Enter đi theo nó. */
+  const shownGroups = useMemo(() => sortHdTtGroups(view.groups, sort), [view.groups, sort]);
+  const toggleSort = (column: string) => setSort((current) => nextSortState(column, current));
   const counts = useMemo(() => hdTtLocCounts(report.rows), [report.rows]);
   const blockers = useMemo(() => splitBlockers(rows), [rows]);
   const failed = Object.values(drafts).filter((d) => d.error !== null).length;
@@ -80,17 +90,12 @@ export function HdTtScreen({ projectId, report, initialParams, canEdit }: HdTtSc
       delete rest[key];
       return rest;
     });
-  /** Ô cùng trường ở dòng có thể nhập kế tiếp (theo thứ tự đang hiện). */
-  const nextKey = (row: HdTtScreenRow, field: HdTtEditField): string | undefined => {
-    const order = view.groups.flatMap((g) => g.rows).filter((r) => r.linkId !== null && (field !== "S" || canTypeSplit(r)));
-    const next = order[order.findIndex((r) => r.linkId === row.linkId) + 1];
-    return next?.linkId != null ? draftKey(next.linkId, field) : undefined;
-  };
-
   async function commit(row: HdTtScreenRow, field: HdTtEditField, text: string, move: CommitMove) {
     if (row.linkId === null) return;
     const key = draftKey(row.linkId, field);
-    const next = move === "down" ? nextKey(row, field) : undefined;
+    // Chốt ô đích ngay lúc bấm Enter, theo thứ tự đang hiện của lần render này — trước `await` lưu, nên trang có
+    // render lại với số mới (dòng vừa sửa đổi chỗ khi đang sort) thì đích vẫn là dòng người dùng thấy ngay dưới.
+    const next = move === "down" ? nextEditKey(shownGroups, row, field) : undefined;
     if (inFlight.current.has(key)) return;
     if (textMatchesStored(row, field, text) || savedText.current.get(key) === text) {
       if (textMatchesStored(row, field, text)) dropDraft(key);
@@ -192,7 +197,15 @@ export function HdTtScreen({ projectId, report, initialParams, canEdit }: HdTtSc
       </p>
       {editMode && failed > 0 && <p className="text-xs font-medium text-red-700 dark:text-red-300">{failed} ô chưa lưu được — xem thông báo dưới ô.</p>}
       <ActiveFilterLine active={view.filtering} shown={view.shown} total={view.total} onClear={() => setParams({})} />
-      <HdTtScreenTable projectId={projectId} groups={view.groups} totals={report.totals} filtering={view.filtering} edit={edit} />
+      <HdTtScreenTable
+        projectId={projectId}
+        groups={shownGroups}
+        sort={sort}
+        onToggleSort={toggleSort}
+        totals={report.totals}
+        filtering={view.filtering}
+        edit={edit}
+      />
       <HdTtScreenChecks projectId={projectId} report={report} blockers={blockers} />
     </div>
   );

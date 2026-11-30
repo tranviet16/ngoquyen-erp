@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
 import { useGroupedSortableRows } from "@/components/grouped-table/use-grouped-sortable-rows";
 import { vndFormatter } from "@/lib/format";
@@ -11,6 +11,7 @@ import {
   type HmGroup,
   type SectionGroup,
 } from "@/lib/du-an/category-tree";
+import { CATEGORY_GROUP_ORDER, categoryTreeId } from "@/lib/du-an/grouped-report-sort";
 
 interface Props {
   rows: EstimateAdjustedRow[];
@@ -110,14 +111,19 @@ export function DuToanDieuChinhClient({ rows: source, categories }: Props) {
     () => new Map(categories.map((c) => [c.id, c])),
     [categories],
   );
-  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(
-    source,
-    sortColumns,
-    (row) => String(row.categoryId),
+  // Hạng mục keep the workbook order; only rows inside each tree section are sorted. The sort and
+  // the tree use the same category id, so the tree never splits a sorted section again.
+  const treeIdOf = useCallback(
+    (row: EstimateAdjustedRow) => categoryTreeId(row.categoryId, categoriesById),
+    [categoriesById],
   );
+  const groupKey = useCallback((row: EstimateAdjustedRow) => String(treeIdOf(row)), [treeIdOf]);
+  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(source, sortColumns, groupKey, {
+    groupOrder: CATEGORY_GROUP_ORDER,
+  });
   const tree = useMemo(
-    () => buildCategoryTree(sortedRows, (r) => r.categoryId, categoriesById),
-    [sortedRows, categoriesById],
+    () => buildCategoryTree(sortedRows, treeIdOf, categoriesById),
+    [sortedRows, treeIdOf, categoriesById],
   );
   const grand = useMemo(() => sumRows(source), [source]);
 

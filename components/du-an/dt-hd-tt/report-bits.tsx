@@ -23,10 +23,18 @@ export const qty = (v: number | null | undefined): string => (v == null ? "" : q
 export const pct = (v: number | null | undefined): string => (v == null ? "" : pctFmt.format(v));
 
 export const TH = "border px-2 py-1 text-left font-medium bg-muted/60 align-bottom";
+/** Đầu cột sort được của màn hình (`SortableTableHead`): cùng viền / nền với TH; đệm và căn lề do nút sort lo. */
+export const TH_SORT = "border font-medium bg-muted/60 align-bottom";
 export const TD = "border px-2 py-1 align-top";
+/** Link chữ màu chính, có chỗ cho icon mũi tên (Tổng quan). */
+export const INLINE_LINK = "inline-flex items-center gap-0.5 text-primary hover:underline";
 export const TD_NUM = "border px-2 py-1 align-top text-right tabular-nums whitespace-nowrap print-nowrap";
 
-/** Bảng có cuộn ngang trên màn hình; khi in, CSS in mở rộng hết khổ. */
+/**
+ * Bảng có cuộn ngang trên màn hình; khi in, CSS in mở rộng hết khổ. Đây là khung trình bày (nhận `head` và
+ * dòng đã dựng sẵn), không giữ dữ liệu: bản in dùng nó nên không sort; màn hình nào cần sort thì sort dòng
+ * trước khi đưa vào và tự đặt đầu cột sort.
+ */
 export function ReportTable({ head, children }: { head: ReactNode; children: ReactNode }) {
   return (
     <div className="overflow-x-auto">

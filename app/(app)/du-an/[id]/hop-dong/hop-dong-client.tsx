@@ -7,11 +7,13 @@
  */
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CrudDialog } from "@/components/master-data/crud-dialog";
+import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
+import { useSortableRows } from "@/components/sortable-table/use-sortable-rows";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { softDeleteContract } from "@/lib/du-an/contract-service";
 import { CONTRACT_PARTY_KIND_SHORT, docTypeLabel, isPartyKind, statusLabel } from "@/lib/du-an/contract-labels";
@@ -43,14 +45,31 @@ interface Props {
   figures?: ContractListFigures;
 }
 
+/** Kiểu chữ của `TableHead` (shadcn) cho tiêu đề sort được; khoảng đệm và màu chữ do nút sort lo. */
+const SORT_HEAD = "h-10 align-middle text-xs font-semibold uppercase tracking-wider";
+
+/** Đối tác đã gắn danh mục của hợp đồng kinh tế; null khi chưa gắn hoặc không phải hợp đồng. */
+function boundParty(row: ContractListRow) {
+  if (row.docType !== "contract" || !isPartyKind(row.partyKind)) return null;
+  const party = row.partyKind === "ncc" ? row.supplier : row.partyKind === "doi_thi_cong" ? row.contractor : null;
+  const name = party?.name ?? row.partyName ?? "";
+  return { label: `${CONTRACT_PARTY_KIND_SHORT[row.partyKind]} · ${name || "—"}`, party };
+}
+
+/** Chữ của ô Đối tác như đang hiện (không gồm ghi chú phụ); null = ô trống "—". */
+function partyText(row: ContractListRow): string | null {
+  const bound = boundParty(row);
+  if (bound) return bound.label;
+  return row.partyName || null;
+}
+
 function PartyCell({ row }: { row: ContractListRow }) {
-  if (row.docType === "contract" && isPartyKind(row.partyKind)) {
-    const party = row.partyKind === "ncc" ? row.supplier : row.partyKind === "doi_thi_cong" ? row.contractor : null;
-    const name = party?.name ?? row.partyName ?? "";
+  const bound = boundParty(row);
+  if (bound) {
     return (
       <span>
-        {CONTRACT_PARTY_KIND_SHORT[row.partyKind]} · {name || "—"}
-        {party?.deletedAt && <span className="ml-1 text-xs text-amber-700 dark:text-amber-300">(đã xóa khỏi danh mục)</span>}
+        {bound.label}
+        {bound.party?.deletedAt && <span className="ml-1 text-xs text-amber-700 dark:text-amber-300">(đã xóa khỏi danh mục)</span>}
       </span>
     );
   }
@@ -77,6 +96,23 @@ export function HopDongClient({ projectId, initialData, warningDays = 90, canCre
   const expired = initialData.filter((r) => { const d = daysLeft(r); return d !== null && d <= 0; }).length;
   const expiringSoon = initialData.filter((r) => { const d = daysLeft(r); return d !== null && d > 0 && d <= warningDays; }).length;
   const unbound = initialData.filter((r) => r.docType === "contract" && !isPartyKind(r.partyKind)).length;
+  // Mỗi cột sort theo giá trị gốc đang hiện ở ô: tiền là số / chuỗi thập phân, ngày là Date / ISO, loại và
+  // trạng thái theo nhãn. "Giá trị theo TT" chỉ hiện với hợp đồng kinh tế; "Công nợ còn lại" null = "—".
+  const sortColumns = useMemo(() => ({
+    docName: { accessor: (r: ContractListRow) => r.docName, kind: "text" as const },
+    docType: { accessor: (r: ContractListRow) => docTypeLabel(r.docType), kind: "text" as const },
+    party: { accessor: partyText, kind: "text" as const },
+    valueDt: { accessor: (r: ContractListRow) => r.valueVnd, kind: "currency" as const },
+    valueTt: { accessor: (r: ContractListRow) => (r.docType === "contract" ? r.valueTtVnd : null), kind: "currency" as const },
+    debtTt: { accessor: (r: ContractListRow) => figures?.[r.id]?.debtTt ?? null, kind: "currency" as const },
+    signedDate: { accessor: (r: ContractListRow) => r.signedDate, kind: "date" as const },
+    expiryDate: { accessor: (r: ContractListRow) => r.expiryDate, kind: "date" as const },
+    status: { accessor: (r: ContractListRow) => statusLabel(r.status), kind: "text" as const },
+  }), [figures]);
+  const { sort, sortedRows, toggleSort } = useSortableRows(initialData, sortColumns);
+  const sortHead = (column: string, label: string, align?: "right") => (
+    <SortableTableHead column={column} label={label} sort={sort} onToggle={toggleSort} align={align} className={SORT_HEAD} />
+  );
 
   async function confirmDelete() {
     if (!deleting) return;
@@ -126,20 +162,20 @@ export function HopDongClient({ projectId, initialData, warningDays = 90, canCre
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Tên tài liệu</TableHead>
-              <TableHead>Loại</TableHead>
-              <TableHead>Đối tác</TableHead>
-              <TableHead className="text-right">Giá trị theo DT</TableHead>
-              <TableHead className="text-right">Giá trị theo TT</TableHead>
-              <TableHead className="text-right">Công nợ còn lại (TT)</TableHead>
-              <TableHead>Ngày ký</TableHead>
-              <TableHead>Hết hạn</TableHead>
-              <TableHead>Trạng thái</TableHead>
+              {sortHead("docName", "Tên tài liệu")}
+              {sortHead("docType", "Loại")}
+              {sortHead("party", "Đối tác")}
+              {sortHead("valueDt", "Giá trị theo DT", "right")}
+              {sortHead("valueTt", "Giá trị theo TT", "right")}
+              {sortHead("debtTt", "Công nợ còn lại (TT)", "right")}
+              {sortHead("signedDate", "Ngày ký")}
+              {sortHead("expiryDate", "Hết hạn")}
+              {sortHead("status", "Trạng thái")}
               {canEdit && <TableHead />}
             </TableRow>
           </TableHeader>
           <TableBody>
-            {initialData.map((r) => {
+            {sortedRows.map((r) => {
               const d = daysLeft(r);
               const fig = figures?.[r.id];
               return (

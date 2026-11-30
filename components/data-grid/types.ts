@@ -1,4 +1,5 @@
 import type { ZodTypeAny } from "zod";
+import type { SemanticKind } from "@/lib/table/semantic-compare";
 
 export type CellKind = "text" | "number" | "currency" | "date" | "select" | "boolean" | "fk";
 export type FilterKind = "text" | "number" | "date" | "select" | "boolean";
@@ -32,6 +33,12 @@ export interface DataGridColumn<T> {
   format?: (value: unknown, row: T) => string;
   /** Override the semantic value used for sorting computed/display columns. */
   sortAccessor?: (row: T) => unknown;
+  /**
+   * Sort the column under this kind instead of the one implied by `kind`. Use it when the cell keeps a
+   * display string of another type: a `kind: "text"` cell holding `dd/MM/yyyy` or `MM/yyyy` (from
+   * `formatDate` / `isoToDmy`) needs `sortKind: "date"`, otherwise it sorts by day of month.
+   */
+  sortKind?: SemanticKind;
   /** Data columns are sortable by default; set false only for non-orderable columns. */
   sortable?: boolean;
   /**

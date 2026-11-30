@@ -77,8 +77,9 @@ function LegacyDataTable<T extends Record<string, unknown>>({
       const sortKey = item.sortKey ?? (item.fk ? `${item.fk.relation}.${item.fk.sortField}` : item.key);
       return sortKey === sort.col;
     });
-    if (!column) return [...data];
-    const kind: SemanticKind | undefined = column.kind === "select" || column.kind === "fk"
+    // Columns without a kind are not sortable (see `DataTableColumn.kind`).
+    if (!column?.kind) return [...data];
+    const kind: SemanticKind = column.kind === "select" || column.kind === "fk"
       ? "text"
       : column.kind;
     return stableSemanticSort(

@@ -110,7 +110,7 @@ export function applyFilter<T extends RowWithId>(
   );
 }
 
-function semanticKind(kind?: DataGridColumn<never>["kind"]): SemanticKind | undefined {
+function semanticKind(kind: DataGridColumn<never>["kind"]): SemanticKind {
   switch (kind) {
     case "number":
     case "currency":
@@ -121,26 +121,23 @@ function semanticKind(kind?: DataGridColumn<never>["kind"]): SemanticKind | unde
     case "select":
     case "fk":
       return "text";
-    default:
-      return undefined;
   }
 }
 
 export function applySort<T extends RowWithId>(
   rows: readonly T[],
   sort: SortSelection,
-  columns?: DataGridColumn<T>[],
+  columns: DataGridColumn<T>[],
 ): T[] {
   if (sort.mode === "default") return [...rows];
 
-  const colDef = columns?.find((column) => column.id === sort.col);
+  // An unknown column id means a stale sort selection: keep source order rather than guess a kind.
+  const colDef = columns.find((column) => column.id === sort.col);
+  if (!colDef) return [...rows];
   return stableSemanticSort(
     rows,
-    (row) =>
-      colDef
-        ? getCellSortValue(row, colDef)
-        : (row as Record<string, unknown>)[sort.col],
+    (row) => getCellSortValue(row, colDef),
     sort.mode,
-    semanticKind(colDef?.kind as DataGridColumn<never>["kind"] | undefined),
+    colDef.sortKind ?? semanticKind(colDef.kind as DataGridColumn<never>["kind"]),
   );
 }

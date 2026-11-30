@@ -18,6 +18,13 @@ import {
 import { reassignTransactionCluster } from "@/lib/du-an/txn-cluster-service";
 import { normVtName } from "@/lib/text/norm-vt-name";
 import {
+  clusterMaterialBlocks,
+  MATERIAL_BLOCK_GROUP_ORDER,
+  materialBlockGroupPath,
+  materialBlockSortColumn,
+} from "@/lib/du-an/grouped-report-sort";
+import type { GroupSortColumn } from "@/lib/table/group-sort";
+import {
   BUCKET_LABELS,
   type CanDoiBucket,
   type CanDoiData,
@@ -351,7 +358,7 @@ interface ColumnDef {
   header: string;
   className?: string;
   accessor: (row: CanDoiRow) => unknown;
-  kind?: SemanticKind;
+  kind: SemanticKind;
   render: (row: CanDoiRow, ctx: { projectId: number; canEdit: boolean }) => React.ReactNode;
 }
 
@@ -469,6 +476,15 @@ const TT_HD_COLUMNS: ColumnDef[] = [
   },
 ];
 
+/** Money-amount columns whose values add up across a material-group block; the rest are ratios, unit prices or quantities. */
+const ADDITIVE_COLUMN_KEYS: ReadonlySet<string> = new Set([
+  "estimateAdjustedTotalVnd",
+  "invoiceAmountVnd",
+  "remainingInvoiceVnd",
+  "priceImpactTt",
+  "diffActualVsInvoiceVnd",
+]);
+
 const MODE_COLUMNS: Record<Mode, ColumnDef[]> = {
   hd: HD_COLUMNS,
   "tt-dt": TT_DT_COLUMNS,
@@ -523,6 +539,16 @@ interface Props {
 interface GroupedCanDoiRow {
   categoryId: number;
   row: CanDoiRow;
+}
+
+/** "Thi công vs DT" mode: a material-group block is a visible unit with its own label row. */
+function blockGroupPath(entry: GroupedCanDoiRow): readonly string[] {
+  return materialBlockGroupPath(entry.categoryId, entry.row.materialGroupId, entry.row.id);
+}
+
+/** Other modes show no block label row, so every row is its own unit inside its hạng mục. */
+function rowGroupPath(entry: GroupedCanDoiRow): readonly string[] {
+  return materialBlockGroupPath(entry.categoryId, null, entry.row.id);
 }
 
 export function CanDoiVatTuClient({ projectId, data, canEdit }: Props) {
@@ -602,46 +628,41 @@ export function CanDoiVatTuClient({ projectId, data, canEdit }: Props) {
   }, [data.groups, filterActive, search, buckets, overrideOnly]);
 
   const columns = MODE_COLUMNS[mode];
-  const groupedRows = useMemo<GroupedCanDoiRow[]>(() => {
-    const result: GroupedCanDoiRow[] = [];
-    for (const group of filteredGroups) {
-      const rendered = new Set<string>();
-      for (const row of group.rows) {
-        if (rendered.has(row.id)) continue;
-        if (row.materialGroupId != null) {
-          for (const member of group.rows) {
-            if (member.materialGroupId === row.materialGroupId && !rendered.has(member.id)) {
-              result.push({ categoryId: group.categoryId, row: member });
-              rendered.add(member.id);
-            }
-          }
-        } else {
-          result.push({ categoryId: group.categoryId, row });
-          rendered.add(row.id);
-        }
-      }
-    }
-    return result;
-  }, [filteredGroups]);
+  const groupedRows = useMemo<GroupedCanDoiRow[]>(
+    () =>
+      filteredGroups.flatMap((group) =>
+        clusterMaterialBlocks(group.rows, (row) => row.materialGroupId).map((row) => ({
+          categoryId: group.categoryId,
+          row,
+        })),
+      ),
+    [filteredGroups],
+  );
   const groupedSortColumns = useMemo(() => {
-    const result: Record<string, { accessor: (entry: GroupedCanDoiRow) => unknown; kind?: SemanticKind }> = {
-      itemCode: { accessor: (entry) => entry.row.itemCode, kind: "text" },
-      itemName: { accessor: (entry) => entry.row.itemName, kind: "text" },
-      unit: { accessor: (entry) => entry.row.unit, kind: "text" },
-      bucket: { accessor: (entry) => BUCKET_LABELS[entry.row.bucket], kind: "text" },
+    const result: Record<string, GroupSortColumn<GroupedCanDoiRow>> = {
+      itemCode: materialBlockSortColumn((entry) => entry.row.itemCode, "text"),
+      itemName: materialBlockSortColumn((entry) => entry.row.itemName, "text"),
+      unit: materialBlockSortColumn((entry) => entry.row.unit, "text"),
+      bucket: materialBlockSortColumn((entry) => BUCKET_LABELS[entry.row.bucket], "text"),
     };
     for (const column of columns) {
-      result[column.key] = {
-        accessor: (entry) => column.accessor(entry.row),
-        kind: column.kind,
-      };
+      result[column.key] = materialBlockSortColumn(
+        (entry) => column.accessor(entry.row),
+        column.kind,
+        ADDITIVE_COLUMN_KEYS.has(column.key),
+      );
     }
     return result;
   }, [columns]);
+  // Hạng mục keep the workbook order. Only "Thi công vs DT" shows material-group label rows, so only
+  // there is a block sorted as one unit (by its total on money-amount columns, by the member that
+  // sorts first on every other column, with its members sorted inside); elsewhere every row sorts
+  // on its own inside its hạng mục.
   const groupedSort = useGroupedSortableRows(
     groupedRows,
     groupedSortColumns,
-    (entry) => `${entry.categoryId}\u0000${entry.row.materialGroupId == null ? "ungrouped" : `material:${entry.row.materialGroupId}`}`,
+    mode === "tt-dt" ? blockGroupPath : rowGroupPath,
+    { groupOrder: MATERIAL_BLOCK_GROUP_ORDER },
   );
   const sortedGroups = useMemo(() => {
     const rowsByCategory = new Map<number, CanDoiRow[]>();

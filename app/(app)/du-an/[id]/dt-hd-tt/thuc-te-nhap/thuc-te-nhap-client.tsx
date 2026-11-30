@@ -39,6 +39,8 @@ const SYNCED = Object.keys(THUC_TE_NHAP_GRID_SPEC.filterable);
 interface GridRow extends RowWithId {
   /** Ô chữ dd/mm/yyyy (hoặc chữ ngày gốc của file khi chưa đọc được). */
   date: string;
+  /** Ngày ISO gốc, chỉ để sort cột Ngày (không có cột riêng); null khi dòng chỉ có chữ ngày gốc. */
+  dateIso: string | null;
   itemName: string;
   unit: string;
   qty: number | null;
@@ -50,7 +52,7 @@ interface GridRow extends RowWithId {
 }
 
 const toGrid = (r: ReceiptRow): GridRow => ({
-  id: r.id, date: r.date ? isoToDmy(r.date) : r.dateText ?? "", itemName: r.itemName, unit: r.unit, qty: r.qty, unitPrice: r.unitPrice,
+  id: r.id, date: r.date ? isoToDmy(r.date) : r.dateText ?? "", dateIso: r.date, itemName: r.itemName, unit: r.unit, qty: r.qty, unitPrice: r.unitPrice,
   amountVnd: r.amountVnd, counterpartyId: r.counterpartyId ?? "", mapping: r.mapped ? "" : UNMAPPED_TEXT, note: r.note ?? "",
 });
 
@@ -100,7 +102,8 @@ export function ThucTeNhapClient({ projectId, rows, counterparties, canCreate, c
   const locked = !canEdit; // cột nhập được chỉ sửa khi có quyền `edit`
 
   const columns: DataGridColumn<GridRow>[] = [
-    { id: "date", title: "Ngày", kind: "text", width: 100, readonly: locked },
+    // Sort theo ngày ISO gốc: dòng chỉ có chữ ngày tự do xếp như ô trống thay vì xếp theo chữ.
+    { id: "date", title: "Ngày", kind: "text", sortKind: "date", sortAccessor: (row) => row.dateIso, width: 100, readonly: locked },
     { id: "itemName", title: "Tên", kind: "text", width: 260, readonly: locked, filterable: true },
     { id: "unit", title: "ĐVT", kind: "text", width: 60, readonly: locked },
     { id: "qty", title: "KL", kind: "number", width: 90, readonly: locked },

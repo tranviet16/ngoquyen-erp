@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState, useTransition } from "react";
+import React, { useCallback, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -24,6 +24,7 @@ import {
   type HmGroup,
   type SectionGroup,
 } from "@/lib/du-an/category-tree";
+import { CATEGORY_GROUP_ORDER, categoryTreeId } from "@/lib/du-an/grouped-report-sort";
 import { DU_TOAN_KINDLESS, screenHref } from "@/lib/du-an/dt-hd-tt/screen-links";
 import { EstimateForm } from "./du-toan-form";
 
@@ -199,14 +200,19 @@ export function DuToanClient({
     return initialData.filter((r) => kindless.has(r.id));
   }, [initialData, kindlessIds, kindlessOnly]);
   const shownTotal = useMemo(() => shownData.reduce((sum, r) => sum + Number(r.totalVnd), 0), [shownData]);
-  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(
-    shownData,
-    sortColumns,
-    (row) => String(row.categoryId),
+  // Hạng mục keep the workbook order; only rows inside each tree section are sorted. The sort and
+  // the tree use the same category id, so the tree never splits a sorted section again.
+  const treeIdOf = useCallback(
+    (row: EstimateRow) => categoryTreeId(row.categoryId, categoriesById),
+    [categoriesById],
   );
+  const groupKey = useCallback((row: EstimateRow) => String(treeIdOf(row)), [treeIdOf]);
+  const { sort, sortedRows, toggleSort } = useGroupedSortableRows(shownData, sortColumns, groupKey, {
+    groupOrder: CATEGORY_GROUP_ORDER,
+  });
   const tree = useMemo(
-    () => buildCategoryTree(sortedRows, (r) => r.categoryId, categoriesById),
-    [sortedRows, categoriesById],
+    () => buildCategoryTree(sortedRows, treeIdOf, categoriesById),
+    [sortedRows, treeIdOf, categoriesById],
   );
   const grandTotal = useMemo(
     () => initialData.reduce((sum, r) => sum + Number(r.totalVnd), 0),

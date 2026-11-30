@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
-import { parseTableQuery, buildPrismaArgs, hasDisplayOrderSort, applyDisplayOrderPage } from "@/lib/table/query-params";
-import { PROJECT_SPEC } from "@/lib/master-data/projects/table-spec";
+import { parseTableQuery, buildListArgs, applyDisplayOrderPage } from "@/lib/table/query-params";
+import { PROJECT_COMPUTED_SORTS, PROJECT_SPEC } from "@/lib/master-data/projects/table-spec";
 import { serializeDecimal } from "@/lib/utils/serialize-decimal";
 import { ProjectsClient } from "./projects-client";
 
@@ -17,16 +17,18 @@ export default async function ProjectsPage({ searchParams }: Props) {
   }
 
   const state = parseTableQuery(params, PROJECT_SPEC);
-  const args = buildPrismaArgs(state, PROJECT_SPEC);
-  const displaySort = hasDisplayOrderSort(state, PROJECT_SPEC);
+  // Text/select columns and the live-category count sort in memory by the displayed value.
+  const args = buildListArgs(state, PROJECT_SPEC, PROJECT_COMPUTED_SORTS);
   const where = { ...args.where, deletedAt: null };
 
   const [loadedRows, total, entities] = await Promise.all([
     prisma.project.findMany({
       ...args,
-      ...(displaySort ? { skip: undefined, take: undefined, orderBy: [{ id: "asc" as const }] } : {}),
       where,
-      include: { _count: { select: { categories: { where: { deletedAt: null } } } } },
+      include: {
+        _count: { select: { categories: { where: { deletedAt: null } } } },
+        entity: { select: { name: true } },
+      },
     }),
     prisma.project.count({ where }),
     // Danh sách Chủ thể cho cột "Chủ thể" (sửa nhanh).
@@ -36,7 +38,7 @@ export default async function ProjectsPage({ searchParams }: Props) {
       orderBy: { name: "asc" },
     }),
   ]);
-  const rows = displaySort ? applyDisplayOrderPage(loadedRows, state, PROJECT_SPEC) : loadedRows;
+  const rows = applyDisplayOrderPage(loadedRows, state, PROJECT_SPEC, PROJECT_COMPUTED_SORTS);
 
   return (
     <Suspense>

@@ -40,6 +40,8 @@ type Section = (typeof SECTIONS)[number];
 interface GridRow extends RowWithId {
   /** Ô chữ dd/mm/yyyy (hoặc chữ ngày gốc của file khi chưa đọc được). */
   date: string;
+  /** Ngày ISO gốc, chỉ để sort cột Ngày (không có cột riêng); null khi dòng chỉ có chữ ngày gốc. */
+  dateIso: string | null;
   content: string;
   bankVnd: number;
   cashVnd: number;
@@ -51,7 +53,7 @@ interface GridRow extends RowWithId {
 }
 
 const toGrid = (r: PaymentRow): GridRow => ({
-  id: r.id, date: r.date ? isoToDmy(r.date) : r.dateText ?? "", content: r.content, bankVnd: r.bankVnd, cashVnd: r.cashVnd,
+  id: r.id, date: r.date ? isoToDmy(r.date) : r.dateText ?? "", dateIso: r.date, content: r.content, bankVnd: r.bankVnd, cashVnd: r.cashVnd,
   totalVnd: r.bankVnd + r.cashVnd, section: r.section, counterpartyId: r.counterpartyId ?? "", supplierId: r.supplierId ?? "", note: r.note ?? "",
 });
 
@@ -108,7 +110,8 @@ export function ChiThucTeClient({ projectId, rows, counterparties, suppliers, ca
   const supplierOptions = withMissing(suppliers, rows.map((r) => ({ id: r.supplierId, name: r.supplierName })), "ngừng dùng");
 
   const columns: DataGridColumn<GridRow>[] = [
-    { id: "date", title: "Ngày", kind: "text", width: 100, readonly: locked },
+    // Sort theo ngày ISO gốc: dòng chỉ có chữ ngày tự do xếp như ô trống thay vì xếp theo chữ.
+    { id: "date", title: "Ngày", kind: "text", sortKind: "date", sortAccessor: (row) => row.dateIso, width: 100, readonly: locked },
     { id: "content", title: "Nội dung", kind: "text", width: 260, readonly: locked, filterable: true },
     { id: "bankVnd", title: "Chuyển khoản", kind: "currency", width: 130, readonly: locked },
     { id: "cashVnd", title: "Tiền mặt", kind: "currency", width: 130, readonly: locked },
