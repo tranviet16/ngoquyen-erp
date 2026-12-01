@@ -15,10 +15,12 @@ import type { Prisma } from "@prisma/client";
 import { withUserContext } from "@/lib/async-context";
 import { prisma } from "@/lib/prisma";
 import { contractFields } from "@/lib/du-an/contract-fields";
-import { MAX_SCAN_BYTES, saveContractScan, storedName } from "@/lib/du-an/contract-scan-service";
+import { MAX_SCAN_BYTES, saveContractScan, SCAN_MIME_TYPES, storedName } from "@/lib/du-an/contract-scan-service";
 import { contractSchema } from "@/lib/du-an/schemas";
 import { auditHandoffFailed, HANDOFF_AUDIT_SELECT, HANDOFF_STALE, HANDOFF_TX_OPTIONS, ITEM_GONE, lockInboxRow, type LockedInboxRow } from "./handoff-tx";
 import { storedFileAsFile } from "./stored-file";
+
+export const NOT_SCANNABLE = "Hồ sơ dự án chỉ nhận PDF, JPG, PNG — tệp này chỉ giữ bản tóm tắt";
 
 export interface RecordHandoffResult {
   projectId: number;
@@ -35,6 +37,8 @@ function recordableRow(row: LockedInboxRow | null): { row: LockedInboxRow; hando
   if (row.status !== "handed_off" || (row.handoffKind !== "summary_only" && row.handoffKind !== "project_record")) {
     throw new Error("Chỉ lưu vào hồ sơ được tệp đã xác nhận là văn bản khác");
   }
+  // Kiểm trước khi tạo hồ sơ: bản scan chỉ nhận PDF / JPG / PNG — tệp Excel không lưu được, chỉ giữ tóm tắt.
+  if (!(SCAN_MIME_TYPES as readonly string[]).includes(row.mimeType)) throw new Error(NOT_SCANNABLE);
   const projectId = positiveInt(asObject(row.confirmed).projectId);
   if (projectId === null) throw new Error("Tệp chưa gắn dự án — không lưu vào hồ sơ dự án được");
   return { row, handoff: asObject(row.handoff), projectId };

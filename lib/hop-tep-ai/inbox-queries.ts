@@ -59,6 +59,7 @@ export function handoffHref(itemId: number, kind: string | null, handoff: Prisma
   const projectId = num(h.projectId);
   if (kind === "invoice_pdf" && projectId && num(h.invoicePdfId)) return `/du-an/${projectId}/dt-hd-tt/hoa-don/nhap-pdf/${num(h.invoicePdfId)}`;
   if (kind === "project_record" && projectId && num(h.contractId)) return `/du-an/${projectId}/hop-dong/${num(h.contractId)}`;
+  if (kind === "import_run" && num(h.importRunId)) return `/admin/import/${num(h.importRunId)}`;
   return kind ? `/hop-tep-ai/${itemId}` : null;
 }
 

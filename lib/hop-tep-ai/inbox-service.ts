@@ -27,6 +27,7 @@ import { inboxReadDisabledReason, itemErrorMessage, runInboxAction, toItemId, ty
 import { notifyOwnerOfUpload } from "./inbox-notify";
 import { listOwnerItems, listUploaderItems, type OwnerItemView, type UploaderItemView } from "./inbox-queries";
 import { discardInboxItem as discardItem } from "./inbox-store";
+import { detectExcelTemplate } from "./excel-detect";
 import { MAX_READ_BATCH } from "./inbox-types";
 import { saveInboxFile } from "./inbox-upload";
 
@@ -113,6 +114,36 @@ export async function requestInboxRead(ids: number[]): Promise<ActionResult<{ re
   });
 }
 
+export interface DetectOutcome {
+  id: number;
+  result: "matched" | "no_template" | "unreadable" | "error";
+  message?: string;
+}
+
+/**
+ * Chủ nhận diện mẫu import cho tối đa 20 tệp Excel: kiểm zip rồi so chữ ký sheet — không tốn lượt AI, không chạy
+ * lúc nhân viên tải lên. Khớp mẫu thì tệp sang "Chờ xác nhận"; không khớp thì cho AI đọc bản tóm tắt được.
+ */
+export async function detectExcelTemplates(ids: number[]): Promise<ActionResult<{ results: DetectOutcome[] }>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    if (!Array.isArray(ids) || ids.length === 0) throw new Error("Chưa chọn tệp");
+    if (ids.length > MAX_READ_BATCH) throw new Error(`Mỗi lần nhận diện tối đa ${MAX_READ_BATCH} tệp`);
+    const results: DetectOutcome[] = [];
+    for (const id of [...new Set(ids.map((i) => toItemId(i)))]) {
+      try {
+        const r = await detectExcelTemplate(id, userId);
+        results.push({ id, result: r.kind, message: r.kind === "unreadable" ? r.reason : undefined });
+      } catch (err) {
+        results.push({ id, result: "error", message: itemErrorMessage(err, "Không nhận diện được tệp") });
+      }
+    }
+    revalidateInbox();
+    return { results };
+  });
+}
+
 export async function confirmInboxItem(itemId: number, payload: unknown): Promise<ActionResult<{ outcome: ConfirmOutcome }>> {
   return runInboxAction(LOG_TAG, async () => {
     const id = toItemId(itemId);
@@ -125,6 +156,7 @@ export async function confirmInboxItem(itemId: number, payload: unknown): Promis
     const outcome = await confirmItem(id, userId, parsed.data);
     revalidateInbox(id);
     if (outcome.kind === "invoice") revalidatePath(`/du-an/${outcome.projectId}/dt-hd-tt/hoa-don/nhap-pdf`);
+    if (outcome.kind === "import") revalidatePath("/admin/import");
     return { outcome };
   });
 }

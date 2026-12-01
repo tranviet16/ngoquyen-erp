@@ -32,8 +32,10 @@ export interface EntityCandidate {
 
 export interface ClassifyPromptInput {
   documentFile: string;
-  /** PDF đã cắt còn vài trang đầu. */
+  /** PDF đã cắt còn vài trang đầu (hoặc bản tóm tắt CSV đã bị cắt). */
   trimmed: boolean;
+  /** Tài liệu là bản tóm tắt CSV của một workbook Excel không khớp mẫu import nào. */
+  excelSummary?: boolean;
   projects: readonly ProjectCandidate[];
   entities: readonly EntityCandidate[];
   hintProject: { id: number; code: string; name: string } | null;
@@ -69,7 +71,10 @@ export function buildClassifyPrompt(input: ClassifyPromptInput): string {
 
   return [
     `Đọc tệp ${input.documentFile} trong thư mục làm việc bằng công cụ Read. Đây là một tài liệu của công ty xây dựng.`,
-    input.trimmed ? "Tệp chỉ gồm vài trang đầu của tài liệu gốc." : "",
+    input.excelSummary
+      ? "Tệp là bản tóm tắt CSV (mỗi sheet bắt đầu bằng dòng \"### Sheet:\") của một workbook Excel không khớp mẫu nhập liệu nào của ERP. docType chỉ được là other hoặc unreadable."
+      : "",
+    input.trimmed ? (input.excelSummary ? "Bản tóm tắt chỉ gồm phần đầu của workbook." : "Tệp chỉ gồm vài trang đầu của tài liệu gốc.") : "",
     "Nhiệm vụ: cho biết đây là loại tài liệu gì, thuộc dự án nào, chủ thể nào, đối tác là ai, rồi trả kết quả bằng công cụ StructuredOutput đúng schema.",
     "",
     "Loại tài liệu (docType):",

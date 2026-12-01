@@ -12,8 +12,9 @@ import { Button } from "@/components/ui/button";
 import type { OwnerCardModel } from "@/lib/hop-tep-ai/inbox-queries";
 import type { Proposal } from "@/lib/hop-tep-ai/proposal-resolve";
 import { confirmInboxItem } from "@/lib/hop-tep-ai/inbox-service";
-import { DOC_TYPE_LABELS, DOC_TYPES, type DocType } from "@/lib/hop-tep-ai/inbox-types";
+import { DOC_TYPE_LABELS, DOC_TYPES, XLSX_MIME, type DocType } from "@/lib/hop-tep-ai/inbox-types";
 import { answerValue, ChoiceQuestion, type ChoiceAnswer } from "./choice-question";
+import { ExcelTemplateChoice } from "./excel-template-choice";
 import { ProposalFacts } from "./proposal-facts";
 
 type ConfirmableType = Exclude<DocType, "unreadable">;
@@ -31,7 +32,19 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const [docType, setDocType] = useState<ConfirmableType | "">(proposal.docType === "unreadable" ? "" : proposal.docType);
+  // Excel: chỉ "theo mẫu import" (khi đã khớp mẫu) hoặc "văn bản khác"; tệp khác không chọn được mẫu import.
+  const isExcel = card.mimeType === XLSX_MIME;
+  const matches = proposal.excel?.matches ?? [];
+  const docTypeOptions: ConfirmableType[] = isExcel
+    ? (matches.length > 0 ? ["import_excel", "other"] : ["other"])
+    : CONFIRMABLE.filter((t) => t !== "import_excel");
+  const [docType, setDocType] = useState<ConfirmableType | "">(
+    (docTypeOptions as DocType[]).includes(proposal.docType) ? (proposal.docType as ConfirmableType) : "",
+  );
+  const [adapter, setAdapter] = useState(matches.length === 1 ? matches[0].adapter : "");
+  const [fixedConfirmed, setFixedConfirmed] = useState(false);
+  const isImport = docType === "import_excel";
+  const fixedProject = matches.find((m) => m.adapter === adapter)?.fixedProjectCode ?? null;
   const [project, setProject] = useState<ChoiceAnswer>(initialAnswer(proposal.project));
   const aiRole = proposal.counterparty.role;
   const [role, setRole] = useState<Role>(aiRole);
@@ -52,15 +65,24 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
 
   const problems: string[] = [];
   if (!docType) problems.push("chọn loại tài liệu");
-  if (projectId === undefined) problems.push("trả lời câu hỏi dự án");
-  if (hasParty && counterpartyId === undefined) problems.push("trả lời câu hỏi đối tác");
+  if (isImport) {
+    if (!adapter) problems.push("chọn mẫu import");
+    if (fixedProject && !fixedConfirmed) problems.push(`xác nhận tệp thuộc công trình ${fixedProject}`);
+  } else {
+    if (projectId === undefined) problems.push("trả lời câu hỏi dự án");
+    if (hasParty && counterpartyId === undefined) problems.push("trả lời câu hỏi đối tác");
+  }
   if (docType === "invoice" && projectId === null) problems.push("hóa đơn cần một dự án");
   if (docType === "invoice" && card.mimeType !== "application/pdf") problems.push("chỉ hóa đơn PDF mới chuyển được sang Sổ hóa đơn");
 
   function submit() {
-    if (problems.length > 0 || !docType || projectId === undefined || counterpartyId === undefined) return;
+    if (problems.length > 0 || !docType) return;
+    const payload = isImport
+      ? { docType, projectId: null, counterpartyRole: "none" as const, counterpartyId: null, adapter, fixedProjectConfirmed: fixedProject ? fixedConfirmed : undefined }
+      : projectId === undefined || counterpartyId === undefined ? null : { docType, projectId, counterpartyRole: role, counterpartyId };
+    if (!payload) return;
     start(async () => {
-      const res = await confirmInboxItem(card.id, { docType, projectId, counterpartyRole: role, counterpartyId });
+      const res = await confirmInboxItem(card.id, payload);
       if (!res.ok) {
         setResult({ ok: false, text: res.message });
         return;
@@ -70,7 +92,8 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
         ok: true,
         text: o.kind === "invoice"
           ? (o.queued ? "Đã chuyển sang Sổ hóa đơn và xếp cho máy đọc chi tiết." : o.message ?? "Đã chuyển sang Sổ hóa đơn.")
-          : o.kind === "detail_read" ? "Đã xác nhận và xếp cho máy đọc chi tiết." : "Đã xác nhận — tệp giữ bản tóm tắt.",
+          : o.kind === "import" ? `Đã tạo bản xem trước #${o.importRunId} ở màn import — duyệt và ghi ở đó.`
+            : o.kind === "detail_read" ? "Đã xác nhận và xếp cho máy đọc chi tiết." : "Đã xác nhận — tệp giữ bản tóm tắt.",
       });
       router.refresh();
     });
@@ -83,9 +106,15 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
         <span className="font-medium">Loại tài liệu</span>
         <select className="block w-full rounded-md border bg-background px-2 py-1.5" value={docType} onChange={(e) => setDocType(e.target.value as ConfirmableType | "")}>
           <option value="">— chọn —</option>
-          {CONFIRMABLE.map((t) => <option key={t} value={t}>{DOC_TYPE_LABELS[t]}</option>)}
+          {docTypeOptions.map((t) => <option key={t} value={t}>{DOC_TYPE_LABELS[t]}</option>)}
         </select>
       </label>
+      {isImport ? (
+        <ExcelTemplateChoice
+          matches={matches} value={adapter} onChange={setAdapter} hintProject={card.hintProject}
+          fixedConfirmed={fixedConfirmed} onFixedConfirmed={setFixedConfirmed}
+        />
+      ) : <>
       <ChoiceQuestion label="Dự án" question={proposal.project.question} optionIds={proposal.project.optionIds} all={projectOptions} value={project} onChange={setProject} />
       {chosen && (
         <p className="text-sm">
@@ -117,9 +146,10 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
           onChange={setParty}
         />
       )}
+      </>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" onClick={submit} disabled={pending || problems.length > 0}>
-          {docType === "invoice" ? "Xác nhận và cho AI đọc chi tiết" : "Xác nhận"}
+          {docType === "invoice" ? "Xác nhận và cho AI đọc chi tiết" : isImport ? "Xác nhận và tạo bản xem trước import" : "Xác nhận"}
         </Button>
         {problems.length > 0 && <span className="text-sm text-muted-foreground">Cần {problems.join(", ")}.</span>}
       </div>

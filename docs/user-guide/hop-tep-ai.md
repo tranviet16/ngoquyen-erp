@@ -59,11 +59,35 @@ Tệp hiện **Kẹt — chọn để đọc lại** (đang đọc mà quá 10 p
 Ghi chú:
 
 - AI chỉ đọc **5 trang đầu** của PDF để phân loại.
-- Tệp Excel hiện **Chờ hỗ trợ Excel**: chưa cho AI đọc được.
+- Tệp Excel xem mục 4a: nhận diện mẫu trước, không tốn lượt AI.
 - Hai người tải cùng một tệp: chủ thấy dòng **Trùng nội dung với #n**.
 - AI chỉ chạy khi hệ thống ở chế độ máy đọc (`cli`). Ở chế độ khác, nút **Cho AI đọc** bị tắt và trang ghi lý do.
 
 ---
+
+## 4a. Chủ Doanh Nghiệp: Bảng Excel
+
+Tệp Excel (.xlsx) hiện **Chờ nhận diện mẫu**. Tick các tệp Excel ở tab **Chờ cho AI đọc** rồi bấm **Nhận diện mẫu Excel**. Hệ thống không dùng AI: nó kiểm tệp có an toàn để mở không, rồi so tên sheet và dòng tiêu đề với các mẫu của màn **Quản trị → Import**:
+
+| Mẫu nhận diện được | Ghi chú |
+|---|---|
+| Đối chiếu DT-HĐ-TT (file Cân đối vật tư của đội) | Dự án chọn ở bước xem trước của màn import |
+| Bảng cân đối vật tư (Dự toán + Hóa đơn) | Chỉ nhập cho công trình cố định MNTC-GD1 |
+| Dự toán — Tổng hợp VT | Chỉ nhập cho công trình cố định MNTC-GD1 |
+| Công nợ Nhân công | Có thể tạo đội, chủ thể hoặc công trình mới |
+| Quản lý Dự án Xây dựng | Có thể tạo công trình mới; thẻ hiện mã công trình đọc trong tệp |
+| Tài chính NQ 2025 | |
+| SL - DT | |
+
+Kết quả:
+
+- **Khớp một mẫu:** tệp sang tab **Chờ xác nhận**. Trên thẻ, loại tài liệu là **Bảng Excel theo mẫu import**; bấm **Xác nhận và tạo bản xem trước import**. Hệ thống tạo một bản xem trước ở màn import (chưa ghi dữ liệu nào) và tab **Đã chuyển** có link tới đó. Duyệt và ghi ở màn import như import tay.
+- **Khớp nhiều mẫu:** thẻ hỏi chọn đúng mẫu, chỉ trong các mẫu đã khớp.
+- **Mẫu chỉ nhập cho công trình cố định** (MNTC-GD1): thẻ hiện dòng "Công trình:" đọc trong tệp và cảnh báo nếu dự án người tải gợi ý khác. Phải tick **Tệp này đúng là của công trình MNTC-GD1** thì mới xác nhận được.
+- **Không khớp mẫu nào:** tệp ở lại với ghi chú **Không khớp mẫu — cho AI đọc bản tóm tắt được**. Bấm **Cho AI đọc** để AI đọc bản tóm tắt (tối đa 10 sheet × 60 dòng đầu); AI chỉ xếp được tệp là **Văn bản khác** hoặc không đọc được.
+- **Tệp hỏng hoặc bất thường** (nghi zip bomb, quá 500 mục, giải nén quá 50 MB): tệp sang tab **Chưa rõ** kèm lý do; bỏ tệp hoặc import tay.
+
+Bảng Excel cũng có thể xác nhận là **Văn bản khác** để chỉ giữ bản tóm tắt. Hồ sơ dự án chỉ nhận PDF, JPG, PNG, nên tệp Excel không có nút **Lưu vào hồ sơ dự án**.
 
 ## 4. Chủ Doanh Nghiệp: Xác Nhận Từng Tệp
 

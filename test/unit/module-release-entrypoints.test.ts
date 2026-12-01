@@ -236,6 +236,13 @@ describe("module release entrypoint contract", () => {
       "lib/hop-tep-ai/handoff-tx.ts",
       "lib/hop-tep-ai/handoff-invoice.ts",
       "lib/hop-tep-ai/handoff-record.ts",
+      // Excel theo mẫu import: nhận diện, kiểm zip, tóm tắt CSV, bàn giao sang màn import.
+      "lib/hop-tep-ai/zip-guard.ts",
+      "lib/hop-tep-ai/excel-signature.ts",
+      "lib/hop-tep-ai/excel-to-csv.ts",
+      "lib/hop-tep-ai/excel-proposal.ts",
+      "lib/hop-tep-ai/excel-detect.ts",
+      "lib/hop-tep-ai/handoff-import.ts",
     ]) {
       expect(source(path), path).not.toMatch(/^\s*["']use server["'];/);
     }

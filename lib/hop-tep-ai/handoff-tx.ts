@@ -66,6 +66,8 @@ export interface InboxHandoffArgs {
   kind: HandoffKind;
   /** Lựa chọn chủ đã xác nhận (ghi cùng lệnh ghi đầu tiên). */
   confirmed: Prisma.InputJsonValue;
+  /** Thời hạn transaction khác mặc định (vd. bàn giao import chạy cả bước xem trước bên trong). */
+  timeoutMs?: number;
 }
 
 /** Ghi audit bù khi transaction hỏng sau lần ghi đầu (audit của lần ghi đó đã nằm lại ở kết nối riêng). */
@@ -99,7 +101,7 @@ export async function withInboxHandoff<T extends Record<string, Prisma.InputJson
         const ids = await fn(tx, row);
         await tx.aiInboxFile.update({ where: { id: args.itemId }, data: { handoff: { kind: args.kind, ...ids } }, select: HANDOFF_AUDIT_SELECT });
         return ids;
-      }, HANDOFF_TX_OPTIONS),
+      }, args.timeoutMs ? { ...HANDOFF_TX_OPTIONS, timeout: args.timeoutMs } : HANDOFF_TX_OPTIONS),
     );
   } catch (err) {
     if (firstWriteDone) await auditHandoffFailed(args.itemId, args.ownerId, err);

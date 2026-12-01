@@ -24,6 +24,8 @@ import { confirmedDocType, detailReaderFor } from "./detail-read";
 import { INBOX_TABLE } from "./handoff-tx";
 import { BEFORE_READ_STATUS, finishRead, INFRA_REFUND_MESSAGE, refundRead, type ReadStage } from "./inbox-store";
 import { resolveProposal } from "./proposal-resolve";
+import { restrictExcelAiProposal } from "./excel-proposal";
+import { XLSX_MIME } from "./inbox-types";
 
 const LOG_TAG = "[hop-tep-ai/cli]";
 const asJson = (v: unknown) => (v == null ? Prisma.DbNull : (v as Prisma.InputJsonValue));
@@ -32,12 +34,14 @@ type Success = { data: Prisma.AiInboxFileUpdateManyMutationInput } | { failure: 
 
 /** Dựng phần ghi của một kết quả `ok`: đề xuất (classify) hoặc kết quả đọc chi tiết (extract). */
 async function successData(
-  stage: ReadStage, row: { uploaderId: string; hintProjectId: number | null; confirmed: Prisma.JsonValue | null }, output: unknown,
+  stage: ReadStage, row: { uploaderId: string; hintProjectId: number | null; confirmed: Prisma.JsonValue | null; mimeType: string }, output: unknown,
 ): Promise<Success> {
   if (stage === "classify") {
     const parsed = classifySchema.safeParse(output);
     if (!parsed.success) return { failure: "bad_output" };
-    const proposal = resolveProposal(parsed.data, await loadResolveContext(row, parsed.data));
+    const resolved = resolveProposal(parsed.data, await loadResolveContext(row, parsed.data));
+    // Excel không khớp mẫu: AI chỉ đọc bản tóm tắt CSV, kết quả chỉ được là văn bản khác / không đọc được.
+    const proposal = row.mimeType === XLSX_MIME ? restrictExcelAiProposal(resolved) : resolved;
     return { data: { status: "proposed", proposal: proposal as Prisma.InputJsonValue, readError: null } };
   }
   const reader = detailReaderFor(confirmedDocType(row.confirmed));
@@ -52,7 +56,7 @@ async function ingestOne(job: ParsedJob, ownerId: string): Promise<1 | null> {
   const read = await readJobResult(job.name, LOG_TAG);
   if (read === null) return null;
   const row = await prisma.aiInboxFile.findUnique({
-    where: { id: job.rowId }, select: { stage: true, uploaderId: true, hintProjectId: true, confirmed: true },
+    where: { id: job.rowId }, select: { stage: true, uploaderId: true, hintProjectId: true, confirmed: true, mimeType: true },
   });
   if (!row) {
     await removeDoneJob(job.name);

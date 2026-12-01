@@ -1,11 +1,11 @@
 "use client";
 
-/** Nút của chủ trên trang một tệp: "Lưu vào hồ sơ dự án" (tệp chỉ tóm tắt) và "Cho AI đọc chi tiết lại". */
+/** Nút của chủ trên trang một tệp: "Lưu vào hồ sơ dự án" (tệp chỉ tóm tắt), "Nhận diện mẫu Excel", "Cho AI đọc chi tiết lại". */
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { requestDetailRead, saveToProjectRecords } from "@/lib/hop-tep-ai/inbox-service";
+import { detectExcelTemplates, requestDetailRead, saveToProjectRecords } from "@/lib/hop-tep-ai/inbox-service";
 
 function useAction() {
   const router = useRouter();
@@ -31,6 +31,27 @@ export function SaveRecordButton({ itemId }: { itemId: number }) {
     <span className="inline-flex flex-wrap items-center gap-3">
       <Button type="button" onClick={() => run(() => saveToProjectRecords(itemId), "Đã lưu vào hồ sơ dự án.")} disabled={pending}>
         Lưu vào hồ sơ dự án
+      </Button>
+      <Message message={message} />
+    </span>
+  );
+}
+
+export function DetectTemplateButton({ itemId }: { itemId: number }) {
+  const { pending, message, run } = useAction();
+  return (
+    <span className="inline-flex flex-wrap items-center gap-3">
+      <Button
+        type="button"
+        onClick={() => run(async () => {
+          const res = await detectExcelTemplates([itemId]);
+          if (!res.ok) return res;
+          const r = res.results[0];
+          return r?.result === "error" ? { ok: false as const, message: r.message ?? "Không nhận diện được tệp" } : { ok: true as const };
+        }, "Đã nhận diện — tải lại trang để xem kết quả.")}
+        disabled={pending}
+      >
+        Nhận diện mẫu Excel
       </Button>
       <Message message={message} />
     </span>

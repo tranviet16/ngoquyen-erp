@@ -7,10 +7,13 @@ import { isAiOwner } from "@/lib/ai-spool/ai-read-mode";
 import { detailReaderFor } from "@/lib/hop-tep-ai/detail-read";
 import { inboxReadDisabledReason } from "@/lib/hop-tep-ai/inbox-action-support";
 import { getOwnerCard, getUploaderItem, type OwnerCardModel } from "@/lib/hop-tep-ai/inbox-queries";
-import { HANDOFF_KIND_LABELS, UPLOADER_STATUS_LABELS, type DocType } from "@/lib/hop-tep-ai/inbox-types";
+import { HANDOFF_KIND_LABELS, UPLOADER_STATUS_LABELS, XLSX_MIME, type DocType } from "@/lib/hop-tep-ai/inbox-types";
 import { formatDateTime } from "@/lib/utils/format";
 import { ConfirmCard } from "./confirm-card";
-import { RetryDetailReadButton, SaveRecordButton } from "./item-actions";
+import { DetectTemplateButton, RetryDetailReadButton, SaveRecordButton } from "./item-actions";
+
+/** Loại tệp hồ sơ dự án nhận làm bản scan. */
+const SCANNABLE = new Set(["application/pdf", "image/jpeg", "image/png"]);
 import { ProposalFacts } from "./proposal-facts";
 
 /**
@@ -86,20 +89,24 @@ function OwnerBody({ card }: { card: OwnerCardModel }) {
           {card.targetHref && card.handoffKind !== "summary_only" && <> · <Link href={card.targetHref} className="hover:underline">Mở nơi đã chuyển</Link></>}
         </p>
         {card.handoffKind === "summary_only" && (
-          typeof projectId === "number"
-            ? <SaveRecordButton itemId={card.id} />
-            : <p className="text-sm text-muted-foreground">Tệp chưa gắn dự án nên không lưu vào hồ sơ dự án được.</p>
+          !SCANNABLE.has(card.mimeType)
+            ? <p className="text-sm text-muted-foreground">Hồ sơ dự án chỉ nhận PDF, JPG, PNG — tệp này chỉ giữ bản tóm tắt.</p>
+            : typeof projectId === "number"
+              ? <SaveRecordButton itemId={card.id} />
+              : <p className="text-sm text-muted-foreground">Tệp chưa gắn dự án nên không lưu vào hồ sơ dự án được.</p>
         )}
         {card.proposal && <ProposalFacts proposal={card.proposal} />}
       </div>
     );
   }
   const statusText = card.status === "uploaded"
-    ? (card.readError ?? "Chưa cho AI đọc — chọn tệp ở tab \"Chờ cho AI đọc\".")
+    ? (card.readError ?? (card.mimeType === XLSX_MIME ? "Bảng Excel chưa nhận diện mẫu." : "Chưa cho AI đọc — chọn tệp ở tab \"Chờ cho AI đọc\"."))
     : UPLOADER_STATUS_LABELS[card.status];
+  const canDetect = card.status === "uploaded" && card.mimeType === XLSX_MIME && card.readError === null && card.readAttempts === 0;
   return (
     <div className="space-y-3">
       <p className="text-sm">{statusText}</p>
+      {canDetect && <DetectTemplateButton itemId={card.id} />}
       {card.proposal && <ProposalFacts proposal={card.proposal} />}
     </div>
   );
