@@ -6,7 +6,7 @@
  *   - đã có `handoff.scanId` → trả luôn; lần trước đã gắn mà chưa kịp ghi lại (chủ gắn sau lúc xác nhận, cùng tên,
  *     cùng cỡ) → dùng bản đó;
  *   - hồ sơ phải còn, đúng dự án, chưa xóa; tệp phải là PDF / JPG / PNG;
- *   - "văn bản khác" xong thì `handoffKind = project_record`; hợp đồng giữ `contract_scan`.
+ *   - "văn bản khác" xong thì `handoffKind = project_record`; hợp đồng, nghiệm thu, dự toán giữ loại bàn giao của mình.
  *
  * Không bao giờ tạo hồ sơ. Không phải file "use server"; quyền (chủ) do server action kiểm.
  */
@@ -22,7 +22,7 @@ import { storedFileAsFile } from "./stored-file";
 export const NOT_SCANNABLE = "Hồ sơ dự án chỉ nhận PDF, JPG, PNG — tệp này chỉ giữ bản tóm tắt";
 
 /** Loại bàn giao có hồ sơ để gắn tệp. */
-const ATTACHABLE = new Set(["summary_only", "project_record", "contract_scan"]);
+const ATTACHABLE = new Set(["summary_only", "project_record", "contract_scan", "acceptances", "estimates"]);
 
 type JsonObject = Record<string, Prisma.JsonValue>;
 export const asObject = (v: Prisma.JsonValue | null): JsonObject => (v && typeof v === "object" && !Array.isArray(v) ? (v as JsonObject) : {});

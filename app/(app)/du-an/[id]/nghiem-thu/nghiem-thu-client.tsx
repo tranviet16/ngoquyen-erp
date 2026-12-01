@@ -34,9 +34,12 @@ const DataGrid = dynamic(
 type AcceptanceRow = {
   id: number; projectId: number; categoryId: number; checkItem: string;
   planEnd: Date | null; actualEnd: Date | null; inspector: string | null;
-  result: string | null; defectCount: number; acceptedAt: Date | null;
+  result: string | null; defectCount: number; acceptedAt: Date | null; fixRequest: string | null;
   amountCdtVnd: unknown; amountInternalVnd: unknown; acceptanceBatch: string | null; note: string | null;
 };
+
+/** Ngày lưu (Date hoặc chuỗi ISO sau serialize) → "YYYY-MM-DD"; trống → undefined. */
+const isoDay = (d: Date | string | null) => (d ? new Date(d).toISOString().split("T")[0] : undefined);
 type CategoryOption = { id: number; code: string; name: string };
 
 const RESULT_LABELS: Record<string, string> = { pass: "Đạt", fail: "Không đạt", partial: "Đạt một phần" };
@@ -174,6 +177,9 @@ export function NghiemThuClient({ projectId, initialData, categories, canCreate,
       amountInternalVnd: typeof patch.amountInternalVnd === "number" ? patch.amountInternalVnd : Number(current.amountInternalVnd),
       acceptanceBatch: typeof patch.acceptanceBatch === "string" ? (patch.acceptanceBatch || undefined) : (current.acceptanceBatch ?? undefined),
       note: typeof patch.note === "string" ? (patch.note || undefined) : (current.note ?? undefined),
+      // Lưới không có cột ngày nghiệm thu / yêu cầu sửa: giữ nguyên giá trị đang lưu, không xóa khi sửa ô khác.
+      acceptedAt: isoDay(current.acceptedAt),
+      fixRequest: current.fixRequest ?? undefined,
     };
     await updateAcceptance(id, input);
   };
@@ -262,7 +268,7 @@ export function NghiemThuClient({ projectId, initialData, categories, canCreate,
       <CrudDialog title="Sửa nghiệm thu" open={!!editTarget} onOpenChange={(o) => !o && setEditTarget(null)}>
         {editTarget && (
           <AcceptanceForm projectId={projectId} categories={categories}
-            defaultValues={{ projectId, categoryId: editTarget.categoryId, checkItem: editTarget.checkItem, planEnd: editTarget.planEnd ? new Date(editTarget.planEnd).toISOString().split("T")[0] : "", actualEnd: editTarget.actualEnd ? new Date(editTarget.actualEnd).toISOString().split("T")[0] : "", inspector: editTarget.inspector ?? "", result: editTarget.result as AcceptanceInput["result"], defectCount: editTarget.defectCount, amountCdtVnd: Number(editTarget.amountCdtVnd), amountInternalVnd: Number(editTarget.amountInternalVnd), acceptanceBatch: editTarget.acceptanceBatch ?? "" }}
+            defaultValues={{ projectId, categoryId: editTarget.categoryId, checkItem: editTarget.checkItem, planEnd: editTarget.planEnd ? new Date(editTarget.planEnd).toISOString().split("T")[0] : "", actualEnd: editTarget.actualEnd ? new Date(editTarget.actualEnd).toISOString().split("T")[0] : "", inspector: editTarget.inspector ?? "", result: editTarget.result as AcceptanceInput["result"], defectCount: editTarget.defectCount, amountCdtVnd: Number(editTarget.amountCdtVnd), amountInternalVnd: Number(editTarget.amountInternalVnd), acceptanceBatch: editTarget.acceptanceBatch ?? "", acceptedAt: isoDay(editTarget.acceptedAt), fixRequest: editTarget.fixRequest ?? undefined, note: editTarget.note ?? undefined }}
             onSubmit={async (d) => { await updateAcceptance(editTarget.id, d); setEditTarget(null); startTransition(() => router.refresh()); }} />
         )}
       </CrudDialog>

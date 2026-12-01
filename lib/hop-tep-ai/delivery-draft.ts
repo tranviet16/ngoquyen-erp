@@ -104,11 +104,11 @@ export function qtyAmbiguity(qtyText: string): string | null {
   return null;
 }
 
-/** Ngày phiếu ở tương lai, hoặc cách hôm nay hơn một năm (thường do đọc nhầm năm). */
-export function slipDateWarning(iso: string, today: string): string | null {
+/** Ngày của tài liệu ở tương lai, hoặc cách hôm nay hơn một năm (thường do đọc nhầm năm). */
+export function slipDateWarning(iso: string, today: string, noun = "phiếu"): string | null {
   const days = (Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY_MS;
-  if (days > 0) return "Ngày của phiếu ở tương lai — kiểm lại năm";
-  if (days < -365) return "Ngày của phiếu cách hôm nay hơn một năm — kiểm lại năm";
+  if (days > 0) return `Ngày của ${noun} ở tương lai — kiểm lại năm`;
+  if (days < -365) return `Ngày của ${noun} cách hôm nay hơn một năm — kiểm lại năm`;
   return null;
 }
 

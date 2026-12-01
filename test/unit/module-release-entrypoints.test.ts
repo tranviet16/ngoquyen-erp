@@ -255,6 +255,13 @@ describe("module release entrypoint contract", () => {
       "lib/hop-tep-ai/delivery-duplicates.ts",
       "lib/hop-tep-ai/delivery-commit.ts",
       "lib/hop-tep-ai/delivery-review-data.ts",
+      // Biên bản nghiệm thu: phần dựng dòng dùng chung với nhập tay.
+      "lib/du-an/acceptance-create-data.ts",
+      "lib/hop-tep-ai/extract/acceptance-extract-schema.ts",
+      "lib/hop-tep-ai/extract/acceptance-extract-prompt.ts",
+      "lib/hop-tep-ai/acceptance-draft.ts",
+      "lib/hop-tep-ai/acceptance-commit.ts",
+      "lib/hop-tep-ai/acceptance-review-data.ts",
     ]) {
       expect(source(path), path).not.toMatch(/^\s*["']use server["'];/);
     }

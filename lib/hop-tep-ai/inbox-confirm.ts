@@ -163,3 +163,17 @@ export async function confirmItem(itemId: number, ownerId: string, payload: Conf
   await withInboxHandoff({ itemId, ownerId, expect: ["proposed"], kind: "summary_only", confirmed }, async () => ({}));
   return { kind: "summary_only" };
 }
+
+/**
+ * Tệp đã đọc chi tiết mà chủ không ghi dòng nào (biên bản không có số tiền, AI đọc sai cả tài liệu…): chuyển thành
+ * "chỉ tóm tắt" để sau đó bấm "Lưu vào hồ sơ dự án" được. Không ghi dòng nghiệp vụ nào.
+ */
+export async function keepExtractedAsSummary(itemId: number, ownerId: string): Promise<void> {
+  const item = await prisma.aiInboxFile.findUnique({ where: { id: itemId }, select: { status: true, handoff: true, confirmed: true } });
+  if (!item || item.status === "discarded") throw new Error(ITEM_GONE);
+  if (item.status !== "extracted" || item.handoff !== null || item.confirmed === null) throw new Error(HANDOFF_STALE);
+  await withInboxHandoff(
+    { itemId, ownerId, expect: ["extracted"], kind: "summary_only", confirmed: item.confirmed as Prisma.InputJsonValue },
+    async () => ({}),
+  );
+}
