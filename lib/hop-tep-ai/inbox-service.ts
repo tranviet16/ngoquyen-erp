@@ -6,7 +6,7 @@
  * mọi thao tác dính tới AI kiểm thêm `requireAiOwner` — quyền `read` / `create` của module không đủ.
  *
  *   - tải lên: `create` (mọi chế độ AI, kể cả `off`); danh sách: nhân viên thấy tệp của mình, chủ thấy tất cả;
- *   - cho AI đọc (≤ 20 tệp), xác nhận, đọc chi tiết, ghi phiếu giao hàng / nghiệm thu, lưu vào hồ sơ dự án, nhận kết quả: chỉ chủ;
+ *   - cho AI đọc (≤ 20 tệp), xác nhận, đọc chi tiết, ghi phiếu giao hàng / nghiệm thu / dự toán, lưu vào hồ sơ dự án, nhận kết quả: chỉ chủ;
  *   - bỏ: chủ (mọi trạng thái), người tải (khi tệp chưa được xử lý).
  *
  * Action ghi trả `ActionResult` (không ném) để lý do từ chối hiện được ở production.
@@ -38,6 +38,7 @@ import { saveInboxFile } from "./inbox-upload";
 import { commitDeliveryItem, deliveryCommitSchema, type DeliveryCommitResult } from "./delivery-commit";
 import { revalidateDeliveryViews } from "@/lib/vat-tu-ncc/delivery-lines-tx";
 import { acceptanceCommitSchema, commitAcceptanceItem, type AcceptanceCommitResult } from "./acceptance-commit";
+import { commitEstimateItem, estimateCommitSchema, type EstimateCommitResult } from "./estimate-commit";
 
 const LOG_TAG = "hop-tep-ai";
 
@@ -252,6 +253,27 @@ export async function commitAcceptances(itemId: number, payload: unknown): Promi
     if (result.committed) {
       revalidateInbox(id);
       // Tab Nghiệm thu và số CĐT ở trang chi tiết hợp đồng của dự án.
+      revalidatePath(`/du-an/${result.projectId}`, "layout");
+    }
+    return result;
+  });
+}
+
+/**
+ * Ghi dự toán đã duyệt thành các dòng dự toán của dự án (cả dự toán một transaction). Dự án đã có dòng dự toán mà
+ * chưa tick "thêm, không thay thế" thì không ghi gì và trả số dòng đang có. Không tự tạo hồ sơ dự án. Chỉ chủ.
+ */
+export async function commitEstimates(itemId: number, payload: unknown): Promise<ActionResult<EstimateCommitResult>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const parsed = estimateCommitSchema.safeParse(payload);
+    if (!parsed.success) throw new Error(payloadErrorMessage(parsed.error, "Dữ liệu dự toán không hợp lệ — tải lại trang"));
+    const result = await commitEstimateItem(id, userId, parsed.data);
+    if (result.committed) {
+      revalidateInbox(id);
+      // Tab Dự toán, Định mức, Dự toán điều chỉnh và Cân đối VT của dự án.
       revalidatePath(`/du-an/${result.projectId}`, "layout");
     }
     return result;

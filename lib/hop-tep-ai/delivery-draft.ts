@@ -85,7 +85,7 @@ export function unitMismatch(printedUnit: string | null, item: CatalogItem | und
 }
 
 /** Số chữ số sau dấu phẩy thập phân của số kiểu Việt Nam (sau khi bỏ dấu chấm ngăn nghìn). */
-function decimalsOf(text: string): number {
+export function decimalsOf(text: string): number {
   const m = /,(\d+)\s*$/.exec(text.replace(/\s+/g, "").replace(/(vnđ|vnd|đồng|đ)$/i, ""));
   return m ? m[1].length : 0;
 }

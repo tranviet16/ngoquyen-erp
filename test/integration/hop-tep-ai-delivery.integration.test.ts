@@ -43,7 +43,7 @@ import type { DeliveryExtraction } from "@/lib/hop-tep-ai/extract/delivery-extra
 import { DELIVERY_PROMPT_VERSION } from "@/lib/hop-tep-ai/extract/delivery-extract-prompt";
 import {
   OK_STDOUT, OWNER, STAFF, as, classification, fileOf, inboxAudits, inboxRow, jobOf, makeProposed, pngBytes,
-  seedInboxWorld, upload, workerPublishes, type InboxWorld,
+  seedInboxWorld, upload, workerPublishes, type InboxWorld, waitForAdvisoryWaiter,
 } from "@/test/helpers/hop-tep-ai-world";
 
 const DATE = "2026-11-20";
@@ -265,7 +265,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
     }, { timeout: 30_000 });
     await held;
     const commit = commitDeliverySlip(id, payload(c));
-    await new Promise((r) => setTimeout(r, 1500));
+    await waitForAdvisoryWaiter();
     release();
     await manual;
     expect(await commit).toEqual({ ok: false, message: DUPLICATES_CHANGED });

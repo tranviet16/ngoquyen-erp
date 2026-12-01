@@ -20,7 +20,7 @@ import type { ParsedJob } from "@/lib/ai-spool/spool-paths";
 import { removeDoneJob } from "@/lib/ai-spool/spool-store";
 import { loadResolveContext } from "./candidates";
 import { classifySchema } from "./classify-schema";
-import { confirmedDocType, detailReaderFor } from "./detail-read";
+import { confirmedDocType, detailReaderFor, TOO_LONG_REASONS } from "./detail-read";
 import { INBOX_TABLE } from "./handoff-tx";
 import { BEFORE_READ_STATUS, finishRead, INFRA_REFUND_MESSAGE, refundRead, type ReadStage } from "./inbox-store";
 import { resolveProposal } from "./proposal-resolve";
@@ -72,8 +72,11 @@ async function ingestOne(job: ParsedJob, ownerId: string): Promise<1 | null> {
   };
   let cls: string = verdict.cls;
   let reason = verdict.reason;
+  // Đọc chi tiết hết giờ / chạm trần chi phí: loại tài liệu có đường khác (vd. dự toán dài → workbook) thì chỉ đường đó.
+  const tooLong = stage === "extract" && reason !== null && TOO_LONG_REASONS.has(reason)
+    ? detailReaderFor(confirmedDocType(row.confirmed))?.tooLongMessage ?? null : null;
   const failed = (): Prisma.AiInboxFileUpdateManyMutationInput =>
-    ({ ...metaData, status: BEFORE_READ_STATUS[stage], readError: failureMessage({ ...verdict, reason }) });
+    ({ ...metaData, status: BEFORE_READ_STATUS[stage], readError: tooLong ?? failureMessage({ ...verdict, reason }) });
 
   let applied: boolean;
   if (verdict.cls === "infra") {

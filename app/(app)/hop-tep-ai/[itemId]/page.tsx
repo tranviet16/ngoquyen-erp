@@ -15,6 +15,8 @@ import { getDeliveryReview } from "@/lib/hop-tep-ai/delivery-review-data";
 import { DeliveryReview } from "./delivery-review";
 import { getAcceptanceReview } from "@/lib/hop-tep-ai/acceptance-review-data";
 import { AcceptanceReview } from "./acceptance-review";
+import { getEstimateReview } from "@/lib/hop-tep-ai/estimate-review-data";
+import { EstimateReview } from "./estimate-review";
 import { ProposalFacts } from "./proposal-facts";
 
 /** Loại tệp hồ sơ dự án nhận làm bản scan. */
@@ -91,6 +93,17 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
         <div className="space-y-3">
           <p className="text-sm">AI đã đọc chi tiết biên bản nghiệm thu — chọn hạng mục cho từng dòng, kiểm giá trị rồi ghi vào tab Nghiệm thu của dự án.</p>
           <AcceptanceReview model={acceptance} />
+          <KeepSummaryButton itemId={card.id} />
+          {card.proposal && <ProposalFacts proposal={card.proposal} />}
+        </div>
+      );
+    }
+    const estimate = await getEstimateReview(card.id);
+    if (estimate) {
+      return (
+        <div className="space-y-3">
+          <p className="text-sm">AI đã đọc chi tiết dự toán — chọn hạng mục và mã cho từng dòng, kiểm số rồi thêm vào tab Dự toán của dự án.</p>
+          <EstimateReview model={estimate} />
           <KeepSummaryButton itemId={card.id} />
           {card.proposal && <ProposalFacts proposal={card.proposal} />}
         </div>

@@ -42,7 +42,7 @@ import type { AcceptanceExtraction } from "@/lib/hop-tep-ai/extract/acceptance-e
 import { ACCEPTANCE_PROMPT_VERSION } from "@/lib/hop-tep-ai/extract/acceptance-extract-prompt";
 import {
   OK_STDOUT, OWNER, STAFF, as, classification, fileOf, inboxRow, jobOf, makeProposed, pdfBytes, seedInboxWorld, upload, workerPublishes,
-  type InboxWorld,
+  type InboxWorld, waitForAdvisoryWaiter,
 } from "@/test/helpers/hop-tep-ai-world";
 
 function extraction(over: Partial<AcceptanceExtraction> = {}): AcceptanceExtraction {
@@ -220,7 +220,7 @@ describe("Hộp tệp AI — biên bản nghiệm thu (integration)", () => {
     }, { timeout: 30_000 });
     await held;
     const commit = commitAcceptances(id, payload(cat));
-    await new Promise((r) => setTimeout(r, 1500));
+    await waitForAdvisoryWaiter();
     release();
     await other;
     expect(await commit).toEqual({ ok: false, message: ACCEPTANCE_DUPLICATES_CHANGED });
