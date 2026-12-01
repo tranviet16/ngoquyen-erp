@@ -59,6 +59,7 @@ export default async function ProjectLayout({ params, children }: Props) {
               startDate: project.startDate,
               endDate: project.endDate,
               status: project.status,
+              entityId: project.entityId,
             }}
           />
         )}

@@ -22,6 +22,17 @@ export const contractorSchema = z.object({
   contact: z.string().optional(),
 });
 
+/** Chủ thể của công trình: id dương hoặc null = bỏ gán. */
+export const projectEntityIdSchema = z
+  .number({ error: "Chủ thể không hợp lệ" })
+  .int("Chủ thể không hợp lệ")
+  .positive("Chủ thể không hợp lệ")
+  .nullable();
+
+/**
+ * Form dự án (Thêm / Sửa / Tạo nhanh). `entityId` bỏ trống (undefined) = giữ nguyên Chủ thể đang có;
+ * null = bỏ gán. Đổi Chủ thể vẫn qua đúng guard của sửa nhanh (xem `updateProject`).
+ */
 export const projectSchema = z.object({
   code: z.string().trim().min(1, "Mã dự án không được để trống"),
   name: z.string().trim().min(1, "Tên không được để trống"),
@@ -35,17 +46,22 @@ export const projectSchema = z.object({
   startDate: z.string().optional(),
   endDate: z.string().optional(),
   status: z.enum(["active", "completed", "paused"]).default("active"),
+  entityId: projectEntityIdSchema.optional(),
 }).refine(
   (d) => !d.startDate || !d.endDate || new Date(d.startDate) <= new Date(d.endDate),
   { message: "Ngày bắt đầu phải <= ngày kết thúc", path: ["endDate"] },
 );
 
-/** Chủ thể của công trình (sửa nhanh ở danh sách): id dương hoặc null = bỏ gán. */
-export const projectEntityIdSchema = z
-  .number({ error: "Chủ thể không hợp lệ" })
-  .int("Chủ thể không hợp lệ")
-  .positive("Chủ thể không hợp lệ")
-  .nullable();
+export const PROJECT_ENTITY_REQUIRED_MESSAGE = "Chọn Chủ thể cho dự án";
+
+/**
+ * Tạo dự án mới bắt buộc có Chủ thể: công nợ vật tư suy Chủ thể từ công trình, công trình thiếu
+ * Chủ thể thì phiếu / thanh toán vật tư không ghi được sổ. Sửa dự án cũ (đang NULL) thì không bắt buộc.
+ */
+export const projectCreateSchema = projectSchema.refine((d) => d.entityId != null, {
+  message: PROJECT_ENTITY_REQUIRED_MESSAGE,
+  path: ["entityId"],
+});
 
 export const categorySchema = z.object({
   code: z.string().min(1, "Mã hạng mục không được để trống"),

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mockDb = vi.hoisted(() => ({
   supplier: { findMany: vi.fn(), create: vi.fn() },
   contractor: { findMany: vi.fn(), create: vi.fn() },
-  entity: { findMany: vi.fn(), create: vi.fn() },
+  entity: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
   item: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
   project: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
 }));
@@ -106,9 +106,36 @@ describe("quickCreateRecordAction", () => {
     mockDb.project.findFirst.mockResolvedValue({ name: "346 Cát Dài" });
     mockDb.project.findMany.mockResolvedValue([{ id: 5, name: "346 Cát Dài", code: "CD346" }]);
 
-    const result = await quickCreateRecordAction("project", { code: "CD346", name: "346 Cát Dài", status: "active" });
+    const result = await quickCreateRecordAction("project", {
+      code: "CD346",
+      name: "346 Cát Dài",
+      status: "active",
+      entityId: 2,
+    });
 
     expect(result).toEqual({ ok: false, message: 'Mã "CD346" đã được dùng cho dự án / công trình "346 Cát Dài"' });
+  });
+
+  it("dự án thiếu Chủ thể: từ chối, không tạo", async () => {
+    const result = await quickCreateRecordAction("project", { code: "TL01", name: "Tiên Lãng", status: "active" });
+
+    expect(result).toEqual({ ok: false, message: "Chọn Chủ thể cho dự án" });
+    expect(mockDb.project.create).not.toHaveBeenCalled();
+  });
+
+  it("dự án có Chủ thể: tạo kèm Chủ thể để phiếu vật tư ghi sổ được ngay", async () => {
+    mockDb.entity.findFirst.mockResolvedValue({ id: 2 });
+    mockDb.project.create.mockResolvedValue({ id: 30, code: "TL01", name: "Tiên Lãng" });
+
+    const result = await quickCreateRecordAction("project", {
+      code: "TL01",
+      name: "Tiên Lãng",
+      status: "active",
+      entityId: 2,
+    });
+
+    expect(result).toEqual({ ok: true, record: { kind: "project", id: 30, name: "Tiên Lãng", code: "TL01" } });
+    expect(mockDb.project.create.mock.calls[0][0].data).toMatchObject({ code: "TL01", entityId: 2 });
   });
 
   it("thiếu trường bắt buộc: trả thông điệp kiểm dữ liệu", async () => {
