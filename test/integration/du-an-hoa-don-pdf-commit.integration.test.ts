@@ -10,8 +10,9 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vitest";
 
 const h = vi.hoisted(() => {
+  // Chỉ chạy trên Postgres tạm ở localhost (CI dùng 5432) — không bao giờ 5433 (production) hay 5434 (bản sao dev).
   const port = /@(?:127\.0\.0\.1|localhost):(\d+)\//.exec(process.env.DATABASE_URL ?? "")?.[1];
-  if (!port || !["5435", "5436"].includes(port)) throw new Error(`Chỉ chạy trên Postgres tạm 5435/5436, đang là cổng ${port ?? "?"}`);
+  if (!port || ["5433", "5434"].includes(port)) throw new Error(`Chỉ chạy trên Postgres tạm ở localhost, không bao giờ 5433/5434 — đang là cổng ${port ?? "?"}`);
   return { extract: vi.fn() };
 });
 
