@@ -1,7 +1,7 @@
 ---
 phase: 3
 title: "Excel theo mẫu import"
-status: pending
+status: in-progress
 priority: P2
 effort: "2d"
 dependencies: [2]
@@ -85,3 +85,23 @@ Tệp `.xlsx` trong hộp tệp được nhận diện theo chữ ký sheet, kh�
 - **Chữ ký lỏng:** chủ chọn trong các mẫu khớp; test chặn trường hợp hai mẫu cùng khớp.
 - **Mẫu đổi định dạng:** tệp rơi về nhánh tóm tắt; chủ vẫn import tay ở `/admin/import`.
 - **Rollback:** gỡ nhánh Excel; các run đã tạo vẫn hoàn tác được bằng màn import.
+
+## Implementation notes (2026-12-02)
+
+Code xong trên nhánh `feat/hop-tep-ai-excel` (xếp chồng lên `feat/hop-tep-ai`, chưa commit). Nghiệm thu 10 workbook thật qua hộp tệp chờ máy đọc thật (phase 1).
+
+Lệch so với kế hoạch (có lý do):
+
+- **`zip-guard` giải nén thật** từng mục với trần bằng kích thước khai báo, kiểm local header và không có dữ liệu ẩn — review chứng minh chỉ đọc central directory thì tệp khai gian (8 MB → 8 GB) chặn server hơn 150 giây. Bỏ lần đọc `bookSheets` riêng (SheetJS giải nén hết ở mọi lần đọc); chỉ còn một lần `sheetRows: 61`.
+- **Chữ ký** dùng lại hàm của adapter (`findSheet`, `classifySheet`, `REQUIRED_SHEETS`, `findLabeledValue`, `PROJECT_CODE`, `PARTY_HEADERS`); quy tắc nhân công so tiêu đề nguyên văn như parser và không bao giờ đề xuất sổ nhà cung cấp. Đã chạy trên mọi tệp thật trong `SOP/` (gồm `.xls` / `.csv` đổi sang `.xlsx`): mỗi tệp khớp đúng mẫu của nó hoặc không mẫu nào.
+- **Không khớp mẫu:** tệp ở lại `uploaded` với ghi chú `EXCEL_NO_TEMPLATE` (không thêm cột); "Cho AI đọc" kiểm lại chữ ký ngay lúc xếp việc, tệp khớp mẫu không bao giờ tốn lượt AI.
+- **Mẫu cố định công trình:** thẻ hiện dòng "Công trình:" trong tệp, cảnh báo khi gợi ý của người tải khác, và bắt chủ tick xác nhận (`fixedProjectConfirmed`); dự án trên thẻ để trống với các mẫu chọn công trình ở màn import.
+- **Bàn giao import:** `previewImport` chạy trong khung `withInboxHandoff` 330 giây (dài hơn transaction 300 giây của bước xem trước); run của lần bàn giao hỏng bị xóa trừ khi đã có dòng hộp tệp trỏ tới.
+- **Excel "Văn bản khác"** chỉ giữ tóm tắt — hồ sơ dự án chỉ nhận PDF / JPG / PNG.
+- Nút "Nhận diện mẫu" có ở tab "Chờ cho AI đọc" (chọn nhiều tệp) và ở trang từng tệp.
+
+Kiểm tra: `tsc`, eslint, unit 2.336, integration hộp tệp 40/40 + import engine 16/16 trên Postgres tạm (5438), `risk:verify`, `next build` ngoài OneDrive. Review độc lập: `plans/reports/code-reviewer-261202-0010-hop-tep-ai-phase3-excel-review.md` — 1 Critical, 1 High, 4 Medium, đã sửa kèm test (mục Resolution).
+
+Câu hỏi mở cho chủ: đặt `mem_limit` cho container (deploy.md); mẫu "Bảng cân đối vật tư" có dùng cho công trình khác MNTC-GD1 không (hiện bắt tick xác nhận).
+
+Còn lại: nghiệm thu 10 workbook thật, commit và mở PR.
