@@ -247,9 +247,16 @@ export async function deleteLotCatalogRows(ids: number[]) {
     throw new Error("Không thể xóa lô đã có dữ liệu tháng, tiến độ hoặc kế hoạch nộp tiền");
   }
 
-  await prisma.slDtLot.updateMany({
-    where: { id: { in: ids } },
-    data: { deletedAt: new Date() },
+  // Soft-delete one lot at a time keyed by id: the audit extension in lib/prisma.ts records each
+  // update (with before/after images) and rejects updateMany outside bypassAudit(). Lots that are
+  // already deleted keep their original deletion time.
+  const deletedAt = new Date();
+  const lots = await prisma.slDtLot.findMany({
+    where: { id: { in: ids }, deletedAt: null },
+    select: { id: true },
   });
+  for (const { id } of lots) {
+    await prisma.slDtLot.update({ where: { id }, data: { deletedAt } });
+  }
   revalidateSlDt();
 }

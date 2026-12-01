@@ -80,7 +80,15 @@ export async function deleteMilestoneScores(ids: number[]) {
   await requireReleasedModuleRequest("sl-dt");
   await requireActiveAdmin();
   if (!ids.length) return;
-  await prisma.slDtMilestoneScore.deleteMany({ where: { id: { in: ids } } });
+  // One delete per row keyed by id: the audit extension in lib/prisma.ts records each one (with the
+  // before-image) and rejects deleteMany outside bypassAudit(). Ids that no longer exist are skipped.
+  const scores = await prisma.slDtMilestoneScore.findMany({
+    where: { id: { in: ids } },
+    select: { id: true },
+  });
+  for (const { id } of scores) {
+    await prisma.slDtMilestoneScore.delete({ where: { id } });
+  }
   revalidatePath("/sl-dt/cau-hinh");
   revalidatePath("/sl-dt/chi-tieu");
 }
