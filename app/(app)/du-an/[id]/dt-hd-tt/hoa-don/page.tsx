@@ -3,6 +3,8 @@ import { requireModuleAccess } from "@/lib/acl/guards";
 import { canAccessEntitlement } from "@/lib/acl/effective";
 import { toSearchParams } from "@/lib/du-an/dt-hd-tt/grid-url-codec";
 import { listInvoiceLines, listSupplierOptions } from "@/lib/du-an/dt-hd-tt/invoice-service";
+import { isInvoiceAiConfigured } from "@/lib/du-an/dt-hd-tt/invoice-pdf/ai-config";
+import { countPendingInvoicePdfs } from "@/lib/du-an/dt-hd-tt/invoice-pdf/invoice-pdf-queries";
 import { HOA_DON_URL } from "@/lib/du-an/dt-hd-tt/screen-links";
 import { HoaDonClient } from "./hoa-don-client";
 
@@ -25,16 +27,20 @@ export default async function HoaDonPage({
     scope: { kind: "project", projectId },
   });
 
-  const [rows, suppliers, canCreate, canEdit, query] = await Promise.all([
+  const [rows, suppliers, canCreate, canEdit, query, pendingPdfs] = await Promise.all([
     listInvoiceLines(projectId),
     listSupplierOptions(projectId),
     canAccessEntitlement(userId, "du-an", { minLevel: "create", scope: { kind: "project", projectId } }),
     canAccessEntitlement(userId, "du-an", { minLevel: "edit", scope: { kind: "project", projectId } }),
     searchParams,
+    countPendingInvoicePdfs(projectId),
   ]);
   const initialFilters = HOA_DON_URL.parse(toSearchParams(query).toString());
 
   return (
-    <HoaDonClient projectId={projectId} rows={rows} suppliers={suppliers} canCreate={canCreate} canEdit={canEdit} initialFilters={initialFilters} />
+    <HoaDonClient
+      projectId={projectId} rows={rows} suppliers={suppliers} canCreate={canCreate} canEdit={canEdit} initialFilters={initialFilters}
+      pdfImport={{ pending: pendingPdfs, aiConfigured: isInvoiceAiConfigured() }}
+    />
   );
 }

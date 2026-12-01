@@ -212,6 +212,30 @@ Lưu ý:
 - Mỗi dòng hóa đơn tự sinh một giao dịch HĐ ở các tab cũ (Giao dịch nguồn Sổ dự án, Cân đối VT, Định mức). Giao dịch đó chỉ đọc ở tab Giao dịch; muốn sửa thì sửa dòng hóa đơn. Tab Công nợ NCC không dùng giao dịch này: tab đọc sổ Công nợ vật tư.
 - Nếu công trình còn giao dịch HĐ cũ chưa được thay bằng sổ, máy từ chối thêm hóa đơn và yêu cầu import file trước, để không cộng HĐ hai lần.
 
+#### Nhập hóa đơn từ PDF
+
+Hóa đơn đầu vào dạng PDF có thể để AI đọc thay vì gõ tay. AI chỉ chép số trên hóa đơn; máy kiểm số học; người duyệt đối chiếu với PDF rồi mới ghi.
+
+1. Ở **Hóa đơn**, bấm **Nhập từ PDF** (cần quyền thêm dòng). Nút ghi kèm số PDF đang chờ.
+2. Bấm **Tải PDF hóa đơn lên**, chọn một hoặc nhiều tệp. Mỗi tệp tối đa 10 MB và chứa đúng **một** hóa đơn. Tệp được tải và đọc lần lượt; đừng rời trang khi còn tệp đang đọc. Tệp đã tải lên vẫn bấm **Đọc lại** được ở danh sách (tối đa 3 lượt mỗi tệp).
+3. Bấm **Duyệt**: trang duyệt mở ở **tab mới**. Mở PDF gốc ở tab khác để đặt cạnh.
+4. Trên trang duyệt:
+   - kiểm NCC (tự chọn khi MST khớp đúng một NCC; chỉ admin đổi được), MST, ký hiệu, số, ngày;
+   - chọn **Loại hóa đơn** theo dòng tiêu đề in trên hóa đơn (hiện nguyên văn ngay cạnh);
+   - sửa ô AI đọc sai — ô đã sửa có nền vàng; SL và đơn giá đứng cạnh thành tiền để so;
+   - **gõ lại "Tổng thanh toán"** nhìn trên PDF — phải đúng từng đồng;
+   - tick "Đã so số HĐ, ký hiệu, MST, ngày, loại hóa đơn với PDF";
+   - xem bảng kiểm: mục **Chặn** phải sửa; mục **Cần xác nhận** phải tick (sửa giá trị thì phải tick lại); **Cảnh báo** chỉ để biết.
+5. Bấm **Ghi vào sổ**. Máy kiểm lại toàn bộ rồi ghi; xong thì mở Sổ hóa đơn đã lọc theo số HĐ. Cột **Nguồn** của dòng ghi `PDF #…`.
+
+Lưu ý:
+- Một hóa đơn (cùng MST, ký hiệu, số) chỉ ghi được **một lần** trong cả công ty, dù viết ký hiệu có hay không có chữ số mẫu số.
+- Hóa đơn điều chỉnh giảm được ghi số âm; hóa đơn thay thế bị chặn khi hóa đơn gốc còn trong sổ — xóa dòng của hóa đơn gốc trước.
+- Lần ghi PDF đầu tiên ở công trình chưa có dòng sổ nào cần xác nhận: sau đó công trình không import workbook được nữa.
+- **Hoàn tác** (quyền sửa) ở trang duyệt xóa các dòng vừa ghi và đưa PDF về "Chờ duyệt"; bị từ chối nếu đã có dòng sửa sau khi ghi. MST đã gắn vào NCC được giữ lại.
+- **Bỏ** PDF không ghi gì vào sổ; tệp vẫn được giữ.
+- PDF nhiều hóa đơn, một hóa đơn chia nhiều công trình, hóa đơn ngoại tệ hoặc có "chi phí khác": nhập tay.
+
 ### 4.4 Thực tế nhập
 
 1. Mở **Thực tế nhập**. Hàng một của form: Ngày, **Đầu mối** (ô chọn có tìm, bắt buộc với dòng mới).

@@ -24,6 +24,7 @@ import type { GridFilters } from "@/lib/du-an/dt-hd-tt/grid-url-codec";
 import { softDeleteInvoiceLine, updateInvoiceLine, type InvoiceLineRow } from "@/lib/du-an/dt-hd-tt/invoice-service";
 import { anhXaQuery, HOA_DON_GRID_SPEC, HOA_DON_URL, screenHref, UNMAPPED_TEXT } from "@/lib/du-an/dt-hd-tt/screen-links";
 import { HoaDonAddForm } from "./hoa-don-add-form";
+import { HoaDonPdfLinks } from "./hoa-don-pdf-links";
 
 const DataGrid = dynamic(() => import("@/components/data-grid").then((m) => m.DataGrid), { ssr: false }) as <T extends RowWithId>(p: {
   columns: DataGridColumn<T>[];
@@ -53,6 +54,8 @@ interface GridRow extends RowWithId {
   totalVnd: number;
   mapping: string;
   note: string;
+  /** "PDF #id" khi dòng ghi từ PDF hóa đơn; trống khi nhập tay / import. */
+  source: string;
 }
 
 const toGrid = (r: InvoiceLineRow): GridRow => ({
@@ -60,7 +63,7 @@ const toGrid = (r: InvoiceLineRow): GridRow => ({
   invoiceNo: r.invoiceNo, supplierId: r.supplierId,
   itemName: r.itemName, unit: r.unit, qty: r.qty, unitPrice: r.unitPrice, amountVnd: r.amountVnd,
   vatPercent: r.vatPct === null ? null : Math.round(r.vatPct * 10_000) / 100, vatVnd: r.vatVnd, totalVnd: r.amountVnd + r.vatVnd,
-  mapping: r.mapped ? "" : UNMAPPED_TEXT, note: r.note ?? "",
+  mapping: r.mapped ? "" : UNMAPPED_TEXT, note: r.note ?? "", source: r.sourcePdfId ? `PDF #${r.sourcePdfId}` : "",
 });
 
 /** Ô vừa sửa → bản sửa một phần gửi server (chữ / số không đọc được thì báo lỗi, không lưu). */
@@ -97,9 +100,11 @@ interface Props {
   canEdit: boolean;
   /** Bộ lọc server đọc từ URL — chỉ dùng cho lần render đầu (xem useUrlState). */
   initialFilters: GridFilters;
+  /** "Nhập từ PDF": số PDF đang chờ, đã cấu hình khóa AI chưa. */
+  pdfImport: { pending: number; aiConfigured: boolean };
 }
 
-export function HoaDonClient({ projectId, rows, suppliers, canCreate, canEdit, initialFilters }: Props) {
+export function HoaDonClient({ projectId, rows, suppliers, canCreate, canEdit, initialFilters, pdfImport }: Props) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [filters, setFilters] = useUrlState(initialFilters, HOA_DON_URL);
@@ -130,6 +135,7 @@ export function HoaDonClient({ projectId, rows, suppliers, canCreate, canEdit, i
     { id: "totalVnd", title: "Gồm VAT", kind: "currency", width: 130, readonly: true },
     { id: "mapping", title: "Ánh xạ", kind: "text", width: 80, readonly: true, filterable: true },
     { id: "note", title: "Ghi chú", kind: "text", width: 180, readonly: locked },
+    { id: "source", title: "Nguồn", kind: "text", width: 80, readonly: true },
   ];
   const gridRows = rows.map(toGrid);
 
@@ -174,6 +180,10 @@ export function HoaDonClient({ projectId, rows, suppliers, canCreate, canEdit, i
         )}
       </div>
 
+      <HoaDonPdfLinks
+        projectId={projectId} canCreate={canCreate} pending={pdfImport.pending} aiConfigured={pdfImport.aiConfigured}
+        sourcePdfIds={rows.flatMap((r) => (r.sourcePdfId ? [r.sourcePdfId] : []))}
+      />
       {canCreate && <HoaDonAddForm projectId={projectId} suppliers={suppliers} onAdded={refresh} />}
 
       <DataGrid<GridRow>

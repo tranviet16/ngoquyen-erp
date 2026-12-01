@@ -281,6 +281,21 @@ Dùng cho `/cong-no-vt/{bao-cao-thang, chi-tiet, tong-hop}` và `lib/export/temp
 
 ---
 
+## Nhập hóa đơn đầu vào từ PDF (2026-12-01)
+
+Luồng "Nhập từ PDF" trong Sổ hóa đơn của từng công trình (`/du-an/[id]/dt-hd-tt/hoa-don/nhap-pdf`). Không đi qua engine `/admin/import` (engine parse lại tệp lúc commit, tức gọi AI lần hai, và ghi không qua audit).
+
+- **Bảng:** `project_invoice_pdfs` — mỗi dòng một tệp PDF chứa đúng một hóa đơn. Trạng thái `pending → extracting → extracted → committed`, hoặc `discarded`; CHECK trạng thái, cỡ tệp ≤ 10 MB, hình dạng khóa. `project_invoice_lines.sourcePdfId` trỏ về PDF (CHECK: không vừa có `importRunId` vừa có `sourcePdfId`). Migration `20261201100000_du_an_hoa_don_pdf`, chỉ thêm.
+- **AI đọc một lần:** `lib/du-an/dt-hd-tt/invoice-pdf/extract-invoice.ts` là nơi duy nhất import `@anthropic-ai/sdk` (`claude-opus-5-5`, streaming, structured output từ zod, `maxRetries: 0`, refusal fallback phía server). Đếm token trước (trần ~60k). Mỗi PDF tối đa 3 lần đọc; quyền đọc giành bằng compare-and-set (`bypassAudit(updateMany)`), kẹt quá 10 phút thì giành lại được, kết quả của lần đọc bị thu hồi bị bỏ. `extraction` chỉ ghi khi còn NULL. Duyệt, ghi, hoàn tác, bỏ không gọi AI. Khóa `ANTHROPIC_API_KEY` tùy chọn (`lib/env-schema.ts`); thiếu thì nút tải tắt.
+- **AI chép, code kiểm:** mọi số và ngày là chuỗi như in; `parse-vn-number.ts` đọc kiểu Việt Nam (đổi sang kiểu Anh cho cả tài liệu chỉ khi kiểu đó qua hết phép kiểm số học). Phép kiểm K1–K20 trong `invoice-pdf-checks.ts` (thuần, chạy ở client khi sửa và ở server lúc ghi): CHẶN (số học từng dòng / tổng / VAT theo thuế suất / tổng thanh toán, tiền tệ, định danh, trùng đã ghi, gõ lại tổng thanh toán, hóa đơn thay thế khi bản gốc còn trong sổ), XÁC NHẬN (có mã gắn giá trị), CẢNH BÁO.
+- **Khóa chuẩn chống trùng:** MST (`normalizeMst`, gốc 10/12/13 chữ số), ký hiệu 6 ký tự (bỏ chữ số mẫu số), số (bỏ số 0 đầu). Unique một phần toàn công ty `WHERE status = 'committed'`. Dòng sổ vẫn lưu số HĐ đúng như in.
+- **Ghi sổ** (`invoice-pdf-commit.ts`): kiểm trước khi ghi, rồi trong transaction có `lockProjectDtHdTt` + `SELECT … FOR UPDATE` dòng PDF và NCC kiểm lại toàn bộ; lần ghi đầu là đổi PDF thành `committed` (vi phạm unique xảy ra trước mọi audit); các dòng ghi qua `lineData` của đường nhập tay, mỗi dòng một `create` có audit, chung một mốc `now`; rồi `syncDerivedTransactions`. Lỗi sau lần ghi đầu → audit bù `commit_failed`. Payload không mang `projectId` / `supplierId` của dòng — server tự gắn. Lưu MST vào NCC: chỉ admin, NCC chưa có MST, khóa advisory theo MST.
+- **Hoàn tác:** xóa mềm các dòng (từ chối nếu có dòng `updatedAt > committedAt`), trả PDF về `extracted`.
+- **Tệp:** `UPLOAD_DIR/invoice-pdfs/<projectId>/`; route GET `/api/du-an/[id]/hoa-don-pdf/[pdfId]` (quyền đọc, audit `view`, CSP chặt). Trang duyệt mở ở tab mới: app gửi `X-Frame-Options: DENY`, và server action chạy tuần tự cho mỗi tab.
+- **Quyền:** xem `read`; tải, đọc, bỏ, ghi `create`; hoàn tác `edit`; công trình luôn lấy từ dòng PDF trong DB.
+
+---
+
 ## Module Structure: Vận Hành (Operations)
 
 ### New Route Hierarchy

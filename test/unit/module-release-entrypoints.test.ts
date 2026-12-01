@@ -32,6 +32,7 @@ const API_MODULES = {
   "app/api/notifications/stream/route.ts": "thong-bao",
   "app/api/tasks/[id]/attachments/[attId]/route.ts": "van-hanh.cong-viec",
   "app/api/du-an/[id]/hop-dong/[contractId]/scan/[scanId]/route.ts": "du-an",
+  "app/api/du-an/[id]/hoa-don-pdf/[pdfId]/route.ts": "du-an",
 } as const;
 
 const PAYMENT_LAYOUT_MODULES = {
@@ -59,6 +60,8 @@ const PROJECT_PAGE_FILES = [
   "app/(app)/du-an/[id]/dt-hd-tt/dt-tt/page.tsx",
   "app/(app)/du-an/[id]/dt-hd-tt/hd-tt/page.tsx",
   "app/(app)/du-an/[id]/dt-hd-tt/hoa-don/page.tsx",
+  "app/(app)/du-an/[id]/dt-hd-tt/hoa-don/nhap-pdf/page.tsx",
+  "app/(app)/du-an/[id]/dt-hd-tt/hoa-don/nhap-pdf/[pdfId]/page.tsx",
   "app/(app)/du-an/[id]/dt-hd-tt/thuc-te-nhap/page.tsx",
   "app/(app)/du-an/[id]/dt-hd-tt/chi-thuc-te/page.tsx",
   "app/(app)/du-an/[id]/dt-hd-tt/anh-xa/page.tsx",
@@ -189,6 +192,15 @@ describe("module release entrypoint contract", () => {
       "lib/du-an/project-ledger/supplier-balances.ts",
       "lib/du-an/project-ledger/project-ledger-loader.ts",
       "lib/du-an/project-ledger/transactions-source.ts",
+      // Nhập hóa đơn từ PDF: gọi AI, kho tệp, truy vấn, ghi sổ — chỉ server action trong
+      // invoice-pdf-service.ts được lộ ra client (mỗi hàm có guard riêng).
+      "lib/du-an/dt-hd-tt/invoice-pdf/extract-invoice.ts",
+      "lib/du-an/dt-hd-tt/invoice-pdf/invoice-pdf-store.ts",
+      "lib/du-an/dt-hd-tt/invoice-pdf/invoice-pdf-queries.ts",
+      "lib/du-an/dt-hd-tt/invoice-pdf/invoice-pdf-commit.ts",
+      "lib/du-an/dt-hd-tt/invoice-pdf/invoice-pdf-review-model.ts",
+      "lib/du-an/dt-hd-tt/invoice-pdf/ai-config.ts",
+      "lib/du-an/dt-hd-tt/invoice-line-data.ts",
     ]) {
       expect(source(path), path).not.toMatch(/^\s*["']use server["'];/);
     }

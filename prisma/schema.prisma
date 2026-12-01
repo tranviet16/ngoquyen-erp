@@ -41,6 +41,9 @@ model User {
 
   contractAttachments ProjectContractAttachment[] @relation("ProjectContractAttachmentUploader")
 
+  invoicePdfsUploaded  ProjectInvoicePdf[] @relation("ProjectInvoicePdfUploader")
+  invoicePdfsCommitted ProjectInvoicePdf[] @relation("ProjectInvoicePdfCommitter")
+
   deptAccess    UserDeptAccess[] @relation("UserAccess")
   accessGranted UserDeptAccess[] @relation("AccessGranter")
 
@@ -255,6 +258,8 @@ model Supplier {
 
   projectContracts ProjectContract[]
 
+  invoicePdfs ProjectInvoicePdf[]
+
   // Partial unique enforced via raw SQL: suppliers_name_active_unique WHERE "deletedAt" IS NULL
   @@index([name])
   @@map("suppliers")
@@ -298,6 +303,8 @@ model Project {
   supplierReconciliations SupplierReconciliation[]
 
   cdtInvoices ProjectCdtInvoice[]
+
+  invoicePdfs ProjectInvoicePdf[]
 
   // Partial unique enforced via raw SQL: projects_code_active_unique WHERE "deletedAt" IS NULL
   @@index([code])
@@ -783,6 +790,9 @@ model ProjectInvoiceLine {
 
   importRunId         Int?
   importRun           ImportRun?           @relation(fields: [importRunId], references: [id], onDelete: SetNull)
+  // PDF hóa đơn mà dòng được ghi từ đó (nhập từ PDF). CHECK: không vừa có importRunId vừa có sourcePdfId.
+  sourcePdfId         Int?
+  sourcePdf           ProjectInvoicePdf?   @relation(fields: [sourcePdfId], references: [id], onDelete: Restrict)
   supplier            Supplier             @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   derivedTransactions ProjectTransaction[]
 
@@ -790,7 +800,57 @@ model ProjectInvoiceLine {
   @@index([projectId, invoiceDate])
   @@index([projectId, itemKey])
   @@index([importRunId])
+  @@index([sourcePdfId])
   @@map("project_invoice_lines")
+}
+
+/// Một tệp PDF chứa đúng một hóa đơn đầu vào, tải lên Sổ hóa đơn của công trình. Tệp nằm ở UPLOAD_DIR.
+/// AI đọc tối đa 3 lần; `extraction` ghi một lần rồi không bao giờ bị sửa (code bảo đảm). Khóa hóa đơn
+/// (MST, ký hiệu, số) lưu dạng chuẩn; unique một phần toàn công ty khi `committed` (raw SQL), cùng
+/// các CHECK trạng thái / hình dạng khóa — xem migration du_an_hoa_don_pdf.
+model ProjectInvoicePdf {
+  id                        Int       @id @default(autoincrement())
+  projectId                 Int
+  uploaderId                String
+  filename                  String
+  storedPath                String    @unique
+  sizeBytes                 Int // CHECK: 1..10485760
+  fileSha256                String    @db.Char(64)
+  // pending | extracting | extracted | committed | discarded — CHECK (raw SQL)
+  status                    String    @default("pending")
+  extractAttempts           Int       @default(0)
+  extractStartedAt          DateTime?
+  extractedAt               DateTime?
+  extractError              String?
+  aiModel                   String?
+  aiPromptVersion           String?
+  aiRequestId               String?
+  aiStopReason              String?
+  aiUsage                   Json?
+  extraction                Json?
+  supplierId                Int?
+  sellerTaxCode             String? // normalizeMst
+  invoiceSymbol             String? // dãy 6 ký tự, bỏ chữ số mẫu số
+  invoiceNoKey              String? // chỉ chữ số, bỏ số 0 đầu
+  confirmedKind             String? // goc | dieu_chinh_tang | dieu_chinh_giam | thay_the
+  reviewOverrides           Json?
+  taxCodeAttachedSupplierId Int?
+  committedAt               DateTime?
+  committedById             String?
+  discardedAt               DateTime?
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  project     Project              @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  uploader    User                 @relation("ProjectInvoicePdfUploader", fields: [uploaderId], references: [id])
+  committedBy User?                @relation("ProjectInvoicePdfCommitter", fields: [committedById], references: [id])
+  supplier    Supplier?            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  lines       ProjectInvoiceLine[]
+
+  @@index([projectId, status, createdAt])
+  @@index([uploaderId])
+  @@index([supplierId])
+  @@map("project_invoice_pdfs")
 }
 
 // Một dòng thực tế nhập (thành tiền gồm VAT), gắn đầu mối.

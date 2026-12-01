@@ -33,6 +33,9 @@ services:
       NEXT_PUBLIC_BETTER_AUTH_URL: "${NEXT_PUBLIC_BETTER_AUTH_URL:-http://vietpc:3001}"
       TRUSTED_ORIGINS: "${TRUSTED_ORIGINS:-http://vietpc:3001,http://100.77.222.89:3001,https://vietpc.tail8998df.ts.net,http://localhost:3001,http://127.0.0.1:3001}"
       SENTRY_DSN: "${SENTRY_DSN:-}"
+      # Khóa Claude API cho "Nhập hóa đơn từ PDF" — tùy chọn. Trống thì nút tải PDF tắt, ERP vẫn chạy
+      # ("công tắc tắt": gỡ khóa khỏi tệp env rồi tạo lại container).
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       NODE_ENV: production
       # Task attachments live on the host, outside the container (lost on recreate) and outside OneDrive.
       UPLOAD_DIR: /data/uploads

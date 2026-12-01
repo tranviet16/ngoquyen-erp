@@ -26,12 +26,25 @@ From the 11/2026 cutover (`plans/261124-0448-production-release-train/`), produc
 
 - **Backups:**
   - `scripts/backup-erp-vietpc.ps1` runs nightly from Task Scheduler. It writes `pg_dump -Fc` with SHA-256 to `C:\Users\tranv\ngoquyen-prod-backups\` and a verified copy to admin-pc over Tailscale, kept 30 days.
+  - Pass `-UploadsDir <UPLOAD_HOST_DIR>` so the uploads folder (contract scans, task attachments, invoice PDFs) is also copied to `<BackupDir>\uploads` and `<OffsiteDir>\uploads`. The copy only adds and updates, never deletes at the destination, and is checked file by file. It runs after the dump and logs its own `UPLOADS OK` / `UPLOADS FAILED` line; a failure exits 2 without touching the dump.
   - Check `backup.log` there after each change.
 - **Monitoring:** Uptime Kuma on admin-pc watches `http://vietpc:3001/api/health` for `"status":"ok"`, and the app reports to the GlitchTip on admin-pc.
 - **Keeping it up:**
   - VIETPC must stay on: no sleep on AC, Docker Desktop starts at login, the user stays logged in, and Windows Update active hours cover the working day.
   - After a restart, check that both containers are up and that `/api/health` is ok.
 - **If VIETPC fails:** restore the latest nightly dump on admin-pc and run the same release image there with admin-pc's address in `BETTER_AUTH_URL` / `TRUSTED_ORIGINS`.
+
+### Input invoices from PDF (Claude API)
+
+"Nhập từ PDF" in each project's Sổ hóa đơn sends uploaded invoice PDFs to the Claude API (`claude-opus-5-5`) once per read; review, commit and undo never call it.
+
+- **Key:** `ANTHROPIC_API_KEY` in the production env file (the owner adds it). It is optional: missing or empty, the ERP starts normally and the upload button is disabled with a message. The compose file passes `ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"`. Never give it a `NEXT_PUBLIC_` prefix and never print it.
+- **Spending limit:** set a monthly spend limit on the key's workspace in the Anthropic Console before the release. The code caps each read at one request with no retries, at most 3 reads per PDF, and refuses PDFs over 10 MB or about 60k input tokens.
+- **Kill switch:** remove the key from the env file and recreate the container (`up -d --no-build`). Everything else keeps working; PDFs and ledger lines already written stay.
+- **Files:** PDFs are stored under `UPLOAD_DIR/invoice-pdfs/<projectId>/` (the `UPLOAD_HOST_DIR` mount). Keep the mount on every recreate, and run the nightly backup with `-UploadsDir`.
+- **Release:** back up by hand with `scripts/backup-erp-vietpc.ps1 -UploadsDir <UPLOAD_HOST_DIR>` and check `backup.log`, then `npx prisma migrate deploy` and `npx prisma migrate status` from the release checkout. Migration `20261201100000_du_an_hoa_don_pdf` only adds a table and a nullable column.
+- **Smoke test:** upload one PDF, open its review page, then **discard** it. Do not commit anything to the ledger. This proves the container reaches the API over HTTPS.
+- **Rollback:** go back to the previous image and remove the key. Keep the schema: the old code ignores the new table and the nullable column. Lines already committed from PDFs are normal ledger lines; to remove them, undo each invoice on its review page before switching images. Never restore a dump to roll this feature back — that discards every ERP change made after the dump. Restore a dump only if the migration itself breaks the schema.
 
 ## Previous Windows host deployment (admin-pc, until the 11/2026 cutover)
 

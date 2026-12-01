@@ -25,6 +25,7 @@
     "risk:classify": "tsx scripts/risk-change-classifier.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.9.0",
     "@base-ui/react": "^1.4.1",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
@@ -53,6 +54,7 @@
     "react-markdown": "^10.1.0",
     "react-responsive-carousel": "^3.2.23",
     "rehype-sanitize": "^6.0.0",
+    "server-only": "0.0.1",
     "shadcn": "^4.6.0",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.5.0",

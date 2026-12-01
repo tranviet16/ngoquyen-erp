@@ -84,6 +84,18 @@ const API_RISK_MANIFEST: readonly RiskManifestRecord[] = [
     recovery: standardRecovery,
   },
   {
+    id: "api-du-an-hoa-don-pdf",
+    kind: "api-route",
+    path: "app/api/du-an/[id]/hoa-don-pdf/[pdfId]/route.ts",
+    operation: "GET",
+    tier: "P0",
+    dataClassification: "confidential",
+    owners: { technical: "application", business: "operations", release: "release" },
+    authorization: { reference: "du-an project reader opens an input-invoice PDF within resource scope, audited", status: "defined" },
+    requiredTests: ["allow", "deny", "cross-scope", "audit", "recovery"],
+    recovery: standardRecovery,
+  },
+  {
     id: "api-notification-list",
     kind: "api-route",
     path: "app/api/notifications/route.ts",
