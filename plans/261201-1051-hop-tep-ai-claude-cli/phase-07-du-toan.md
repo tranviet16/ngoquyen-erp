@@ -1,7 +1,7 @@
 ---
 phase: 7
 title: "Dự toán"
-status: pending
+status: in-progress
 priority: P3
 effort: "1.5d"
 dependencies: [2]
@@ -77,3 +77,30 @@ Dự toán dạng PDF (≤ 10 trang, ≤ 300 dòng) hoặc ảnh scan được A
 - **Dự toán dài, đọc sai nhiều:** giới hạn 10 trang và 300 dòng; dự toán lớn dùng workbook.
 - **Thêm trùng với dự toán đã nhập:** bắt buộc tick; gỡ bằng trang Dự toán, nhận ra dòng qua `note`.
 - **Rollback:** gỡ code của phase.
+
+## Implementation notes (2026-12-02)
+
+Code xong trên nhánh `feat/hop-tep-ai-du-toan` (xếp chồng lên phase 6). Nghiệm thu 5 dự toán PDF thật chờ máy đọc thật (phase 1).
+
+Áp dụng sẵn từ review phase 5–6: kiểm dự án trên dòng đã khóa, kiểm module `du-an` đã mở, giới hạn chữ số thập phân (KL 4, ĐG 2), câu báo lỗi có số dòng, thêm / bỏ dòng, nút "Không ghi dòng — chỉ giữ tóm tắt".
+
+Lệch so với kế hoạch:
+
+- **Thêm** `estimate-review-data.ts` (dữ liệu trang duyệt, gồm số dòng dự toán đang có). Hàm lõi là `commitEstimateItem`; `commitEstimates` là tên server action.
+- **Schema đọc chi tiết** thêm cờ `truncated` (bảng dài hơn 300 dòng): trang duyệt chặn ghi và chỉ sang workbook import, thay vì để máy đọc báo lỗi.
+- **Dấu "thêm, không thay thế"** kiểm trước ngoài transaction (chưa tick thì trả số dòng đang có, không mở khung bàn giao), rồi đếm lại dưới khóa advisory theo dự án (`hop-tep-ai:estimate:<projectId>`).
+- **Thành tiền in** không gửi lên server: thành tiền luôn là KL × ĐG do `estimateCreateData` tính bằng Decimal. Lệch quá 1 đồng chỉ chặn trên trang (sửa số hoặc xóa ô).
+- **Trần chi phí và thời gian:** máy đọc giới hạn mỗi lần đọc 1 USD và 300 giây (`scripts/ai-worker/`, quyết định an toàn của phase 1) — không đổi. Review ước lượng dự toán 300 dòng với opus có thể vượt cả hai. Đã làm: kết quả gom dòng theo nhóm (ngắn hơn); đọc hết giờ / chạm trần / PDF quá 10 trang đều báo "Dự toán dài — nhập bằng workbook". **Chủ quyết sau một lần đọc thật trên VIETPC:** giữ 300 dòng hay hạ `MAX_ESTIMATE_LINES`.
+
+Sau review (`plans/reports/code-reviewer-261202-0225-hop-tep-ai-phase7-estimate-review.md`, mục Resolution):
+
+- **Trùng (hạng mục, mã)** — trong lô hoặc với dòng đang có — phải tick từng trường hợp (Định mức, Dự toán điều chỉnh, Cân đối VT nối theo khóa này nên dòng trùng bị cộng hai lần); tính lại dưới khóa, đổi thì rollback và trả lại trang để tick (kế hoạch chỉ có dấu "thêm, không thay thế").
+- **Bảng tách VL / NC / MTC:** mỗi phần có giá thành một dòng riêng (`costKind`); gợi ý hạng mục theo phần khi dự án chỉ có một hạng mục của phần đó.
+- **Dung sai số học theo mức làm tròn của số in** (kế hoạch: chặn khi sai số học): 1 đồng + nửa đơn vị làm tròn của KL (KL nguyên coi là đúng) × ĐG + nửa đơn vị làm tròn của ĐG × KL.
+- **Phân loại (prompt v2):** báo giá của NCC / đội là "văn bản khác", không phải dự toán.
+- Server từ chối dự toán bị cắt; trang duyệt không mở cho dự án đã xóa; hiện công trình in và số KL đã đọc; giới hạn cột kiểm cả trên trang.
+- Test tranh chấp (phiếu, nghiệm thu, dự toán) chờ phiên đợi khóa thật (`pg_locks`) thay cho ngủ 1,5 giây.
+
+Kiểm tra: `tsc`, eslint, unit (gồm `estimate-draft.test.ts`, `estimate-service.test.ts`); integration `hop-tep-ai-estimate` 11/11 và cả 7 tệp hộp tệp (80 test) trên Postgres tạm (5438), gồm 300 dòng trong một transaction, dòng dự toán chen dưới khóa dự án, trùng (hạng mục, mã), dự toán bị cắt, `createEstimate` vẫn tính thành tiền như cũ; toàn bộ integration chạy lại trước khi commit; `risk:verify`; `next build` ngoài OneDrive.
+
+Còn lại: nghiệm thu 5 dự toán PDF thật (và đo một lần đọc 300 dòng).

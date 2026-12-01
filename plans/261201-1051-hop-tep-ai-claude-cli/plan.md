@@ -45,11 +45,21 @@ ERP có một trang "Hộp tệp AI" để tải tệp lên. Chủ doanh nghiệ
 | 4 | [Hợp đồng](./phase-04-hop-dong-va-ho-so-du-an.md) | In progress — code xong trên `feat/hop-tep-ai-hop-dong` (xếp chồng lên phase 3); chờ nghiệm thu với bản scan thật |
 | 5 | [Phiếu giao hàng](./phase-05-phieu-giao-hang.md) | In progress — code xong trên `feat/hop-tep-ai-phieu-giao` (xếp chồng lên phase 4); chờ nghiệm thu với phiếu thật |
 | 6 | [Nghiệm thu](./phase-06-nghiem-thu.md) | In progress — code xong trên `feat/hop-tep-ai-nghiem-thu` (xếp chồng lên phase 5); chờ nghiệm thu với biên bản thật |
-| 7 | [Dự toán](./phase-07-du-toan.md) | Pending |
+| 7 | [Dự toán](./phase-07-du-toan.md) | In progress — code xong trên `feat/hop-tep-ai-du-toan` (xếp chồng lên phase 6); chờ nghiệm thu với dự toán thật |
 
 - Phase 1 làm trên nhánh PR #46 và merge trước.
 - Phase 2 dựng phần lõi dùng chung: bước đọc chi tiết, `stored-file`, khung bàn giao, "Lưu vào hồ sơ dự án".
 - Phase 3–7 chỉ phụ thuộc phase 2. Thứ tự đề xuất là 3, 4, 5, 6, 7; mỗi phase một nhánh và một PR từ `main`.
+
+### Trạng thái 2026-12-02
+
+Code của cả 7 phase xong, mỗi phase một PR **xếp chồng** (không phải từ `main` như dự kiến, vì phase sau dùng phần lõi của phase trước): #46 → #52 (phase 2) → #53 (3) → #54 (4) → #55 (5) → #56 (6) → PR phase 7. Merge theo đúng thứ tự đó. Mỗi phase có review độc lập (báo cáo trong `reports/`, mục Resolution) và ghi chú triển khai trong file phase.
+
+Còn lại — việc của chủ, cần máy VIETPC:
+
+- bước máy 1.0 (tài khoản worker, thư mục spool, ghim bản `claude.exe`, cài đặt, `setup-token`, probe);
+- nghiệm thu với tài liệu thật của từng phase (hóa đơn, Excel, hợp đồng, phiếu giao hàng, biên bản nghiệm thu, dự toán), đo một lần đọc dự toán 300 dòng (trần 1 USD / 300 giây của máy đọc) rồi quyết giữ hay hạ giới hạn 300 dòng;
+- các câu hỏi mở ghi trong từng file phase (giới hạn bộ nhớ container, chính sách lưu tệp, dòng "Không đạt" có tính vào tổng CĐT, số in trước hay sau VAT, dung sai số học của dự toán).
 
 ## Dependencies
 
