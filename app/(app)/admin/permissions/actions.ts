@@ -1,15 +1,16 @@
 "use server";
 
 /**
- * AUDIT MIDDLEWARE DECISION — verified 2026-05-10
+ * AUDIT MIDDLEWARE DECISION
  *
- * lib/prisma.ts uses $extends to intercept create/update/delete on all models.
- * However, ModulePermission, ProjectPermission, and ProjectGrantAll all use
- * composite primary keys ([userId, moduleKey], [userId, projectId], userId).
- * The middleware's safeReadBefore() reads via `where: { id }` — composite-PK
- * models have no single `id` field, so before-state capture would be null.
+ * lib/prisma.ts uses $extends to audit single-row create/update/delete on all
+ * models, including ModulePermission, ProjectPermission and ProjectGrantAll
+ * (no `id` column; their recordId is the key values joined with ":"). These
+ * actions write their own audit row instead, so they must keep using
+ * upsert / deleteMany inside bypassAudit(), which the extension does not
+ * audit — a single-row write here would add a second row.
  *
- * Additionally, `upsert` is BLOCKED by the middleware outside bypassAudit().
+ * `upsert` is BLOCKED by the middleware outside bypassAudit().
  * Since "default" level means delete and any other level means upsert, every
  * mutation goes through bypassAudit() + explicit writeAuditLog(), matching the
  * pattern established in lib/admin/user-grants-service.ts.

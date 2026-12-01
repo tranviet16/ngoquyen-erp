@@ -73,6 +73,7 @@ export default async function DuAnPage({ searchParams }: Props) {
     status: p.status,
     startDate: p.startDate,
     endDate: p.endDate,
+    entityId: p.entityId,
     _count: p._count,
   }));
 

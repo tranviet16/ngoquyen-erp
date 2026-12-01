@@ -14,7 +14,7 @@ const mockDb = vi.hoisted(() => ({
   supplier: { update: vi.fn() },
   contractor: { update: vi.fn() },
   item: { update: vi.fn() },
-  project: { update: vi.fn(), findFirst: vi.fn() },
+  project: { update: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
   // Đổi Chủ thể chạy trong transaction: khoá dòng công trình bằng SELECT … FOR UPDATE ($queryRaw).
   $transaction: vi.fn(),
   $queryRaw: vi.fn(),
@@ -294,16 +294,47 @@ describe("project edit result actions", () => {
     expect(data.startDate).toEqual(new Date("2026-01-05"));
     expect(data.endDate).toBeNull();
     expect(data.ownerInvestor).toBeNull();
+    // Không gửi Chủ thể = giữ nguyên: không đụng entityId, không mở transaction guard.
+    expect(data).not.toHaveProperty("entityId");
+    expect(mockDb.$transaction).not.toHaveBeenCalled();
   });
 
   it("returns the duplicate-code reason instead of throwing", async () => {
+    mockDb.entity.findFirst.mockResolvedValue({ id: 3 });
     mockDb.project.findFirst.mockImplementation(async ({ where }: { where: { id?: unknown } }) =>
       typeof where.id === "number" ? { id: where.id } : { name: "Tân Lộc CDC" },
     );
-    const result = await updateProjectAction(1, formInput);
-    expect(result).toEqual({ ok: false, message: 'Mã dự án "TC" đã được dùng cho dự án "Tân Lộc CDC"' });
-    const created = await createProjectAction(formInput);
-    expect(created.ok).toBe(false);
+    const duplicate = { ok: false, message: 'Mã dự án "TC" đã được dùng cho dự án "Tân Lộc CDC"' };
+    await expect(updateProjectAction(1, formInput)).resolves.toEqual(duplicate);
+    await expect(createProjectAction({ ...formInput, entityId: 3 })).resolves.toEqual(duplicate);
+    expect(mockDb.project.create).not.toHaveBeenCalled();
+  });
+
+  it("createProjectAction requires a Chủ thể", async () => {
+    await expect(createProjectAction(formInput)).resolves.toEqual({ ok: false, message: "Chọn Chủ thể cho dự án" });
+    await expect(createProjectAction({ ...formInput, entityId: null })).resolves.toEqual({
+      ok: false,
+      message: "Chọn Chủ thể cho dự án",
+    });
+    expect(mockDb.project.create).not.toHaveBeenCalled();
+  });
+
+  it("createProjectAction rejects a deleted Chủ thể", async () => {
+    mockDb.entity.findFirst.mockResolvedValue(null);
+    await expect(createProjectAction({ ...formInput, entityId: 9 })).resolves.toEqual({
+      ok: false,
+      message: "Chủ thể #9 không tồn tại hoặc đã bị xoá",
+    });
+    expect(mockDb.entity.findFirst).toHaveBeenCalledWith({ where: { id: 9, deletedAt: null }, select: { id: true } });
+    expect(mockDb.project.create).not.toHaveBeenCalled();
+  });
+
+  it("createProjectAction saves the chosen Chủ thể", async () => {
+    mockDb.entity.findFirst.mockResolvedValue({ id: 3 });
+    mockDb.project.findFirst.mockResolvedValue(null);
+    mockDb.project.create.mockResolvedValue({ id: 7 });
+    await expect(createProjectAction({ ...formInput, entityId: 3 })).resolves.toEqual({ ok: true });
+    expect(mockDb.project.create.mock.calls[0][0].data).toMatchObject({ code: "TC", name: "Trại Chuối", entityId: 3 });
   });
 
   it("maps a unique-index race (P2002) to a readable message and rethrows other DB errors", async () => {
@@ -323,6 +354,64 @@ describe("project edit result actions", () => {
   it("returns validation messages (empty name) as a result", async () => {
     const result = await patchProjectAction(1, { name: "   " });
     expect(result).toEqual({ ok: false, message: "Tên không được để trống" });
+  });
+});
+
+// ─── Form "Sửa dự án" gửi Chủ thể: cùng guard với sửa nhanh ─────────────────
+describe("updateProjectAction entityId", () => {
+  const formInput = {
+    code: "TC", name: "Trại Chuối", ownerInvestor: "", contractValue: "", startDate: "", endDate: "",
+    status: "active" as const,
+  };
+
+  function lockedProject(row: { entityId: number | null }) {
+    mockDb.$queryRaw.mockResolvedValue([row]);
+  }
+
+  function materialUsage(counts: { ledger?: number; deliveries?: number }) {
+    mockDb.ledgerTransaction.count.mockResolvedValue(counts.ledger ?? 0);
+    mockDb.supplierDeliveryDaily.count.mockResolvedValue(counts.deliveries ?? 0);
+    mockDb.ledgerOpeningBalance.count.mockResolvedValue(0);
+    mockDb.supplierReconciliation.count.mockResolvedValue(0);
+  }
+
+  it("first assignment from the form locks the project row and writes entityId with the other fields", async () => {
+    lockedProject({ entityId: null });
+    materialUsage({});
+    mockDb.entity.findFirst.mockResolvedValue({ id: 3 });
+    mockDb.project.update.mockResolvedValue({ id: 1 });
+
+    await expect(updateProjectAction(1, { ...formInput, entityId: 3 })).resolves.toEqual({ ok: true });
+
+    expect(mockDb.$transaction).toHaveBeenCalledTimes(1);
+    expect(mockDb.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(mockDb.project.update.mock.invocationCallOrder[0]);
+    expect(mockDb.project.update.mock.calls[0][0]).toMatchObject({
+      where: { id: 1 },
+      data: { code: "TC", name: "Trại Chuối", entityId: 3 },
+    });
+  });
+
+  it("changing the Chủ thể of a project with deliveries is refused and nothing is saved", async () => {
+    lockedProject({ entityId: 2 });
+    materialUsage({ deliveries: 4 });
+    mockDb.entity.findFirst.mockResolvedValue({ id: 3 });
+
+    const result = await updateProjectAction(1, { ...formInput, name: "Tên mới", entityId: 3 });
+
+    expect(result.ok).toBe(false);
+    expect(result.ok === false && result.message).toMatch(/Không thể đổi Chủ thể.*4 phiếu/);
+    expect(mockDb.project.update).not.toHaveBeenCalled();
+  });
+
+  it("keeping a soft-deleted Chủ thể still saves the other fields", async () => {
+    lockedProject({ entityId: 5 });
+    mockDb.entity.findFirst.mockResolvedValue(null); // Chủ thể #5 đã xoá mềm
+    mockDb.project.update.mockResolvedValue({ id: 1 });
+
+    await expect(updateProjectAction(1, { ...formInput, name: "Tên mới", entityId: 5 })).resolves.toEqual({ ok: true });
+
+    expect(mockDb.ledgerTransaction.count).not.toHaveBeenCalled();
+    expect(mockDb.project.update.mock.calls[0][0].data).toMatchObject({ name: "Tên mới", entityId: 5 });
   });
 });
 

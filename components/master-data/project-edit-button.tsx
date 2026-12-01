@@ -20,6 +20,8 @@ export interface EditableProject {
   startDate: Date | string | null;
   endDate: Date | string | null;
   status: string;
+  /** Bắt buộc truyền: form gửi lại Chủ thể, thiếu thì form hiện trống và gửi null (bỏ gán). */
+  entityId: number | null;
 }
 
 /** Ngày nghiệp vụ lưu 00:00 UTC → `YYYY-MM-DD` cho ô ngày của form. */
@@ -38,6 +40,7 @@ export function projectFormDefaults(p: EditableProject) {
     startDate: isoDay(p.startDate),
     endDate: isoDay(p.endDate),
     status: p.status as "active" | "completed" | "paused",
+    entityId: p.entityId,
   };
 }
 

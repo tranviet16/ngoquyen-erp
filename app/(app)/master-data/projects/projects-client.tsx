@@ -49,7 +49,8 @@ function entityColumn(
     parseEdit: (raw) => (raw === "" ? null : Number(raw)),
     render: (row) => {
       const id = typeof row.entityId === "number" ? row.entityId : null;
-      if (id == null) return <span className="text-muted-foreground">Chưa gán</span>;
+      // Màu hổ phách: công trình chưa có Chủ thể thì công nợ vật tư không ghi sổ được — cần gán.
+      if (id == null) return <span className="text-amber-700 dark:text-amber-400">Chưa gán</span>;
       return names.get(id) ?? `#${id}`;
     },
   };
@@ -216,7 +217,7 @@ export function ProjectsClient({ data, entities: baseEntities, total, page, page
       />
 
       <CrudDialog title="Thêm dự án" open={createOpen} onOpenChange={setCreateOpen}>
-        <ProjectForm onSubmit={handleCreate} />
+        <ProjectForm requireEntity onSubmit={handleCreate} />
       </CrudDialog>
 
       <CrudDialog

@@ -25,6 +25,16 @@ export async function listEntities(opts?: { search?: string; includeDeleted?: bo
   return { items, total, page, pageSize };
 }
 
+/** Lựa chọn Chủ thể {id, name} (chưa xoá, theo tên) cho ô "Chủ thể" của form dự án. */
+export async function listEntityOptions(): Promise<{ id: number; name: string }[]> {
+  await requireReleasedModuleRequest("master-data");
+  return prisma.entity.findMany({
+    where: { deletedAt: null },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+  });
+}
+
 export async function getEntityById(id: number) {
   await requireReleasedModuleRequest("master-data");
   return prisma.entity.findUnique({ where: { id } });

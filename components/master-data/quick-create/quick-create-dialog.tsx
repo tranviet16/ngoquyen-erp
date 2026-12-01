@@ -73,7 +73,7 @@ export function QuickCreateDialog({ kind, opts, onDone }: Props) {
           />
         );
       case "project":
-        return <ProjectForm onSubmit={(d) => submit(d)} isSubmitting={submitting} />;
+        return <ProjectForm requireEntity onSubmit={(d) => submit(d)} isSubmitting={submitting} />;
     }
   })();
 

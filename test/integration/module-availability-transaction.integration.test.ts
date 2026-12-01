@@ -51,5 +51,7 @@ describe("module availability transaction atomicity", () => {
     await expect(
       prisma.moduleAvailability.findUniqueOrThrow({ where: { moduleKey: "du-an" } }),
     ).resolves.toMatchObject({ status: "ready" });
+    // No audit row may outlive the rolled-back change.
+    expect(await prisma.auditLog.count()).toBe(0);
   });
 });

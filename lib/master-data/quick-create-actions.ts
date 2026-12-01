@@ -10,7 +10,7 @@ import { createContractor } from "./contractor-service";
 import { createEntity } from "./entity-service";
 import { createItem } from "./item-service";
 import { createProject } from "./project-service";
-import { contractorSchema, entitySchema, itemSchema, projectSchema, supplierSchema } from "./schemas";
+import { contractorSchema, entitySchema, itemSchema, projectCreateSchema, supplierSchema } from "./schemas";
 import { findSimilarNames } from "./name-match";
 import {
   QUICK_CREATE_LABELS,
@@ -99,7 +99,8 @@ async function validateAndCreate(
       return create(data.name, () => createItem(data));
     }
     case "project": {
-      const data = projectSchema.parse(input);
+      // Dự án tạo nhanh cũng bắt buộc có Chủ thể, như form "Thêm dự án".
+      const data = projectCreateSchema.parse(input);
       await assertCodeFree("project", data.code);
       return create(data.name, () => createProject(data));
     }
