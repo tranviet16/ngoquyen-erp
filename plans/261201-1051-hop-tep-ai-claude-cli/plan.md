@@ -53,7 +53,7 @@ ERP có một trang "Hộp tệp AI" để tải tệp lên. Chủ doanh nghiệ
 
 ### Trạng thái 2026-12-02
 
-Code của cả 7 phase xong, mỗi phase một PR **xếp chồng** (không phải từ `main` như dự kiến, vì phase sau dùng phần lõi của phase trước): #46 → #52 (phase 2) → #53 (3) → #54 (4) → #55 (5) → #56 (6) → PR phase 7. Merge theo đúng thứ tự đó. Mỗi phase có review độc lập (báo cáo trong `reports/`, mục Resolution) và ghi chú triển khai trong file phase.
+Code của cả 7 phase xong, mỗi phase một PR **xếp chồng** (không phải từ `main` như dự kiến, vì phase sau dùng phần lõi của phase trước): #46 → #52 (phase 2) → #53 (3) → #54 (4) → #55 (5) → #56 (6) → #57 (7). Merge theo đúng thứ tự đó. Mỗi phase có review độc lập (báo cáo trong `reports/`, mục Resolution) và ghi chú triển khai trong file phase.
 
 Còn lại — việc của chủ, cần máy VIETPC:
 
