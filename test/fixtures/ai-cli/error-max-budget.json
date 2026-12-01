@@ -1,0 +1,35 @@
+{
+  "description": "error-max-budget",
+  "input": {
+    "exitCode": 1,
+    "timedOut": false,
+    "authCheckFailed": false,
+    "stdoutJson": {
+      "type": "result",
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "num_turns": 3,
+      "duration_ms": 42000,
+      "total_cost_usd": 0.12,
+      "usage": {
+        "input_tokens": 9000,
+        "output_tokens": 1200
+      },
+      "modelUsage": {
+        "claude-opus-5-5": {
+          "inputTokens": 9000,
+          "outputTokens": 1200
+        }
+      },
+      "permission_denials": [],
+      "subtype": "error_max_budget_usd",
+      "is_error": true,
+      "errors": [
+        "budget"
+      ]
+    }
+  },
+  "expected": {
+    "cls": "doc_failure",
+    "reason": "error_max_budget_usd"
+  }
+}

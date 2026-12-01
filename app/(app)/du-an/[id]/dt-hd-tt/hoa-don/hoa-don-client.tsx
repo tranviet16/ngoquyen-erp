@@ -101,7 +101,7 @@ interface Props {
   /** Bộ lọc server đọc từ URL — chỉ dùng cho lần render đầu (xem useUrlState). */
   initialFilters: GridFilters;
   /** "Nhập từ PDF": số PDF đang chờ, đã cấu hình khóa AI chưa. */
-  pdfImport: { pending: number; aiConfigured: boolean };
+  pdfImport: { pending: number; aiNote: string | null };
 }
 
 export function HoaDonClient({ projectId, rows, suppliers, canCreate, canEdit, initialFilters, pdfImport }: Props) {
@@ -181,7 +181,7 @@ export function HoaDonClient({ projectId, rows, suppliers, canCreate, canEdit, i
       </div>
 
       <HoaDonPdfLinks
-        projectId={projectId} canCreate={canCreate} pending={pdfImport.pending} aiConfigured={pdfImport.aiConfigured}
+        projectId={projectId} canCreate={canCreate} pending={pdfImport.pending} aiNote={pdfImport.aiNote}
         sourcePdfIds={rows.flatMap((r) => (r.sourcePdfId ? [r.sourcePdfId] : []))}
       />
       {canCreate && <HoaDonAddForm projectId={projectId} suppliers={suppliers} onAdded={refresh} />}

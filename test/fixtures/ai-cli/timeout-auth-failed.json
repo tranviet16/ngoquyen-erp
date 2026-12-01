@@ -1,0 +1,14 @@
+{
+  "description": "timeout-auth-failed",
+  "input": {
+    "exitCode": null,
+    "timedOut": true,
+    "authCheckFailed": true,
+    "stdoutRaw": null
+  },
+  "expected": {
+    "cls": "infra",
+    "reason": "auth_status_failed",
+    "infraKind": "auth"
+  }
+}

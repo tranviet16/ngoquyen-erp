@@ -13,14 +13,15 @@ interface Props {
   projectId: number;
   canCreate: boolean;
   pending: number;
-  aiConfigured: boolean;
+  /** Câu báo khi AI đọc đang tắt / chưa cấu hình (tải lên và nhập tay vẫn chạy). */
+  aiNote: string | null;
   /** Id các PDF có dòng đang hiện trong sổ. */
   sourcePdfIds: number[];
 }
 
 const MAX_LINKS = 12;
 
-export function HoaDonPdfLinks({ projectId, canCreate, pending, aiConfigured, sourcePdfIds }: Props) {
+export function HoaDonPdfLinks({ projectId, canCreate, pending, aiNote, sourcePdfIds }: Props) {
   const ids = [...new Set(sourcePdfIds)].sort((a, b) => b - a);
   if (!canCreate && ids.length === 0) return null;
   return (
@@ -29,7 +30,7 @@ export function HoaDonPdfLinks({ projectId, canCreate, pending, aiConfigured, so
         <Link
           href={invoicePdfListHref(projectId)}
           className="inline-flex items-center gap-1 rounded-md border px-3 py-1 font-medium hover:bg-muted"
-          title={aiConfigured ? undefined : "Chưa cấu hình khóa AI — vẫn xem được các PDF đã tải"}
+          title={aiNote ?? undefined}
         >
           <FileText className="size-4" aria-hidden />
           Nhập từ PDF{pending > 0 ? ` (${pending} chờ duyệt)` : ""}

@@ -6,7 +6,10 @@
  * Quyền theo công trình, công trình luôn lấy từ dòng PDF trong DB (`projectId` client gửi chỉ để đối chiếu —
  * PDF của công trình khác nhận câu "không còn trong công trình này"):
  *   - xem danh sách / trang duyệt: `read`;
- *   - tải lên, đọc AI, bỏ, ghi vào sổ: `create` (như thêm dòng tay);
+ *   - tải lên, bỏ, ghi vào sổ: `create` (như thêm dòng tay) — tải lên chạy ở mọi chế độ AI, kể cả `off`;
+ *   - cho AI đọc và nhận kết quả máy đọc: `create` + đúng tài khoản chủ (`requireAiOwner`). Chế độ `cli` xếp
+ *     việc cho máy đọc Claude Code CLI (kết quả nhận ở `syncInvoiceAiJobs`, trang tự gọi 5 giây một lần);
+ *     chế độ `api` đọc ngay bằng SDK;
  *   - hoàn tác: `edit` (như xóa dòng);
  *   - lưu MST vào NCC / đổi NCC đã tự khớp: chỉ admin đang hoạt động (kiểm thêm khi ghi).
  * Chỉ bước đọc gọi AI; ghi, hoàn tác và bỏ dựng lại mọi thứ từ kết quả đã lưu.
@@ -20,13 +23,17 @@ import { writeAuditLog } from "@/lib/audit";
 import { entryIdSchema } from "./entry-schemas";
 import { rowGone, runEntryAction, type ActionResult } from "./entry-action-result";
 import { revalidateEntryBook } from "./entry-write-guards";
-import { isInvoiceAiConfigured } from "./invoice-pdf/ai-config";
+import { requireAiOwner } from "@/lib/ai-spool/ai-read-mode";
+import { readWorkerStatus, type WorkerStatusView } from "@/lib/ai-spool/worker-status";
+import { invoiceReadMode } from "./invoice-pdf/ai-config";
 import { commitPayloadSchema } from "./invoice-pdf/commit-payload-schema";
-import { AI_MESSAGES } from "./invoice-pdf/extract-invoice";
+import {
+  EXTRACTING_MESSAGE, extractingState, ingestInvoiceResults, queueInvoiceRead, releaseExtractingForDiscard,
+} from "./invoice-pdf/invoice-pdf-cli-queue";
 import { commitReviewedInvoice, discardPdf, PDF_STATUS_MESSAGE, undoCommittedInvoice, type CommitOutcome } from "./invoice-pdf/invoice-pdf-commit";
 import { assertProjectReadyForInvoices, listInvoicePdfRows, type InvoicePdfListRow } from "./invoice-pdf/invoice-pdf-queries";
 import { buildReviewModel, type InvoicePdfReviewModel } from "./invoice-pdf/invoice-pdf-review-model";
-import { claimExtraction, MAX_EXTRACT_ATTEMPTS, runClaimedExtraction, saveInvoicePdf, staleBefore } from "./invoice-pdf/invoice-pdf-store";
+import { claimExtraction, MAX_EXTRACT_ATTEMPTS, runClaimedExtraction, saveInvoicePdf } from "./invoice-pdf/invoice-pdf-store";
 
 const LOG_TAG = "du-an.dt-hd-tt.hoa-don-pdf";
 const PDF_GONE = rowGone("PDF hóa đơn");
@@ -54,12 +61,11 @@ export async function uploadInvoicePdf(formData: FormData): Promise<ActionResult
   return runEntryAction(LOG_TAG, async () => {
     const projectId = toId(formData.get("projectId"), "Công trình không hợp lệ");
     const { userId } = await requireReleasedModuleRequest("du-an", { minLevel: "create", scope: { kind: "project", projectId } });
-    if (!isInvoiceAiConfigured()) throw new Error(AI_MESSAGES.notConfigured);
     const file = formData.get("file");
     if (!(file instanceof File)) throw new Error("Chưa chọn tệp");
     const result = await saveInvoicePdf({
       projectId, uploaderId: userId, file,
-      // Kiểm công trình trước khi ghi tệp: không tốn tiền gọi AI cho công trình không nhận được hóa đơn.
+      // Kiểm công trình trước khi ghi tệp: không lưu PDF cho công trình không nhận được hóa đơn.
       beforeWrite: () => assertProjectReadyForInvoices(prisma, projectId),
     });
     revalidatePdfPages(projectId);
@@ -67,25 +73,51 @@ export async function uploadInvoicePdf(formData: FormData): Promise<ActionResult
   });
 }
 
-export async function extractInvoicePdf(pdfId: number, projectId: number): Promise<ActionResult<{ extracted: boolean; message?: string }>> {
+/** Kết quả bấm "Đọc": `queued` — đã xếp việc cho máy đọc (chế độ `cli`), kết quả về sau. */
+export type ExtractActionResult = { extracted: boolean; queued?: boolean; message?: string };
+
+export async function extractInvoicePdf(pdfId: number, projectId: number): Promise<ActionResult<ExtractActionResult>> {
   return runEntryAction(LOG_TAG, async () => {
     const row = await pdfInProject(pdfId, projectId);
     const { userId } = await requireReleasedModuleRequest("du-an", { minLevel: "create", scope: { kind: "project", projectId: row.projectId } });
-    if (!isInvoiceAiConfigured()) throw new Error(AI_MESSAGES.notConfigured);
+    await requireAiOwner(userId);
+    const { mode, disabledReason } = invoiceReadMode();
+    if (disabledReason) throw new Error(disabledReason);
     if (row.extraction !== null) throw new Error("PDF này đã đọc xong — mở trang duyệt");
     if (row.status === "committed" || row.status === "discarded") throw new Error(PDF_STATUS_MESSAGE[row.status]);
     if (row.extractAttempts >= MAX_EXTRACT_ATTEMPTS) throw new Error("Đã dùng hết 3 lượt đọc — bỏ PDF này hoặc nhập tay");
     await assertProjectReadyForInvoices(prisma, row.projectId);
     const now = new Date();
-    if (!(await claimExtraction(row.id, now))) {
-      const fresh = row.status === "extracting" && row.extractStartedAt !== null && row.extractStartedAt >= staleBefore(now);
-      throw new Error(fresh ? "PDF đang được đọc ở nơi khác — chờ đọc xong" : "PDF vừa đổi trạng thái — tải lại danh sách");
+    if (row.status === "extracting") {
+      const state = await extractingState(row.id, row.extractStartedAt, now);
+      if (state !== "stale") throw new Error(EXTRACTING_MESSAGE[state]);
     }
+    if (mode === "cli") {
+      await queueInvoiceRead(row, userId);
+      revalidatePdfPages(row.projectId);
+      return { extracted: false, queued: true };
+    }
+    if (!(await claimExtraction(row.id, now))) throw new Error("PDF vừa đổi trạng thái — tải lại danh sách");
     // Đổi trạng thái giành quyền đọc đi qua bypassAudit — ghi riêng ai đã bấm đọc (mỗi lượt một dòng).
     await writeAuditLog({ tableName: "ProjectInvoicePdf", recordId: String(row.id), action: "extract", userId, after: { attempt: row.extractAttempts + 1 } });
     const outcome = await runClaimedExtraction(row.id, row.storedPath, now);
     revalidatePdfPages(row.projectId);
     return outcome.ok ? { extracted: true } : { extracted: false, message: outcome.message };
+  });
+}
+
+/**
+ * Nhận kết quả máy đọc (mọi công trình — chủ là admin) rồi trả trạng thái máy đọc. Chỉ chủ; trang danh sách
+ * gọi 5 giây một lần khi còn PDF chờ máy đọc. Không bao giờ chạy lúc dựng trang.
+ */
+export async function syncInvoiceAiJobs(projectId: number): Promise<ActionResult<{ processed: number; worker: WorkerStatusView }>> {
+  return runEntryAction(LOG_TAG, async () => {
+    const scopeId = toId(projectId, "Công trình không hợp lệ");
+    const { userId } = await requireReleasedModuleRequest("du-an", { minLevel: "read", scope: { kind: "project", projectId: scopeId } });
+    await requireAiOwner(userId);
+    const { processed, projectIds } = await ingestInvoiceResults(userId);
+    for (const id of projectIds) revalidatePdfPages(id);
+    return { processed, worker: await readWorkerStatus() };
   });
 }
 
@@ -131,7 +163,8 @@ export async function discardInvoicePdf(pdfId: number, projectId: number): Promi
   return runEntryAction(LOG_TAG, async () => {
     const row = await pdfInProject(pdfId, projectId);
     await requireReleasedModuleRequest("du-an", { minLevel: "create", scope: { kind: "project", projectId: row.projectId } });
-    await discardPdf(row.id, row.projectId);
+    const released = row.status === "extracting" ? await releaseExtractingForDiscard(row.id, row.extractStartedAt, new Date()) : null;
+    await discardPdf(row.id, row.projectId, released);
     revalidatePdfPages(row.projectId);
     return {};
   });

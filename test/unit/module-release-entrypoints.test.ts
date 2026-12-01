@@ -200,7 +200,18 @@ describe("module release entrypoint contract", () => {
       "lib/du-an/dt-hd-tt/invoice-pdf/invoice-pdf-commit.ts",
       "lib/du-an/dt-hd-tt/invoice-pdf/invoice-pdf-review-model.ts",
       "lib/du-an/dt-hd-tt/invoice-pdf/ai-config.ts",
+      "lib/du-an/dt-hd-tt/invoice-pdf/ai-messages.ts",
+      // Máy đọc Claude Code CLI: xếp việc, nhận kết quả, hoàn lượt — chỉ gọi từ server action có guard.
+      "lib/du-an/dt-hd-tt/invoice-pdf/invoice-pdf-cli-queue.ts",
       "lib/du-an/dt-hd-tt/invoice-line-data.ts",
+      "lib/ai-spool/ai-read-mode.ts",
+      "lib/ai-spool/cli-result.ts",
+      "lib/ai-spool/cli-signals.ts",
+      "lib/ai-spool/ingest-lock.ts",
+      "lib/ai-spool/pdf-pages.ts",
+      "lib/ai-spool/spool-paths.ts",
+      "lib/ai-spool/spool-store.ts",
+      "lib/ai-spool/worker-status.ts",
     ]) {
       expect(source(path), path).not.toMatch(/^\s*["']use server["'];/);
     }

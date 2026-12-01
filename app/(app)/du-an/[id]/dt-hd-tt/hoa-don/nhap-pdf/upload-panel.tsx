@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * Chọn nhiều PDF, tải lên rồi đọc bằng AI LẦN LƯỢT từng tệp (server action chạy tuần tự cho mỗi tab; trang
- * duyệt mở ở tab khác nên không phải chờ). Hiện trạng thái từng tệp; nhắc không rời trang khi còn tệp đang đọc.
+ * Chọn nhiều PDF, tải lên LẦN LƯỢT từng tệp. Chỉ chủ doanh nghiệp (`readMode` khác null) mới cho AI đọc ngay
+ * sau khi tải: chế độ máy đọc (`cli`) chỉ xếp việc, kết quả tự hiện ở danh sách; chế độ `api` đọc ngay (trang
+ * duyệt mở ở tab khác nên không phải chờ). Người khác chỉ tải lên. Nhắc không rời trang khi còn tệp đang xử lý.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -13,7 +14,7 @@ import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import { extractInvoicePdf, uploadInvoicePdf } from "@/lib/du-an/dt-hd-tt/invoice-pdf-service";
 import { invoicePdfReviewHref } from "@/lib/du-an/dt-hd-tt/invoice-pdf/invoice-pdf-links";
 
-type ItemState = "waiting" | "uploading" | "reading" | "done" | "failed" | "duplicate";
+type ItemState = "waiting" | "uploading" | "uploaded" | "reading" | "queued" | "done" | "failed" | "duplicate";
 
 interface QueueItem {
   key: string;
@@ -26,13 +27,30 @@ interface QueueItem {
 const STATE_LABEL: Record<ItemState, [string, StatusTone]> = {
   waiting: ["Chờ", "neutral"],
   uploading: ["Đang tải lên", "info"],
+  uploaded: ["Đã tải lên — chờ chủ cho AI đọc", "neutral"],
   reading: ["AI đang đọc", "info"],
+  queued: ["Đã xếp cho máy đọc", "info"],
   done: ["Đọc xong — chờ duyệt", "success"],
   failed: ["Lỗi", "danger"],
   duplicate: ["Đã có", "warning"],
 };
 
-export function UploadPanel({ projectId, disabledReason }: { projectId: number; disabledReason: string | null }) {
+interface Props {
+  projectId: number;
+  /** Công trình chưa nhận được hóa đơn — tắt ô tải lên. */
+  disabledReason: string | null;
+  /** Chế độ đọc khi người đang xem là chủ và AI đang bật; `null` → chỉ tải lên. */
+  readMode: "cli" | "api" | "off" | null;
+}
+
+const HINT: Record<"cli" | "api" | "upload", string> = {
+  cli: "Mỗi tệp tối đa 10 MB và 10 trang, một hóa đơn. Tệp được xếp cho máy đọc; kết quả tự hiện ở danh sách.",
+  api: "Mỗi tệp tối đa 10 MB, một hóa đơn. Chọn được nhiều tệp — tệp được đọc lần lượt.",
+  upload: "Mỗi tệp tối đa 10 MB, một hóa đơn. Tệp tải lên chờ chủ doanh nghiệp cho AI đọc; vẫn nhập tay được.",
+};
+
+export function UploadPanel({ projectId, disabledReason, readMode }: Props) {
+  const mode = readMode === "cli" || readMode === "api" ? readMode : null;
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [queue, setQueue] = useState<QueueItem[]>([]);
@@ -61,9 +79,11 @@ export function UploadPanel({ projectId, disabledReason }: { projectId: number; 
         const up = await uploadInvoicePdf(fd);
         if (!up.ok) { patch(key, { state: "failed", message: up.message }); continue; }
         if (up.duplicate) { patch(key, { state: "duplicate", pdfId: up.id, message: `Tệp này đã có (PDF #${up.id})` }); continue; }
+        if (!mode) { patch(key, { state: "uploaded", pdfId: up.id }); continue; }
         patch(key, { state: "reading", pdfId: up.id });
         const ex = await extractInvoicePdf(up.id, projectId);
         if (!ex.ok) patch(key, { state: "failed", message: ex.message });
+        else if (ex.queued) patch(key, { state: "queued" });
         else if (!ex.extracted) patch(key, { state: "failed", message: ex.message ?? "AI chưa đọc được — bấm Đọc lại ở danh sách" });
         else patch(key, { state: "done" });
       }
@@ -92,11 +112,11 @@ export function UploadPanel({ projectId, disabledReason }: { projectId: number; 
           <Upload aria-hidden /> Tải PDF hóa đơn lên
         </Button>
         <span className="text-sm text-muted-foreground">
-          {disabledReason ?? "Mỗi tệp tối đa 10 MB, một hóa đơn. Chọn được nhiều tệp — tệp được đọc lần lượt."}
+          {disabledReason ?? HINT[mode ?? "upload"]}
         </span>
       </div>
       {running && (
-        <p className="text-sm text-amber-800">Đừng rời trang khi còn tệp đang đọc; tệp đã tải lên vẫn đọc lại được từ danh sách.</p>
+        <p className="text-sm text-amber-800">Đừng rời trang khi còn tệp đang xử lý; tệp đã tải lên vẫn đọc lại được từ danh sách.</p>
       )}
       {queue.length > 0 && (
         <ul className="space-y-1 text-sm">

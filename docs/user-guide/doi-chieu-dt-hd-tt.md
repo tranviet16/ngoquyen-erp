@@ -214,19 +214,23 @@ Lưu ý:
 
 #### Nhập hóa đơn từ PDF
 
-Hóa đơn đầu vào dạng PDF có thể để AI đọc thay vì gõ tay. AI chỉ chép số trên hóa đơn; máy kiểm số học; người duyệt đối chiếu với PDF rồi mới ghi.
+Hóa đơn đầu vào dạng PDF có thể để AI đọc thay vì gõ tay. AI chỉ chép số trên hóa đơn; máy kiểm số học; người duyệt đối chiếu với PDF rồi mới ghi. **Chỉ chủ doanh nghiệp cho AI đọc**; người khác tải PDF lên rồi chờ.
 
 1. Ở **Hóa đơn**, bấm **Nhập từ PDF** (cần quyền thêm dòng). Nút ghi kèm số PDF đang chờ.
-2. Bấm **Tải PDF hóa đơn lên**, chọn một hoặc nhiều tệp. Mỗi tệp tối đa 10 MB và chứa đúng **một** hóa đơn. Tệp được tải và đọc lần lượt; đừng rời trang khi còn tệp đang đọc. Tệp đã tải lên vẫn bấm **Đọc lại** được ở danh sách (tối đa 3 lượt mỗi tệp).
-3. Bấm **Duyệt**: trang duyệt mở ở **tab mới**. Mở PDF gốc ở tab khác để đặt cạnh.
-4. Trên trang duyệt:
+2. Bấm **Tải PDF hóa đơn lên**, chọn một hoặc nhiều tệp. Mỗi tệp tối đa 10 MB và chứa đúng **một** hóa đơn. Tải lên chạy cả khi AI đang tắt; tệp hiện "Chờ đọc" ở danh sách.
+3. Chủ doanh nghiệp bấm **Đọc** ở danh sách (hoặc tải lên ngay từ tài khoản chủ — tệp được cho đọc luôn):
+   - Khi AI chạy trên **máy đọc** của công ty: tệp chuyển sang **"Đang chờ máy đọc"**, máy đọc lần lượt từng tệp (thường dưới 5 phút mỗi tệp); trang của chủ tự cập nhật, không cần ở lại trang. PDF quá **10 trang** không đọc được — nhập tay.
+   - Khi trang báo **"AI tạm dừng"** (máy đọc mất đăng nhập hoặc chạm giới hạn sử dụng): tệp đang đọc dở được trả về "Chờ đọc" và **không bị trừ lượt**; bấm **Đọc lại** khi AI chạy lại.
+   - Mỗi tệp tối đa 3 lượt đọc. **Bỏ** một tệp "Đang chờ máy đọc" thì việc đọc bị rút khỏi hàng chờ.
+4. Bấm **Duyệt**: trang duyệt mở ở **tab mới**. Mở PDF gốc ở tab khác để đặt cạnh.
+5. Trên trang duyệt:
    - kiểm NCC (tự chọn khi MST khớp đúng một NCC; chỉ admin đổi được), MST, ký hiệu, số, ngày;
    - chọn **Loại hóa đơn** theo dòng tiêu đề in trên hóa đơn (hiện nguyên văn ngay cạnh);
    - sửa ô AI đọc sai — ô đã sửa có nền vàng; SL và đơn giá đứng cạnh thành tiền để so;
    - **gõ lại "Tổng thanh toán"** nhìn trên PDF — phải đúng từng đồng;
    - tick "Đã so số HĐ, ký hiệu, MST, ngày, loại hóa đơn với PDF";
    - xem bảng kiểm: mục **Chặn** phải sửa; mục **Cần xác nhận** phải tick (sửa giá trị thì phải tick lại); **Cảnh báo** chỉ để biết.
-5. Bấm **Ghi vào sổ**. Máy kiểm lại toàn bộ rồi ghi; xong thì mở Sổ hóa đơn đã lọc theo số HĐ. Cột **Nguồn** của dòng ghi `PDF #…`.
+6. Bấm **Ghi vào sổ**. Máy kiểm lại toàn bộ rồi ghi; xong thì mở Sổ hóa đơn đã lọc theo số HĐ. Cột **Nguồn** của dòng ghi `PDF #…`.
 
 Lưu ý:
 - Một hóa đơn (cùng MST, ký hiệu, số) chỉ ghi được **một lần** trong cả công ty, dù viết ký hiệu có hay không có chữ số mẫu số.

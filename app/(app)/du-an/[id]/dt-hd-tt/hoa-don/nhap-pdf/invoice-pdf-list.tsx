@@ -2,7 +2,8 @@
 
 /**
  * Danh sách PDF hóa đơn của công trình. Mặc định lọc "Còn chờ" (chưa ghi, chưa bỏ). Hành động: Đọc / Đọc lại
- * (ẩn khi hết lượt), Duyệt (tab mới — PDF và trang duyệt đặt cạnh nhau), Bỏ (kể cả dòng đọc kẹt quá 10 phút).
+ * (chỉ chủ, ẩn khi hết lượt), Duyệt (tab mới — PDF và trang duyệt đặt cạnh nhau), Bỏ (kể cả dòng đang chờ máy
+ * đọc — việc bị rút khỏi hàng đợi — và dòng đọc kẹt: không còn việc và quá 10 phút).
  */
 
 import { useState, useTransition } from "react";
@@ -22,7 +23,10 @@ const OPEN = new Set(["pending", "extracting", "extracted"]);
 
 function statusOf(r: InvoicePdfListRow): [string, StatusTone] {
   if (r.status === "pending") return r.extractError ? ["Lỗi đọc", "danger"] : ["Chờ đọc", "neutral"];
-  if (r.status === "extracting") return r.stale ? ["Đang đọc (kẹt)", "warning"] : ["Đang đọc", "info"];
+  if (r.status === "extracting") {
+    if (r.waitingWorker) return ["Đang chờ máy đọc", "info"];
+    return r.stale ? ["Đang đọc (kẹt)", "warning"] : ["Đang đọc", "info"];
+  }
   if (r.status === "extracted") return ["Chờ duyệt", "warning"];
   if (r.status === "committed") return ["Đã ghi", "success"];
   return ["Đã bỏ", "neutral"];
@@ -34,21 +38,23 @@ interface Props {
   projectId: number;
   rows: InvoicePdfListRow[];
   canCreate: boolean;
-  aiConfigured: boolean;
+  /** Người đang xem là chủ và AI đang bật. */
+  canRead: boolean;
 }
 
-export function InvoicePdfList({ projectId, rows, canCreate, aiConfigured }: Props) {
+export function InvoicePdfList({ projectId, rows, canCreate, canRead }: Props) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [onlyOpen, setOnlyOpen] = useState(true);
   const [busy, setBusy] = useState<number | null>(null);
   const shown = onlyOpen ? rows.filter((r) => OPEN.has(r.status)) : rows;
 
-  async function act(id: number, run: () => Promise<{ ok: boolean; message?: string; extracted?: boolean }>, done: string) {
+  async function act(id: number, run: () => Promise<{ ok: boolean; message?: string; extracted?: boolean; queued?: boolean }>, done: string) {
     setBusy(id);
     try {
       const res = await run();
       if (!res.ok) toast.error(res.message);
+      else if (res.queued) toast.success("Đã xếp cho máy đọc — kết quả tự hiện khi đọc xong");
       else if (res.extracted === false) toast.error(res.message ?? "AI chưa đọc được");
       else toast.success(done);
     } finally {
@@ -87,8 +93,8 @@ export function InvoicePdfList({ projectId, rows, canCreate, aiConfigured }: Pro
           )}
           {shown.map((r) => {
             const [label, tone] = statusOf(r);
-            const canRead = canCreate && aiConfigured && (r.status === "pending" || (r.status === "extracting" && r.stale)) && r.extractAttempts < MAX_ATTEMPTS;
-            const canDiscard = canCreate && (r.status === "pending" || r.status === "extracted" || (r.status === "extracting" && r.stale));
+            const canReadRow = canRead && (r.status === "pending" || (r.status === "extracting" && r.stale)) && r.extractAttempts < MAX_ATTEMPTS;
+            const canDiscard = canCreate && (r.status === "pending" || r.status === "extracted" || (r.status === "extracting" && (r.stale || r.waitingWorker)));
             return (
               <TableRow key={r.id}>
                 <TableCell>{r.id}</TableCell>
@@ -106,7 +112,7 @@ export function InvoicePdfList({ projectId, rows, canCreate, aiConfigured }: Pro
                 <TableCell>{dmy(r.createdAt)}</TableCell>
                 <TableCell>{r.extractAttempts} / {MAX_ATTEMPTS}</TableCell>
                 <TableCell className="space-x-1 text-right whitespace-nowrap">
-                  {canRead && (
+                  {canReadRow && (
                     <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => act(r.id, () => extractInvoicePdf(r.id, projectId), "AI đã đọc xong")}>
                       {busy === r.id ? "Đang đọc…" : r.extractAttempts > 0 ? "Đọc lại" : "Đọc"}
                     </Button>
@@ -119,7 +125,10 @@ export function InvoicePdfList({ projectId, rows, canCreate, aiConfigured }: Pro
                   {canDiscard && (
                     <Button
                       size="sm" variant="ghost" disabled={busy !== null}
-                      onClick={() => { if (window.confirm(`Bỏ PDF #${r.id}? Tệp vẫn được giữ, không ghi gì vào sổ.`)) void act(r.id, () => discardInvoicePdf(r.id, projectId), "Đã bỏ PDF"); }}
+                      onClick={() => {
+                        const note = r.waitingWorker ? " Việc đang chờ máy đọc sẽ bị rút." : "";
+                        if (window.confirm(`Bỏ PDF #${r.id}?${note} Tệp vẫn được giữ, không ghi gì vào sổ.`)) void act(r.id, () => discardInvoicePdf(r.id, projectId), "Đã bỏ PDF");
+                      }}
                     >
                       Bỏ
                     </Button>

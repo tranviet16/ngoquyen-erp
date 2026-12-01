@@ -28,7 +28,6 @@ import { invoiceExtractionSchema, type InvoiceExtraction } from "./extraction-sc
 import { canonicalInvoiceKey, canonicalTaxCode, taxCodeDigits } from "./invoice-key";
 import { runChecks, unresolvedIssues, type CheckIssue } from "./invoice-pdf-checks";
 import { loadReviewFacts } from "./invoice-pdf-queries";
-import { staleBefore } from "./invoice-pdf-store";
 
 const TX_OPTIONS = { timeout: 60_000, maxWait: 10_000 } as const;
 const COMMIT_AUDIT_SELECT = {
@@ -199,15 +198,19 @@ export async function undoCommittedInvoice(pdfId: number, projectId: number): Pr
   }, TX_OPTIONS);
 }
 
-/** Bỏ PDF chưa ghi (kể cả đang đọc mà đã kẹt quá 10 phút). Tệp được giữ lại. */
-export async function discardPdf(pdfId: number, projectId: number): Promise<void> {
+/**
+ * Bỏ PDF chưa ghi. Tệp được giữ lại. Dòng `extracting` chỉ bỏ được khi nơi gọi đã giải phóng đúng lần giành
+ * quyền đó (`releaseExtractingForDiscard`: kẹt, hoặc đã rút việc khỏi hàng đợi máy đọc) và truyền mốc của nó;
+ * mốc khác dưới khóa (đã có lần đọc mới) → từ chối.
+ */
+export async function discardPdf(pdfId: number, projectId: number, releasedClaimAt: Date | null = null): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await lockProjectDtHdTt(tx, [projectId]);
     const locked = await lockPdfRow(tx, pdfId, projectId);
     const now = new Date();
-    const staleExtracting = locked.status === "extracting" && locked.extractStartedAt !== null && locked.extractStartedAt < staleBefore(now);
-    if (!(locked.status === "pending" || locked.status === "extracted" || staleExtracting)) {
-      throw new Error(locked.status === "extracting" ? "PDF đang được đọc — chờ đọc xong (hoặc 10 phút) rồi bỏ" : PDF_STATUS_MESSAGE[locked.status]);
+    const releasedExtracting = locked.status === "extracting" && releasedClaimAt !== null && locked.extractStartedAt?.getTime() === releasedClaimAt.getTime();
+    if (!(locked.status === "pending" || locked.status === "extracted" || releasedExtracting)) {
+      throw new Error(locked.status === "extracting" ? "PDF vừa đổi trạng thái — tải lại danh sách" : PDF_STATUS_MESSAGE[locked.status]);
     }
     await tx.projectInvoicePdf.update({ where: { id: pdfId }, data: { status: "discarded", discardedAt: now }, select: { ...COMMIT_AUDIT_SELECT, discardedAt: true } });
   }, TX_OPTIONS);

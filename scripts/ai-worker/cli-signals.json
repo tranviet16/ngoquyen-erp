@@ -1,0 +1,19 @@
+{
+  "_comment": "Dấu hiệu lỗi hạ tầng của Claude Code CLI, dùng chung cho máy đọc (worker-core.mjs) và app (lib/ai-spool/cli-result.ts). Chỉ là trường có cấu trúc trong JSON kết quả; không bao giờ là chữ do model tạo. Sửa tệp này khi probe trên máy cho thấy trường khác; test parity giữ hai bên khớp nhau.",
+  "version": 1,
+  "infra": {
+    "auth": {
+      "apiErrorStatus": [401, 403],
+      "errorCategories": ["authentication_failed", "oauth_org_not_allowed"]
+    },
+    "limit": {
+      "apiErrorStatus": [429],
+      "errorCategories": ["rate_limit", "billing_error"]
+    }
+  },
+  "errorCategoryFields": ["error", "terminal_reason"],
+  "pause": {
+    "firstMinutes": 30,
+    "maxMinutes": 300
+  }
+}

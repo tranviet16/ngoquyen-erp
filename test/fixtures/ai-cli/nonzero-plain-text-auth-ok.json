@@ -1,0 +1,13 @@
+{
+  "description": "nonzero-plain-text-auth-ok",
+  "input": {
+    "exitCode": 1,
+    "timedOut": false,
+    "authCheckFailed": false,
+    "stdoutRaw": "You've hit your session limit · resets 3:45pm"
+  },
+  "expected": {
+    "cls": "unknown",
+    "reason": "no_json"
+  }
+}

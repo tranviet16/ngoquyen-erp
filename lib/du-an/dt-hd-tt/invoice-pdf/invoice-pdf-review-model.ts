@@ -6,13 +6,11 @@
 
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { isInvoiceAiConfigured } from "./ai-config";
 import { draftFromExtraction, type DraftBuild } from "./draft-from-extraction";
 import { invoiceExtractionSchema, type InvoiceExtraction } from "./extraction-schema";
 import type { ReviewFacts } from "./invoice-db-checks";
 import { canonicalInvoiceKey } from "./invoice-key";
 import { loadReviewFacts, projectReadinessMessage } from "./invoice-pdf-queries";
-import { staleBefore } from "./invoice-pdf-store";
 import { matchSupplierByMst, type SupplierMatch } from "./supplier-match";
 
 export interface InvoicePdfReviewModel {
@@ -21,7 +19,6 @@ export interface InvoicePdfReviewModel {
     projectId: number;
     filename: string;
     status: string;
-    stale: boolean;
     extractAttempts: number;
     extractError: string | null;
     committedAt: string | null;
@@ -36,14 +33,13 @@ export interface InvoicePdfReviewModel {
   facts: ReviewFacts | null;
   match: SupplierMatch | null;
   readiness: string | null;
-  aiConfigured: boolean;
 }
 
 export async function buildReviewModel(pdfId: number, userId: string): Promise<InvoicePdfReviewModel | null> {
   const row = await prisma.projectInvoicePdf.findUnique({
     where: { id: pdfId },
     select: {
-      id: true, projectId: true, filename: true, status: true, extractStartedAt: true, extractAttempts: true, extractError: true,
+      id: true, projectId: true, filename: true, status: true, extractAttempts: true, extractError: true,
       committedAt: true, aiModel: true, extraction: true, supplierId: true, taxCodeAttachedSupplierId: true,
     },
   });
@@ -73,11 +69,10 @@ export async function buildReviewModel(pdfId: number, userId: string): Promise<I
   return {
     pdf: {
       id: row.id, projectId: row.projectId, filename: row.filename, status: row.status,
-      stale: row.status === "extracting" && (row.extractStartedAt?.getTime() ?? 0) < staleBefore(new Date()).getTime(),
       extractAttempts: row.extractAttempts, extractError: row.extractError, committedAt: row.committedAt?.toISOString() ?? null,
       aiModel: row.aiModel, committedSupplierId: row.status === "committed" ? row.supplierId : null,
       attachedSupplierName: attached?.name ?? null, liveLineCount,
     },
-    extraction, build, facts, match, readiness, aiConfigured: isInvoiceAiConfigured(),
+    extraction, build, facts, match, readiness,
   };
 }

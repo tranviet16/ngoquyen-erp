@@ -79,8 +79,10 @@ if ($UploadsDir) {
     $files = @(Get-ChildItem -LiteralPath $source -Recurse -File)
     foreach ($target in $targets) {
       # /E subfolders; a file that differs in size or time is copied again (repairs a broken copy). No /MIR or
-      # /PURGE: nothing is ever deleted at the destination.
-      robocopy $source $target /E /R:2 /W:5 /NP /NFL /NDL /NJH /NJS | Out-Null
+      # /PURGE: nothing is ever deleted at the destination. /XJ: never follow a junction out of the uploads folder
+      # (a junction planted there would otherwise pull another folder into the backup; the size check below then
+      # fails loudly instead).
+      robocopy $source $target /E /XJ /R:2 /W:5 /NP /NFL /NDL /NJH /NJS | Out-Null
       if ($LASTEXITCODE -ge 8) { throw "robocopy to $target failed (exit $LASTEXITCODE)" }
       $bad = @($files | Where-Object {
         $copy = Get-Item -LiteralPath (Join-Path $target $_.FullName.Substring($source.Length + 1)) -ErrorAction SilentlyContinue

@@ -13,6 +13,7 @@ import type { ConfirmedKind } from "./draft-types";
 import type { ReferencedInvoice } from "./extraction-schema";
 import type { ReviewFacts } from "./invoice-db-checks";
 import { canonicalInvoiceKey, canonicalInvoiceNo, type InvoiceKey } from "./invoice-key";
+import { extractingState } from "./invoice-pdf-cli-queue";
 import { todayInVietnam } from "./parse-vn-number";
 
 type Db = Pick<typeof prisma, "project" | "projectTransaction" | "projectCategory" | "projectInvoicePdf" | "projectInvoiceLine" | "supplier" | "user" | "$queryRaw">;
@@ -123,8 +124,10 @@ export interface InvoicePdfListRow {
   id: number;
   filename: string;
   status: string;
-  /** Đang đọc nhưng đã kẹt quá 10 phút (bỏ / đọc lại được). */
+  /** Đang đọc nhưng đã kẹt: không còn việc trong spool và quá 10 phút (bỏ / đọc lại được). */
   stale: boolean;
+  /** Còn việc trong spool — đang chờ máy đọc. */
+  waitingWorker: boolean;
   extractAttempts: number;
   extractError: string | null;
   createdAt: string;
@@ -143,12 +146,14 @@ export async function listInvoicePdfRows(projectId: number, now = new Date()): P
     SELECT id, filename, status, "extractAttempts", "extractError", "extractStartedAt", "createdAt", "committedAt",
            extraction->>'number' AS "invoiceNo", extraction->>'sellerName' AS "sellerName", extraction->>'grandTotalText' AS "grandTotalText"
     FROM project_invoice_pdfs WHERE "projectId" = ${projectId} ORDER BY id DESC`;
-  const staleAt = now.getTime() - 10 * 60 * 1000;
-  return rows.map((r) => ({
-    id: r.id, filename: r.filename, status: r.status, extractAttempts: r.extractAttempts, extractError: r.extractError,
-    stale: r.status === "extracting" && (r.extractStartedAt?.getTime() ?? 0) < staleAt,
-    createdAt: r.createdAt.toISOString(), committedAt: r.committedAt?.toISOString() ?? null,
-    invoiceNo: r.invoiceNo, sellerName: r.sellerName, grandTotalText: r.grandTotalText,
+  return Promise.all(rows.map(async (r) => {
+    const state = r.status === "extracting" ? await extractingState(r.id, r.extractStartedAt, now) : null;
+    return {
+      id: r.id, filename: r.filename, status: r.status, extractAttempts: r.extractAttempts, extractError: r.extractError,
+      stale: state === "stale", waitingWorker: state === "waiting_worker",
+      createdAt: r.createdAt.toISOString(), committedAt: r.committedAt?.toISOString() ?? null,
+      invoiceNo: r.invoiceNo, sellerName: r.sellerName, grandTotalText: r.grandTotalText,
+    };
   }));
 }
 

@@ -89,7 +89,7 @@ export async function saveInvoicePdf(args: {
   }
 }
 
-async function readStoredPdf(storedPath: string): Promise<Buffer> {
+export async function readStoredPdf(storedPath: string): Promise<Buffer> {
   return storageCall("đọc tệp", async () => {
     const chunks: Buffer[] = [];
     for await (const chunk of store.getStream(storedPath) as AsyncIterable<Buffer>) chunks.push(chunk);
@@ -100,6 +100,8 @@ async function readStoredPdf(storedPath: string): Promise<Buffer> {
 /**
  * Giành quyền đọc: còn chưa có kết quả, còn lượt, và đang `pending` hoặc `extracting` đã kẹt quá 10 phút.
  * Trả `true` khi giành được (đã đặt `extracting`, `extractStartedAt = now`, tăng `extractAttempts`).
+ * Nơi gọi kiểm trước rằng lần giành quyền cũ không còn việc trong spool (`extractingState`): việc đang chờ
+ * máy đọc không bao giờ bị giành lại, dù đã quá 10 phút.
  */
 export async function claimExtraction(pdfId: number, now: Date): Promise<boolean> {
   const result = await bypassAudit(() =>
@@ -117,7 +119,7 @@ export async function claimExtraction(pdfId: number, now: Date): Promise<boolean
 }
 
 /** Ghi kết quả của lần đọc đã giành ở mốc `claimedAt` — chỉ khi chưa bị lần đọc khác thu hồi. */
-async function finishExtraction(pdfId: number, claimedAt: Date, data: Prisma.ProjectInvoicePdfUpdateManyMutationInput): Promise<boolean> {
+export async function finishExtraction(pdfId: number, claimedAt: Date, data: Prisma.ProjectInvoicePdfUpdateManyMutationInput): Promise<boolean> {
   const result = await bypassAudit(() =>
     prisma.projectInvoicePdf.updateMany({
       where: { id: pdfId, status: "extracting", extractStartedAt: claimedAt, extraction: { equals: Prisma.DbNull } },

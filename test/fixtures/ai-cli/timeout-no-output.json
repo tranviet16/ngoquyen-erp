@@ -1,0 +1,13 @@
+{
+  "description": "timeout-no-output",
+  "input": {
+    "exitCode": null,
+    "timedOut": true,
+    "authCheckFailed": false,
+    "stdoutRaw": null
+  },
+  "expected": {
+    "cls": "doc_failure",
+    "reason": "timeout"
+  }
+}

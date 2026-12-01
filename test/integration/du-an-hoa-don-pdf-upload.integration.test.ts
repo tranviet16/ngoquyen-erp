@@ -1,9 +1,11 @@
 /**
- * Integration test: tải PDF hóa đơn và đọc bằng AI (AI giả lập — không gọi API thật), route GET mở PDF, trên
- * Postgres tạm, kho tệp thật (thư mục tạm), ACL thật (phiên giả lập).
- *  - allow: tải lên, đọc, lưu nguyên văn kết quả và thông tin lần gọi; người đọc mở được PDF (audit "view");
- *  - deny: tệp sai loại / quá cỡ / rỗng; người đọc không tải / đọc; thiếu khóa AI; công trình còn giao dịch HĐ
- *    cũ bị từ chối TRƯỚC khi gọi AI;
+ * Integration test: tải PDF hóa đơn và đọc bằng AI ở chế độ `api` (AI giả lập — không gọi API thật), route GET
+ * mở PDF, trên Postgres tạm, kho tệp thật (thư mục tạm), ACL thật (phiên giả lập). Chủ (`AI_OWNER_USER_ID`) là
+ * ADMIN — chỉ chủ cho AI đọc; người có quyền `create` chỉ tải lên.
+ *  - allow: tải lên, chủ đọc, lưu nguyên văn kết quả và thông tin lần gọi; người đọc mở được PDF (audit "view");
+ *  - deny: tệp sai loại / quá cỡ / rỗng; người đọc không tải; người không phải chủ không đọc; thiếu khóa AI
+ *    hoặc AI tắt thì không đọc được nhưng vẫn tải lên được; công trình còn giao dịch HĐ cũ bị từ chối TRƯỚC
+ *    khi gọi AI;
  *  - cross-scope: trùng nội dung chỉ xét trong công trình; PDF công trình khác → 404;
  *  - compare-and-set: hai lần đọc đồng thời chỉ gọi AI một lần; giành lại sau 10 phút; kết quả của lần đọc bị
  *    thu hồi bị bỏ; không ghi lại kết quả đã có; tối đa 3 lượt.
@@ -17,7 +19,7 @@ const h = vi.hoisted(() => {
   if (!port || ["5433", "5434"].includes(port)) throw new Error(`Chỉ chạy trên Postgres tạm ở localhost, không bao giờ 5433/5434 — đang là cổng ${port ?? "?"}`);
   const dir = `${process.env.TEMP ?? process.env.TMPDIR ?? "/tmp"}/nq-hoa-don-pdf-up-${process.pid}`;
   process.env.UPLOAD_DIR = dir;
-  return { dir, key: "test-key" as string | undefined, extract: vi.fn() };
+  return { dir, extract: vi.fn() };
 });
 
 import { authMock, clearSession } from "@/test/helpers/session-mock";
@@ -28,10 +30,11 @@ vi.mock("react", async (importOriginal) => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
 vi.mock("@/lib/auth", () => ({ auth: authMock }));
-vi.mock("@/lib/du-an/dt-hd-tt/invoice-pdf/ai-config", () => ({ invoiceAiApiKey: () => h.key, isInvoiceAiConfigured: () => Boolean(h.key) }));
 vi.mock("@/lib/du-an/dt-hd-tt/invoice-pdf/extract-invoice", async (orig) => ({ ...(await orig<object>()), extractInvoice: h.extract }));
 
+import { env } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
+import { AI_OFF_MESSAGE, NOT_OWNER_MESSAGE } from "@/lib/ai-spool/ai-read-mode";
 import { store } from "@/lib/storage";
 import { truncateAll, closeTestDb } from "@/test/helpers/test-db";
 import { ADMIN, as, CREATOR, EDITOR, extraction, OUTSIDER, READER, seedWorld, type World } from "@/test/helpers/hoa-don-pdf-world";
@@ -74,7 +77,9 @@ describe("tải PDF hóa đơn và đọc bằng AI (integration)", () => {
   let w: World;
   beforeEach(async () => {
     clearSession();
-    h.key = "test-key";
+    env.AI_READ_MODE = "api";
+    env.AI_OWNER_USER_ID = ADMIN;
+    env.ANTHROPIC_API_KEY = "test-key";
     h.extract.mockReset().mockResolvedValue(OK);
     rmSync(h.dir, { recursive: true, force: true });
     await truncateAll();
@@ -92,6 +97,7 @@ describe("tải PDF hóa đơn và đọc bằng AI (integration)", () => {
     expect(before).toMatchObject({ status: "pending", extractAttempts: 0, sizeBytes: PDF.length, uploaderId: CREATOR });
     expect(await store.exists(before.storedPath)).toBe(true);
 
+    as(ADMIN);
     expect(await extractInvoicePdf(id, w.p1)).toEqual({ ok: true, extracted: true });
     expect(h.extract).toHaveBeenCalledTimes(1);
     expect(h.extract.mock.calls[0][0].equals(PDF)).toBe(true);
@@ -101,7 +107,7 @@ describe("tải PDF hóa đơn và đọc bằng AI (integration)", () => {
     });
     expect(after.extraction).toEqual(extraction());
     const reads = await prisma.auditLog.findMany({ where: { tableName: "ProjectInvoicePdf", recordId: String(id), action: "extract" } });
-    expect(reads.map((r) => r.userId)).toEqual([CREATOR]);
+    expect(reads.map((r) => r.userId)).toEqual([ADMIN]);
   });
 
   it("deny: tệp không phải PDF, quá 10 MB, rỗng, sai đuôi bị chặn bằng câu tiếng Việt", async () => {
@@ -124,18 +130,33 @@ describe("tải PDF hóa đơn và đọc bằng AI (integration)", () => {
     expect(await prisma.projectInvoicePdf.count()).toBe(2);
   });
 
-  it("deny: người đọc không tải / đọc; thiếu khóa AI thì từ chối, không ghi tệp", async () => {
+  it("deny: người đọc không tải / đọc; người có quyền tải lên nhưng không phải chủ thì không đọc", async () => {
     as(CREATOR);
     const id = await uploaded(w.p1);
+    expect(await extractInvoicePdf(id, w.p1)).toEqual({ ok: false, message: NOT_OWNER_MESSAGE });
     as(READER);
     expect(await upload(w.p1, variant(1))).toEqual({ ok: false, message: NO_PERMISSION });
     expect(await extractInvoicePdf(id, w.p1)).toEqual({ ok: false, message: NO_PERMISSION });
-    as(CREATOR);
-    h.key = undefined;
-    expect(await upload(w.p1, variant(2))).toEqual({ ok: false, message: "Chưa cấu hình khóa AI — liên hệ quản trị" });
-    expect(await extractInvoicePdf(id, w.p1)).toEqual({ ok: false, message: "Chưa cấu hình khóa AI — liên hệ quản trị" });
+    as(ADMIN);
+    env.AI_OWNER_USER_ID = undefined;
+    expect(await extractInvoicePdf(id, w.p1)).toEqual({ ok: false, message: NOT_OWNER_MESSAGE });
     expect(h.extract).not.toHaveBeenCalled();
-    expect(await prisma.projectInvoicePdf.count()).toBe(1);
+    expect((await pdfRow(id)).extractAttempts).toBe(0);
+  });
+
+  it("thiếu khóa AI hoặc AI tắt: chủ không đọc được, nhưng tải lên vẫn chạy", async () => {
+    env.ANTHROPIC_API_KEY = undefined;
+    as(CREATOR);
+    const id = await uploaded(w.p1);
+    as(ADMIN);
+    expect(await extractInvoicePdf(id, w.p1)).toEqual({ ok: false, message: "Chưa cấu hình khóa AI — liên hệ quản trị" });
+    env.AI_READ_MODE = "off";
+    as(CREATOR);
+    await uploaded(w.p1, variant(2));
+    as(ADMIN);
+    expect(await extractInvoicePdf(id, w.p1)).toEqual({ ok: false, message: AI_OFF_MESSAGE });
+    expect(h.extract).not.toHaveBeenCalled();
+    expect(await prisma.projectInvoicePdf.count()).toBe(2);
     expect((await pdfRow(id)).extractAttempts).toBe(0);
   });
 
@@ -149,6 +170,7 @@ describe("tải PDF hóa đơn và đọc bằng AI (integration)", () => {
     const up = await upload(w.p1, variant(3));
     expect(up.ok).toBe(false);
     expect(!up.ok && up.message).toMatch(/giao dịch HĐ cũ/);
+    as(ADMIN);
     const ex = await extractInvoicePdf(id, w.p1);
     expect(!ex.ok && ex.message).toMatch(/giao dịch HĐ cũ/);
     expect(h.extract).not.toHaveBeenCalled();
@@ -158,6 +180,7 @@ describe("tải PDF hóa đơn và đọc bằng AI (integration)", () => {
   it("hai lần đọc đồng thời: AI chỉ được gọi một lần", async () => {
     as(CREATOR);
     const id = await uploaded(w.p1);
+    as(ADMIN);
     const gate = deferred<typeof OK>();
     h.extract.mockImplementation(() => gate.promise);
     const a = extractInvoicePdf(id, w.p1);
@@ -173,6 +196,7 @@ describe("tải PDF hóa đơn và đọc bằng AI (integration)", () => {
   it("lần đọc kẹt quá 10 phút giành lại được; chưa quá 10 phút thì không", async () => {
     as(CREATOR);
     const id = await uploaded(w.p1);
+    as(ADMIN);
     await prisma.projectInvoicePdf.update({ where: { id }, data: { status: "extracting", extractAttempts: 1, extractStartedAt: new Date(Date.now() - 60_000) } });
     expect(await extractInvoicePdf(id, w.p1)).toEqual({ ok: false, message: "PDF đang được đọc ở nơi khác — chờ đọc xong" });
     await prisma.projectInvoicePdf.update({ where: { id }, data: { extractStartedAt: new Date(Date.now() - 11 * 60_000) } });
@@ -183,6 +207,7 @@ describe("tải PDF hóa đơn và đọc bằng AI (integration)", () => {
   it("kết quả của lần đọc bị thu hồi bị bỏ, không đè lên lần đọc sau", async () => {
     as(CREATOR);
     const id = await uploaded(w.p1);
+    as(ADMIN);
     const slow = deferred<typeof OK>();
     h.extract.mockImplementationOnce(() => slow.promise);
     const a = extractInvoicePdf(id, w.p1);
@@ -202,12 +227,13 @@ describe("tải PDF hóa đơn và đọc bằng AI (integration)", () => {
   it("không ghi lại kết quả đã có; tối đa 3 lượt đọc", async () => {
     as(CREATOR);
     const done = await uploaded(w.p1);
+    const id = await uploaded(w.p1, variant(4));
+    as(ADMIN);
     await extractInvoicePdf(done, w.p1);
     expect(await extractInvoicePdf(done, w.p1)).toEqual({ ok: false, message: "PDF này đã đọc xong — mở trang duyệt" });
     expect(await claimExtraction(done, new Date())).toBe(false);
     expect(h.extract).toHaveBeenCalledTimes(1);
 
-    const id = await uploaded(w.p1, variant(4));
     h.extract.mockResolvedValue({ ok: false, message: "Dịch vụ AI bận hoặc mất kết nối — bấm Đọc lại", meta: null });
     for (let i = 0; i < 3; i++) {
       expect(await extractInvoicePdf(id, w.p1)).toEqual({ ok: true, extracted: false, message: "Dịch vụ AI bận hoặc mất kết nối — bấm Đọc lại" });

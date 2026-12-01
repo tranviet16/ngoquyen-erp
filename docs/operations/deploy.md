@@ -34,17 +34,21 @@ From the 11/2026 cutover (`plans/261124-0448-production-release-train/`), produc
   - After a restart, check that both containers are up and that `/api/health` is ok.
 - **If VIETPC fails:** restore the latest nightly dump on admin-pc and run the same release image there with admin-pc's address in `BETTER_AUTH_URL` / `TRUSTED_ORIGINS`.
 
-### Input invoices from PDF (Claude API)
+### Input invoices from PDF (AI reading)
 
-"Nhập từ PDF" in each project's Sổ hóa đơn sends uploaded invoice PDFs to the Claude API (`claude-opus-5-5`) once per read; review, commit and undo never call it.
+"Nhập từ PDF" in each project's Sổ hóa đơn lets staff upload invoice PDFs; only the owner (`AI_OWNER_USER_ID`) has the AI read them. Review, commit and undo never call the AI.
 
-- **Key:** `ANTHROPIC_API_KEY` in the production env file (the owner adds it). It is optional: missing or empty, the ERP starts normally and the upload button is disabled with a message. The compose file passes `ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"`. Never give it a `NEXT_PUBLIC_` prefix and never print it.
-- **Spending limit:** set a monthly spend limit on the key's workspace in the Anthropic Console before the release. The code caps each read at one request with no retries, at most 3 reads per PDF, and refuses PDFs over 10 MB or about 60k input tokens.
-- **Kill switch:** remove the key from the env file and recreate the container (`up -d --no-build`). Everything else keeps working; PDFs and ledger lines already written stay.
-- **Files:** PDFs are stored under `UPLOAD_DIR/invoice-pdfs/<projectId>/` (the `UPLOAD_HOST_DIR` mount). Keep the mount on every recreate, and run the nightly backup with `-UploadsDir`.
-- **Release:** back up by hand with `scripts/backup-erp-vietpc.ps1 -UploadsDir <UPLOAD_HOST_DIR>` and check `backup.log`, then `npx prisma migrate deploy` and `npx prisma migrate status` from the release checkout. Migration `20261201100000_du_an_hoa_don_pdf` only adds a table and a nullable column.
-- **Smoke test:** upload one PDF, open its review page, then **discard** it. Do not commit anything to the ledger. This proves the container reaches the API over HTTPS.
-- **Rollback:** go back to the previous image and remove the key. Keep the schema: the old code ignores the new table and the nullable column. Lines already committed from PDFs are normal ledger lines; to remove them, undo each invoice on its review page before switching images. Never restore a dump to roll this feature back — that discards every ERP change made after the dump. Restore a dump only if the migration itself breaks the schema.
+- **Mode:** `AI_READ_MODE` in the production env file — `off` (default; empty or unknown values also mean `off`, and the ERP still starts), `cli` (the Claude Code CLI worker on this machine, see [ai-worker.md](./ai-worker.md)) or `api` (the Claude API key below, invoices only). Uploads and manual entry work in every mode.
+- **Owner:** `AI_OWNER_USER_ID` is the one user id allowed to trigger reads. It must be an active admin; it is checked on every use, so deactivating the account removes the right at once. Other admins cannot trigger reads.
+- **Spool (`cli`):** `AI_SPOOL_HOST_DIR` is mounted at `/data/ai-spool` (`AI_SPOOL_DIR`). It must be a separate folder, **outside** `UPLOAD_HOST_DIR` and outside OneDrive, and it is **not** backed up (it only holds transient jobs and results). The compose file refuses to start without it.
+- **Key (`api`):** `ANTHROPIC_API_KEY` in the production env file. Optional: missing or empty, the ERP starts normally and `api` reads are refused with a message. The compose file passes `ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"`. Never give it a `NEXT_PUBLIC_` prefix and never print it. Set a monthly spend limit on the key's workspace in the Anthropic Console. The code caps each read at one request with no retries, at most 3 reads per PDF, and refuses PDFs over 10 MB or about 60k input tokens.
+- **Limits (`cli`):** PDFs over 10 pages are refused before an attempt is counted; each run is capped with `--max-turns 8` and `--max-budget-usd 1`; one job at a time, 5-minute watchdog.
+- **Memory:** the ERP reads each PDF (up to 10 MB) fully into memory to count pages and queue it; consider a `mem_limit` on the app container (for example `2g`) so a burst cannot starve the database.
+- **Kill switch:** set `AI_READ_MODE=off` and recreate the container (`up -d --no-build`); in `cli` mode also disable the "NgoQuyen AI Worker" task. Everything else keeps working; PDFs and ledger lines already written stay.
+- **Files:** PDFs are stored under `UPLOAD_DIR/invoice-pdfs/<projectId>/` (the `UPLOAD_HOST_DIR` mount). Keep the mount on every recreate, and run the nightly backup with `-UploadsDir` (robocopy runs with `/XJ`, never following a junction).
+- **Release:** back up by hand with `scripts/backup-erp-vietpc.ps1 -UploadsDir <UPLOAD_HOST_DIR>` and check `backup.log`; `npx prisma migrate deploy` and `npx prisma migrate status` from the release checkout; create `AI_SPOOL_HOST_DIR` (ai-worker.md step 2); build; set `AI_READ_MODE=cli` only after the probe in ai-worker.md has passed.
+- **Smoke test:** upload one PDF, let the owner read it, open its review page, then **discard** it. Do not commit anything to the ledger.
+- **Rollback:** set `AI_READ_MODE=off` (or `api`), or go back to the previous image. Keep the schema: the old code ignores the new table and the nullable column. Lines already committed from PDFs are normal ledger lines; to remove them, undo each invoice on its review page before switching images. Never restore a dump to roll this feature back — that discards every ERP change made after the dump. Restore a dump only if the migration itself breaks the schema.
 
 ## Previous Windows host deployment (admin-pc, until the 11/2026 cutover)
 

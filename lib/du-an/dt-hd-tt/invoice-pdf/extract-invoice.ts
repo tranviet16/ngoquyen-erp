@@ -13,6 +13,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { AI_MESSAGES } from "./ai-messages";
 import { EXTRACTION_PROMPT, PROMPT_VERSION, SYSTEM_PROMPT } from "./extraction-prompt";
 import { invoiceExtractionSchema, type InvoiceExtraction } from "./extraction-schema";
 
@@ -23,17 +24,7 @@ const MAX_OUTPUT_TOKENS = 32_000;
 const TIMEOUT_MS = 300_000;
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
-export const AI_MESSAGES = {
-  notConfigured: "Chưa cấu hình khóa AI — liên hệ quản trị",
-  tooLong: "Tệp quá dài — tách tệp hoặc nhập tay",
-  refusal: "AI từ chối đọc tệp — nhập tay",
-  maxTokens: "Tệp quá dài để đọc một lần — tách tệp hoặc nhập tay",
-  badOutput: "AI trả kết quả không đúng mẫu — bấm Đọc lại",
-  badKey: "Khóa AI không hợp lệ — liên hệ quản trị",
-  badFile: "AI không mở được tệp (PDF hỏng hoặc có mật khẩu?)",
-  timeout: "AI đọc quá lâu — tách tệp hoặc nhập tay",
-  busy: "Dịch vụ AI bận hoặc mất kết nối — bấm Đọc lại",
-} as const;
+export { AI_MESSAGES };
 
 export interface AiCallMeta {
   model: string | null;
