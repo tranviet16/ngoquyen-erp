@@ -372,9 +372,9 @@ Per-project and super-grant manager for `du-an` module.
 
 ## Audit & Logging
 
-**Decision (D2 — Revoke = Delete):** Revoking a permission deletes the row rather than storing `level = "none"`. Audit logs capture all grant/revoke events via explicit `writeAuditLog` calls (not auto-middleware, per verification that Prisma middleware doesn't cover composite-key tables).
+**Decision (D2 — Revoke = Delete):** Revoking a permission deletes the row rather than storing `level = "none"`. The permission actions record every grant/revoke with an explicit `writeAuditLog` row (`tableName` such as `module_permissions`). They write through `upsert` / `deleteMany` inside `bypassAudit`, so the automatic audit extension adds no second row.
 
-Related audit tables: `AuditLog` (existing) captures writes to `ModulePermission`, `ProjectPermission`, `ProjectGrantAll` via manual logging in permission action handlers.
+The extension in `lib/prisma.ts` does cover tables without an `id` column: a single-row `create` / `update` / `delete` on `ModulePermission`, `ProjectPermission`, `ProjectGrantAll`, `RolePermission`, `ModuleAvailability` or `ProjectSettings` gets an automatic `AuditLog` row with `tableName` = the model name and `recordId` = the key values joined with `:` (`lib/audit-record-id.ts`).
 
 ## Dependencies & Constraints
 

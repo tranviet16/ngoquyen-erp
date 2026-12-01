@@ -189,24 +189,30 @@ When implementing revoke actions:
 
 ```typescript
 // Grant
-await db.modulePermission.upsert({
-  where: { userId_moduleKey: { userId, moduleKey } },
-  update: { level, grantedAt: new Date(), grantedBy: adminId },
-  create: { userId, moduleKey, level, grantedBy: adminId },
-});
+await bypassAudit(() =>
+  db.modulePermission.upsert({
+    where: { userId_moduleKey: { userId, moduleKey } },
+    update: { level, grantedBy: adminId },
+    create: { userId, moduleKey, level, grantedBy: adminId },
+  }),
+);
 
 // Revoke (delete, then log)
-const deleted = await db.modulePermission.delete({
-  where: { userId_moduleKey: { userId, moduleKey } },
-});
+await bypassAudit(() =>
+  db.modulePermission.deleteMany({ where: { userId, moduleKey } }),
+);
 await writeAuditLog({
-  action: "REVOKE_MODULE_PERMISSION",
+  tableName: "module_permissions",
+  recordId: `${userId}:${moduleKey}`,
+  action: "delete",
+  before: { level: existing.level },
   userId: adminId,
-  details: { userId, moduleKey, level: deleted.level },
 });
 ```
 
-**Audit Middleware Note:** Prisma `$extends` middleware does NOT cover composite-key tables (`ModulePermission`, `ProjectPermission`). Always pair delete/update with explicit `writeAuditLog` calls.
+**Audit Middleware Note:** the `$extends` audit extension (`lib/prisma.ts`) also audits single-row `create` / `update` / `delete` on tables without an `id` column. Its `recordId` is the key value, or the composite key values joined with `:` in `@@id` order (`lib/audit-record-id.ts`). The permission actions write their own audit row, so they use `upsert` / `deleteMany` inside `bypassAudit`, which the extension does not audit. A single-row `delete` there would add a second row, written outside any transaction.
+
+`bypassAudit` only unlocks `createMany` / `updateMany` / `deleteMany` / `upsert`; single-row `create` / `update` / `delete` are audited even inside it. The automatic audit row is written on a separate connection: it survives a rollback of the caller's interactive transaction, and its before-image is the last committed state. Code that writes its own audit row inside a transaction must therefore write through the bulk forms (see `updateModuleAvailability`). Automatic rows carry the model name as `tableName` (`ModulePermission`); the permission actions' manual rows use the table name (`module_permissions`), so a history query over both must match both names.
 
 ## ProjectPermission Override Logic (D3)
 
@@ -277,15 +283,14 @@ await db.$transaction(
       ...acc,
       ...batch.slice(0, 100).map(update => 
         update.revoke 
-          ? db.modulePermission.delete({ where: { ... } })
+          ? db.modulePermission.deleteMany({ where: { ... } })
           : db.modulePermission.upsert({ ... })
       ),
     ], []),
-  { maxWait: 5000, timeout: 30000 }
 );
 ```
 
-Chunk operations in batches of 100 to prevent timeout. Wrap entire batch in a single transaction for atomicity.
+Chunk operations in batches of 100 to prevent timeout. Wrap entire batch in a single transaction for atomicity, run it inside `bypassAudit`, and write one `writeAuditLog` row per change afterwards.
 
 ## Ghi dữ liệu nghiệp vụ (vật tư, thanh toán, import)
 
