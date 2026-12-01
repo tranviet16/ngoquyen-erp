@@ -58,10 +58,18 @@ async function resolveCurrentUserId(): Promise<string | null> {
 
 type NullableJson = Prisma.NullableJsonNullValueInput | Prisma.InputJsonValue;
 
+/**
+ * Reads the row an update/delete is about to change, using the write's own
+ * unique `where` — so writes keyed by any unique field (`{ lotId }`,
+ * `{ userId_deptId }`), not only `{ id }`, get a before-image.
+ *
+ * `model` arrives in PascalCase; the Prisma client resolves `base.Project` to
+ * the same delegate as `base.project`, so no case conversion is needed.
+ */
 async function safeReadBefore(
   base: PrismaClient,
   model: string,
-  id: string
+  where: unknown
 ): Promise<NullableJson> {
   try {
     const delegate = (
@@ -71,11 +79,11 @@ async function safeReadBefore(
       >
     )[model];
     if (typeof delegate?.findUnique !== "function") return Prisma.JsonNull;
-    const result = await delegate.findUnique({ where: { id } });
+    const result = await delegate.findUnique({ where });
     if (!result) return Prisma.JsonNull;
     return result as Prisma.InputJsonValue;
   } catch (err) {
-    console.warn("[audit] safeReadBefore failed for", model, id, err);
+    console.warn("[audit] safeReadBefore failed for", model, where, err);
     return Prisma.JsonNull;
   }
 }
@@ -172,12 +180,12 @@ function createPrismaClient() {
         },
 
         async update({ model, args, query }) {
-          const id = (args as { where?: { id?: string } }).where?.id;
-          const before: NullableJson = id
-            ? await safeReadBefore(base, model, id)
+          if (SKIP_AUDIT.has(model)) return query(args);
+          const where = (args as { where?: unknown }).where;
+          const before: NullableJson = where
+            ? await safeReadBefore(base, model, where)
             : Prisma.JsonNull;
           const result = await query(args);
-          if (SKIP_AUDIT.has(model)) return result;
           const userId = await resolveCurrentUserId();
           const resultId = (result as Record<string, unknown>)?.id;
           if (!resultId) return result;
@@ -193,12 +201,12 @@ function createPrismaClient() {
         },
 
         async delete({ model, args, query }) {
-          const id = (args as { where?: { id?: string } }).where?.id;
-          const before: NullableJson = id
-            ? await safeReadBefore(base, model, id)
+          if (SKIP_AUDIT.has(model)) return query(args);
+          const where = (args as { where?: unknown }).where;
+          const before: NullableJson = where
+            ? await safeReadBefore(base, model, where)
             : Prisma.JsonNull;
           const result = await query(args);
-          if (SKIP_AUDIT.has(model)) return result;
           const userId = await resolveCurrentUserId();
           const resultId = (result as Record<string, unknown>)?.id;
           if (!resultId) return result;
