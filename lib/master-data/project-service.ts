@@ -5,7 +5,14 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireActiveAdmin } from "@/lib/admin/require-active-admin";
 import { requireReleasedModuleRequest } from "@/lib/acl/released-module-request";
-import { projectSchema, categorySchema, projectEntityIdSchema, type ProjectInput, type CategoryInput } from "./schemas";
+import {
+  projectSchema,
+  projectCreateSchema,
+  categorySchema,
+  projectEntityIdSchema,
+  type ProjectInput,
+  type CategoryInput,
+} from "./schemas";
 import { serializeDecimal } from "@/lib/utils/serialize-decimal";
 import { queryProjectById } from "./project-query";
 
@@ -62,10 +69,19 @@ async function assertProjectActive(id: number) {
   if (!project) throw new Error(`Dự án #${id} không tồn tại hoặc đã bị xoá`);
 }
 
+/** Chủ thể chọn cho dự án phải còn tồn tại (chưa xoá mềm). */
+async function assertEntityActive(entityId: number) {
+  const entity = await prisma.entity.findFirst({ where: { id: entityId, deletedAt: null }, select: { id: true } });
+  if (!entity) throw new Error(`Chủ thể #${entityId} không tồn tại hoặc đã bị xoá`);
+}
+
 export async function createProject(input: ProjectInput) {
   await requireReleasedModuleRequest("master-data");
   await requireActiveAdmin();
-  const data = projectSchema.parse(input);
+  // Dự án mới bắt buộc có Chủ thể (projectCreateSchema); chưa có dữ liệu vật tư nên không cần guard đổi.
+  const data = projectCreateSchema.parse(input);
+  const entityId = data.entityId!;
+  await assertEntityActive(entityId);
   await assertProjectCodeFree(data.code);
   const project = await prisma.project.create({
     data: {
@@ -76,6 +92,7 @@ export async function createProject(input: ProjectInput) {
       startDate: data.startDate ? new Date(data.startDate) : undefined,
       endDate: data.endDate ? new Date(data.endDate) : undefined,
       status: data.status,
+      entityId,
     },
   });
   revalidatePath("/master-data/projects");
@@ -87,21 +104,29 @@ export async function updateProject(id: number, input: ProjectInput) {
   await requireReleasedModuleRequest("master-data");
   await requireActiveAdmin();
   const data = projectSchema.parse(input);
-  await assertProjectActive(id);
+  const entityId = data.entityId;
+  // Đổi Chủ thể tự kiểm dự án còn tồn tại dưới khoá FOR UPDATE; không đổi thì kiểm ở đây.
+  if (entityId === undefined) await assertProjectActive(id);
   await assertProjectCodeFree(data.code, id);
-  const project = await prisma.project.update({
-    where: { id },
-    data: {
-      code: data.code,
-      name: data.name,
-      // Ô trống = chưa có chủ đầu tư (NULL), không lưu chuỗi rỗng.
-      ownerInvestor: data.ownerInvestor?.trim() || null,
-      contractValue: data.contractValue !== undefined && data.contractValue !== "" ? data.contractValue : null,
-      startDate: data.startDate ? new Date(data.startDate) : null,
-      endDate: data.endDate ? new Date(data.endDate) : null,
-      status: data.status,
-    },
-  });
+  const fields = {
+    code: data.code,
+    name: data.name,
+    // Ô trống = chưa có chủ đầu tư (NULL), không lưu chuỗi rỗng.
+    ownerInvestor: data.ownerInvestor?.trim() || null,
+    contractValue: data.contractValue !== undefined && data.contractValue !== "" ? data.contractValue : null,
+    startDate: data.startDate ? new Date(data.startDate) : null,
+    endDate: data.endDate ? new Date(data.endDate) : null,
+    status: data.status,
+  };
+  const project =
+    entityId === undefined
+      ? await prisma.project.update({ where: { id }, data: fields })
+      : // Form gửi Chủ thể: cùng guard với sửa nhanh, khoá dòng công trình, kiểm rồi ghi trong một
+        // transaction — guard từ chối thì cả lần lưu thất bại, không lưu nửa chừng.
+        await prisma.$transaction(async (tx) => {
+          await assertProjectEntityChangeAllowed(tx, id, entityId);
+          return tx.project.update({ where: { id }, data: { ...fields, entityId } });
+        });
   revalidatePath(`/master-data/projects/${id}`);
   revalidatePath("/master-data/projects");
   revalidatePath("/master-data");
@@ -155,11 +180,13 @@ async function assertProjectEntityChangeAllowed(tx: ProjectEntityTx, projectId: 
   const [project] = await tx.$queryRaw<{ entityId: number | null }[]>`
     SELECT "entityId" FROM projects WHERE id = ${projectId} AND "deletedAt" IS NULL FOR UPDATE`;
   if (!project) throw new Error(`Dự án #${projectId} không tồn tại`);
+  // Giữ nguyên trước khi kiểm Chủ thể tồn tại: dự án đang gán Chủ thể đã xoá mềm vẫn lưu được form
+  // (vd. chỉ sửa tên) mà không bị từ chối vì Chủ thể cũ.
+  if (project.entityId === nextEntityId) return;
   if (nextEntityId != null) {
     const entity = await tx.entity.findFirst({ where: { id: nextEntityId, deletedAt: null }, select: { id: true } });
     if (!entity) throw new Error(`Chủ thể #${nextEntityId} không tồn tại`);
   }
-  if (project.entityId === nextEntityId) return;
 
   if (project.entityId == null && nextEntityId != null) {
     // Gán lần đầu: dòng sổ / số dư vật tư đã mang công trình phải cùng Chủ thể sẽ gán (bất biến I2).

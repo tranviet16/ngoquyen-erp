@@ -87,5 +87,7 @@ export type DuAnRow = {
   status: string;
   startDate: Date | null;
   endDate: Date | null;
+  /** Chủ thể — form "Sửa" dự án gửi lại nguyên giá trị này. */
+  entityId: number | null;
   _count: { categories: number };
 };
