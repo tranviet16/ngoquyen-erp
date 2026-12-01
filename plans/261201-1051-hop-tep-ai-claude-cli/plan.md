@@ -40,7 +40,7 @@ ERP có một trang "Hộp tệp AI" để tải tệp lên. Chủ doanh nghiệ
 | # | Phase | Status |
 |---|-------|--------|
 | 1 | [Worker CLI và làm lại PR #46](./phase-01-worker-cli-va-pr46.md) | In progress — code app + worker xong (1.1, 1.2); chờ bước máy 1.0, nghiệm thu và merge |
-| 2 | [Hộp tệp AI và định tuyến](./phase-02-hop-tep-ai-va-dinh-tuyen.md) | Pending |
+| 2 | [Hộp tệp AI và định tuyến](./phase-02-hop-tep-ai-va-dinh-tuyen.md) | In progress — code xong trên `feat/hop-tep-ai` (xếp chồng lên PR #46); chờ nghiệm thu với máy đọc thật |
 | 3 | [Excel theo mẫu import](./phase-03-excel-theo-mau-import.md) | Pending |
 | 4 | [Hợp đồng](./phase-04-hop-dong-va-ho-so-du-an.md) | Pending |
 | 5 | [Phiếu giao hàng](./phase-05-phieu-giao-hang.md) | Pending |
