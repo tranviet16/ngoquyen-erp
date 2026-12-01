@@ -106,6 +106,7 @@ Không có nút "xác nhận nhanh": mỗi tệp xác nhận riêng, mọi câu 
 | Loại đã chọn | Kết quả |
 |---|---|
 | **Hóa đơn đầu vào** (nút **Xác nhận và cho AI đọc chi tiết**) | Tệp sang **Nhập từ PDF** của Sổ hóa đơn dự án đã chọn và được xếp cho máy đọc. Duyệt và ghi sổ như hướng dẫn Đối chiếu DT-HĐ-TT §4.3. Hóa đơn phải là PDF ≤ 10 MB, ≤ 10 trang. Nếu PDF đó đã có ở Sổ hóa đơn và đã đọc, tệp được nối tới PDF có sẵn, không đọc lại. |
+| **Hợp đồng** (nút **Xác nhận và gắn vào hồ sơ hợp đồng**) | Sau khi chọn dự án, thẻ hiện tối đa 3 hồ sơ hợp đồng của dự án khớp nhất (cùng NCC / đội, số hợp đồng, ngày ký), **Khác…** (mọi hồ sơ của dự án) và **Tạo hồ sơ mới** (tên, ngày ký, tên đối tác điền sẵn từ tài liệu; giá trị hợp đồng không lấy từ AI — nhập sau ở trang hợp đồng). Tệp được gắn làm bản scan; tab **Đã chuyển** có link tới trang hợp đồng. Nếu gắn tệp lỗi, trang của tệp có nút **Gắn tệp lại** — bấm lại không bao giờ tạo hồ sơ thứ hai. Chỉ nhận PDF, JPG, PNG. |
 | **Các loại khác** | Tệp được giữ ở dạng **Chỉ tóm tắt** (tab **Đã chuyển**). |
 
 Tệp **Chỉ tóm tắt** đã gắn dự án có nút **Lưu vào hồ sơ dự án**: hệ thống tạo một tài liệu loại "Khác" ở tab **Hợp Đồng** của dự án và gắn tệp làm bản scan. Nếu gắn tệp lỗi, bấm lại: hệ thống dùng lại tài liệu đã tạo, không tạo bản thứ hai.

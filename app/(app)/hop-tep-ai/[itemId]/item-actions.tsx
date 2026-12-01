@@ -5,7 +5,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { detectExcelTemplates, requestDetailRead, saveToProjectRecords } from "@/lib/hop-tep-ai/inbox-service";
+import { detectExcelTemplates, requestDetailRead, retryAttachScan, saveToProjectRecords } from "@/lib/hop-tep-ai/inbox-service";
 
 function useAction() {
   const router = useRouter();
@@ -31,6 +31,19 @@ export function SaveRecordButton({ itemId }: { itemId: number }) {
     <span className="inline-flex flex-wrap items-center gap-3">
       <Button type="button" onClick={() => run(() => saveToProjectRecords(itemId), "Đã lưu vào hồ sơ dự án.")} disabled={pending}>
         Lưu vào hồ sơ dự án
+      </Button>
+      <Message message={message} />
+    </span>
+  );
+}
+
+/** Gắn bản scan vào hồ sơ hợp đồng đã chuyển (lần trước gắn hỏng). Không bao giờ tạo hồ sơ mới. */
+export function RetryAttachButton({ itemId }: { itemId: number }) {
+  const { pending, message, run } = useAction();
+  return (
+    <span className="inline-flex flex-wrap items-center gap-3">
+      <Button type="button" onClick={() => run(() => retryAttachScan(itemId), "Đã gắn tệp vào hồ sơ hợp đồng.")} disabled={pending}>
+        Gắn tệp lại
       </Button>
       <Message message={message} />
     </span>

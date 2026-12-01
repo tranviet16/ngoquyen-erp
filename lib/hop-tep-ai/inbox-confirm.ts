@@ -22,6 +22,7 @@ import { DOC_TYPES, XLSX_MIME, type DocType } from "./inbox-types";
 import type { Proposal } from "./proposal-resolve";
 import { EXCEL_DOC_TYPES } from "./excel-proposal";
 import { handOffImport } from "./handoff-import";
+import { handOffContract, type ContractHandoffResult } from "./handoff-contract";
 
 const CONFIRMABLE = DOC_TYPES.filter((t) => t !== "unreadable") as [Exclude<DocType, "unreadable">, ...Exclude<DocType, "unreadable">[]];
 
@@ -38,12 +39,23 @@ export const confirmPayloadSchema = z.object({
   adapter: z.string().min(1).max(64).nullable().optional(),
   /** Chủ đã xác nhận tệp thuộc đúng công trình cố định của mẫu (bắt buộc với mẫu cố định công trình). */
   fixedProjectConfirmed: z.boolean().optional(),
+  /** Bản scan hợp đồng: gắn vào hồ sơ có sẵn, hoặc tạo hồ sơ mới (giá trị tiền không lấy từ AI). */
+  contract: z.discriminatedUnion("mode", [
+    z.object({ mode: z.literal("existing"), contractId: z.number().int().positive() }).strict(),
+    z.object({
+      mode: z.literal("new"),
+      docName: z.string().trim().min(1, "Tên hồ sơ không được để trống").max(200),
+      signedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+      partyName: z.string().trim().max(200).nullable(),
+    }).strict(),
+  ]).optional(),
 }).strict();
 export type ConfirmPayload = z.infer<typeof confirmPayloadSchema>;
 
 export type ConfirmOutcome =
   | { kind: "invoice"; invoicePdfId: number; projectId: number; queued: boolean; message: string | null }
   | { kind: "import"; importRunId: number }
+  | ({ kind: "contract" } & ContractHandoffResult)
   | { kind: "detail_read" }
   | { kind: "summary_only" };
 
@@ -123,6 +135,16 @@ export async function confirmItem(itemId: number, ownerId: string, payload: Conf
   }
   const confirmed = await checkedConfirmation(proposal, payload);
 
+  if (payload.docType === "contract") {
+    if (payload.projectId === null) throw new Error("Bản scan hợp đồng cần chọn dự án");
+    if (!payload.contract) throw new Error("Chọn hợp đồng có sẵn hoặc tạo hồ sơ mới");
+    const res = await handOffContract({
+      itemId, ownerId, projectId: payload.projectId, choice: payload.contract, confirmed,
+      counterparty: { role: payload.counterpartyRole, id: payload.counterpartyId },
+    });
+    return { kind: "contract", ...res };
+  }
+  if (payload.contract) throw new Error("Chỉ bản scan hợp đồng mới gắn vào hồ sơ hợp đồng");
   if (payload.docType === "invoice") {
     if (payload.projectId === null) throw new Error("Hóa đơn cần chọn dự án");
     const res = await handOffInvoice({ itemId, ownerId, projectId: payload.projectId, confirmed });

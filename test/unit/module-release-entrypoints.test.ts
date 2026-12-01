@@ -243,6 +243,10 @@ describe("module release entrypoint contract", () => {
       "lib/hop-tep-ai/excel-proposal.ts",
       "lib/hop-tep-ai/excel-detect.ts",
       "lib/hop-tep-ai/handoff-import.ts",
+      // Bản scan hợp đồng: xếp hạng hồ sơ, bàn giao, gắn tệp (dùng chung với "Lưu vào hồ sơ dự án").
+      "lib/hop-tep-ai/contract-rank.ts",
+      "lib/hop-tep-ai/handoff-contract.ts",
+      "lib/hop-tep-ai/inbox-scan-attach.ts",
     ]) {
       expect(source(path), path).not.toMatch(/^\s*["']use server["'];/);
     }

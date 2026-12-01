@@ -60,6 +60,7 @@ export function handoffHref(itemId: number, kind: string | null, handoff: Prisma
   if (kind === "invoice_pdf" && projectId && num(h.invoicePdfId)) return `/du-an/${projectId}/dt-hd-tt/hoa-don/nhap-pdf/${num(h.invoicePdfId)}`;
   if (kind === "project_record" && projectId && num(h.contractId)) return `/du-an/${projectId}/hop-dong/${num(h.contractId)}`;
   if (kind === "import_run" && num(h.importRunId)) return `/admin/import/${num(h.importRunId)}`;
+  if (kind === "contract_scan" && projectId && num(h.contractId)) return `/du-an/${projectId}/hop-dong/${num(h.contractId)}`;
   return kind ? `/hop-tep-ai/${itemId}` : null;
 }
 
@@ -166,6 +167,8 @@ export interface OwnerCardModel {
   confirmed: JsonObject | null;
   handoffKind: HandoffKind | null;
   targetHref: string | null;
+  /** Đã chuyển vào một hồ sơ hợp đồng mà chưa gắn được tệp — chủ bấm "Gắn tệp lại". */
+  scanMissing: boolean;
   /** Dự án đang hoạt động (cho "Khác…" và tên của lựa chọn), kèm chủ thể. */
   projects: { id: number; code: string; name: string; entityName: string | null; entityId: number | null }[];
   /** NCC và đội đang hoạt động (chủ sửa được vai trò đối tác AI đọc). */
@@ -202,6 +205,7 @@ export async function getOwnerCard(itemId: number): Promise<OwnerCardModel | nul
     proposal, confirmed: r.confirmed ? asObject(r.confirmed) : null,
     handoffKind: (r.handoffKind as HandoffKind | null) ?? null,
     targetHref: r.status === "handed_off" ? handoffHref(r.id, r.handoffKind, r.handoff) : null,
+    scanMissing: r.status === "handed_off" && num(asObject(r.handoff).contractId) !== null && num(asObject(r.handoff).scanId) === null,
     projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name, entityId: p.entityId, entityName: p.entity?.name ?? null })),
     suppliers,
     contractors,

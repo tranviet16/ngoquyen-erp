@@ -10,7 +10,7 @@ import { getOwnerCard, getUploaderItem, type OwnerCardModel } from "@/lib/hop-te
 import { HANDOFF_KIND_LABELS, UPLOADER_STATUS_LABELS, XLSX_MIME, type DocType } from "@/lib/hop-tep-ai/inbox-types";
 import { formatDateTime } from "@/lib/utils/format";
 import { ConfirmCard } from "./confirm-card";
-import { DetectTemplateButton, RetryDetailReadButton, SaveRecordButton } from "./item-actions";
+import { DetectTemplateButton, RetryAttachButton, RetryDetailReadButton, SaveRecordButton } from "./item-actions";
 
 /** Loại tệp hồ sơ dự án nhận làm bản scan. */
 const SCANNABLE = new Set(["application/pdf", "image/jpeg", "image/png"]);
@@ -88,6 +88,12 @@ function OwnerBody({ card }: { card: OwnerCardModel }) {
           Đã chuyển: <span className="font-medium">{card.handoffKind ? HANDOFF_KIND_LABELS[card.handoffKind] : "—"}</span>
           {card.targetHref && card.handoffKind !== "summary_only" && <> · <Link href={card.targetHref} className="hover:underline">Mở nơi đã chuyển</Link></>}
         </p>
+        {card.handoffKind === "contract_scan" && card.scanMissing && (
+          <div className="space-y-1">
+            <p className="text-sm text-amber-800">Tệp chưa gắn được vào hồ sơ hợp đồng.</p>
+            <RetryAttachButton itemId={card.id} />
+          </div>
+        )}
         {card.handoffKind === "summary_only" && (
           !SCANNABLE.has(card.mimeType)
             ? <p className="text-sm text-muted-foreground">Hồ sơ dự án chỉ nhận PDF, JPG, PNG — tệp này chỉ giữ bản tóm tắt.</p>

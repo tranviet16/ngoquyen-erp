@@ -28,6 +28,11 @@ import { notifyOwnerOfUpload } from "./inbox-notify";
 import { listOwnerItems, listUploaderItems, type OwnerItemView, type UploaderItemView } from "./inbox-queries";
 import { discardInboxItem as discardItem } from "./inbox-store";
 import { detectExcelTemplate } from "./excel-detect";
+import { contractChoices } from "./handoff-contract";
+import type { ContractLite } from "./contract-rank";
+import { attachInboxScan, type AttachResult } from "./inbox-scan-attach";
+import type { Proposal } from "./proposal-resolve";
+import { prisma } from "@/lib/prisma";
 import { MAX_READ_BATCH } from "./inbox-types";
 import { saveInboxFile } from "./inbox-upload";
 
@@ -144,6 +149,40 @@ export async function detectExcelTemplates(ids: number[]): Promise<ActionResult<
   });
 }
 
+/**
+ * Hồ sơ hợp đồng của dự án cho bản scan hợp đồng: tối đa 3 hồ sơ xếp hạng cao nhất theo đối tác chủ đang chọn,
+ * số và ngày trên tài liệu (không tốn lượt AI), cùng mọi hồ sơ của dự án cho "Khác…". Chỉ chủ.
+ */
+export async function listContractChoices(
+  itemId: number, projectId: number, counterpartyRole: string, counterpartyId: number | null,
+): Promise<ActionResult<{ ranked: ContractLite[]; all: ContractLite[] }>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const item = await prisma.aiInboxFile.findUnique({ where: { id }, select: { proposal: true } });
+    if (!item?.proposal) throw new Error("Tệp không còn chờ xác nhận — tải lại trang");
+    const proposal = item.proposal as unknown as Proposal;
+    return contractChoices(toItemId(projectId), {
+      counterparty: { role: String(counterpartyRole), id: counterpartyId === null ? null : toItemId(counterpartyId) },
+      printedName: proposal.counterparty.printedName, documentNumber: proposal.documentNumber, documentDate: proposal.documentDate,
+    });
+  });
+}
+
+/** "Gắn tệp lại": gắn bản scan vào hồ sơ đã bàn giao (không bao giờ tạo hồ sơ mới). Chỉ chủ. */
+export async function retryAttachScan(itemId: number): Promise<ActionResult<AttachResult>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const result = await attachInboxScan(id, userId);
+    revalidateInbox(id);
+    revalidatePath(`/du-an/${result.projectId}/hop-dong/${result.contractId}`);
+    return result;
+  });
+}
+
 export async function confirmInboxItem(itemId: number, payload: unknown): Promise<ActionResult<{ outcome: ConfirmOutcome }>> {
   return runInboxAction(LOG_TAG, async () => {
     const id = toItemId(itemId);
@@ -157,6 +196,7 @@ export async function confirmInboxItem(itemId: number, payload: unknown): Promis
     revalidateInbox(id);
     if (outcome.kind === "invoice") revalidatePath(`/du-an/${outcome.projectId}/dt-hd-tt/hoa-don/nhap-pdf`);
     if (outcome.kind === "import") revalidatePath("/admin/import");
+    if (outcome.kind === "contract") revalidatePath(`/du-an/${outcome.projectId}/hop-dong`);
     return { outcome };
   });
 }
