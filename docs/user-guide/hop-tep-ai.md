@@ -17,7 +17,7 @@ Quyền:
 |---|---|
 | Tải tệp lên, xem tệp mình đã tải | Người được cấp quyền **tạo** ở module Hộp tệp AI |
 | Bỏ tệp của mình khi tệp chưa được xử lý | Người tải lên |
-| Cho AI đọc, xem đề xuất, xác nhận, lưu vào hồ sơ dự án | Chỉ tài khoản chủ doanh nghiệp |
+| Cho AI đọc, xem đề xuất, xác nhận, duyệt và ghi phiếu giao hàng, lưu vào hồ sơ dự án | Chỉ tài khoản chủ doanh nghiệp |
 
 Module mới mở ở trạng thái **Đang phát triển**: chỉ admin vào được cho tới khi admin bật ở trang phát hành module. Sau đó admin cấp quyền cho từng người ở trang phân quyền.
 
@@ -107,16 +107,39 @@ Không có nút "xác nhận nhanh": mỗi tệp xác nhận riêng, mọi câu 
 |---|---|
 | **Hóa đơn đầu vào** (nút **Xác nhận và cho AI đọc chi tiết**) | Tệp sang **Nhập từ PDF** của Sổ hóa đơn dự án đã chọn và được xếp cho máy đọc. Duyệt và ghi sổ như hướng dẫn Đối chiếu DT-HĐ-TT §4.3. Hóa đơn phải là PDF ≤ 10 MB, ≤ 10 trang. Nếu PDF đó đã có ở Sổ hóa đơn và đã đọc, tệp được nối tới PDF có sẵn, không đọc lại. |
 | **Hợp đồng** (nút **Xác nhận và gắn vào hồ sơ hợp đồng**) | Sau khi chọn dự án, thẻ hiện tối đa 3 hồ sơ hợp đồng của dự án khớp nhất (cùng NCC / đội, số hợp đồng, ngày ký), **Khác…** (mọi hồ sơ của dự án) và **Tạo hồ sơ mới** (tên, ngày ký, tên đối tác điền sẵn từ tài liệu; giá trị hợp đồng không lấy từ AI — nhập sau ở trang hợp đồng). Tệp được gắn làm bản scan; tab **Đã chuyển** có link tới trang hợp đồng. Nếu gắn tệp lỗi, trang của tệp có nút **Gắn tệp lại** — bấm lại không bao giờ tạo hồ sơ thứ hai. Chỉ nhận PDF, JPG, PNG. |
+| **Phiếu giao hàng** (nút **Xác nhận và cho AI đọc chi tiết**) | Cần chọn dự án và **một NCC trong danh mục**. Máy đọc chép từng dòng của phiếu (PDF ≤ 10 trang, hoặc ảnh chụp); xong thì tệp hiện trang duyệt phiếu — xem §4b. |
 | **Các loại khác** | Tệp được giữ ở dạng **Chỉ tóm tắt** (tab **Đã chuyển**). |
 
 Tệp **Chỉ tóm tắt** đã gắn dự án có nút **Lưu vào hồ sơ dự án**: hệ thống tạo một tài liệu loại "Khác" ở tab **Hợp Đồng** của dự án và gắn tệp làm bản scan. Nếu gắn tệp lỗi, bấm lại: hệ thống dùng lại tài liệu đã tạo, không tạo bản thứ hai.
+
+## 4b. Chủ Doanh Nghiệp: Duyệt Phiếu Giao Hàng
+
+Khi máy đọc xong, trang của tệp hiện **trang duyệt phiếu**. NCC và dự án lấy theo lựa chọn lúc xác nhận, không sửa ở đây.
+
+- **Ngày của phiếu, số phiếu, người nhận hàng:** điền sẵn từ phiếu, sửa được. Người nhận hàng được ghi vào cột **CB vật tư** của phiếu ngày.
+- **Từng dòng:** bên trái là chữ **như in** (tên, ĐVT). Chọn **vật tư trong danh mục** cho mỗi dòng; hệ thống chọn sẵn khi tên in trùng đúng một vật tư. AI không tạo vật tư mới: vật tư chưa có thì thêm ở **Danh mục → Vật tư** rồi tải lại trang (bản đang sửa sẽ mất).
+- **SL, Đơn giá, Thành tiền:** gõ kiểu Việt Nam (1.250.000; 12,5). Ô tiền dạng "275,000" bị coi là không đọc được — gõ lại cho rõ. Có thành tiền thì phải có đơn giá; dòng chưa có giá được ghi và chờ giá như phiếu nhập tay.
+- **ĐVT:** dòng được ghi theo **ĐVT của danh mục**, và đơn giá mới thành báo giá tự tạo của vật tư. Nếu ĐVT in khác ĐVT danh mục (ví dụ phiếu ghi "bao", danh mục là "tấn"), dòng bị chặn: đổi SL và ĐG về ĐVT danh mục rồi tick **Đã đổi SL / ĐG về …**. Cách viết khác của cùng một đơn vị ("m³", "m3", "khối") không bị chặn.
+- **NCC:** trang hiện bên giao in trên phiếu. MST in khác MST của NCC đã chọn thì phải tick xác nhận phiếu đúng của NCC đó; nếu chọn nhầm NCC, bấm **Bỏ** rồi tải tệp lên lại.
+- Dưới ô SL có số hệ thống đọc được (ví dụ "= 1.500 tấn"). SL dạng "1.500" hay "12,500" có cảnh báo riêng vì dễ lệch 1000 lần. Ngày ở tương lai hoặc cách hôm nay hơn một năm cũng được cảnh báo.
+- **Cảnh báo màu vàng** (không chặn): SL × ĐG khác thành tiền in, tổng các dòng khác tổng in. **Lỗi màu đỏ** (chặn ghi): dòng chưa gán vật tư, ĐVT khác chưa tick, số không đọc được hoặc quá số chữ số thập phân (SL 4, tiền 2).
+- Bấm **Bỏ** để bỏ một dòng AI chép thừa (dòng cộng, dòng trống).
+
+Bấm **Ghi … dòng vào sổ phiếu ngày**. Module **Vật tư – NCC** phải đã mở. Hệ thống kiểm trùng ở **mọi nguồn** (nhập tay, import, Hộp tệp AI):
+
+- dòng có sẵn cùng NCC, công trình, ngày, vật tư và số lượng;
+- mục Hộp tệp AI khác đã ghi phiếu cùng NCC, công trình và số phiếu, **ở bất kỳ ngày nào** (hai ảnh của cùng một phiếu có thể bị đọc ra hai ngày khác nhau).
+
+Có trường hợp trùng thì **không ghi gì** và hiện danh sách; tick xác nhận **từng** trường hợp rồi bấm ghi lại. Sửa phiếu sau khi đã hiện danh sách thì phải kiểm lại.
+
+Cả phiếu được ghi trong một lần: kỳ của cặp NCC × công trình đã được NCC ký thì báo lỗi và không dòng nào được ghi. Mỗi dòng mang ghi chú **"Hộp tệp AI #<số tệp> · phiếu <số phiếu>"**; tab **Đã chuyển** có link tới trang phiếu ngày của NCC (lọc theo công trình). Sửa hay xóa dòng đã ghi ở trang phiếu ngày như phiếu nhập tay.
 
 ---
 
 ## 5. Bỏ Tệp
 
 - Chủ bỏ được tệp ở mọi bước. Tệp đang chờ máy đọc thì việc đọc được rút lại; kết quả về muộn bị bỏ qua.
-- Bỏ tệp đã chuyển chỉ gỡ khỏi Hộp tệp AI: hóa đơn ở Sổ hóa đơn, tài liệu ở tab Hợp Đồng giữ nguyên.
+- Bỏ tệp đã chuyển chỉ gỡ khỏi Hộp tệp AI: hóa đơn ở Sổ hóa đơn, tài liệu ở tab Hợp Đồng, dòng ở sổ phiếu ngày giữ nguyên.
 
 ---
 

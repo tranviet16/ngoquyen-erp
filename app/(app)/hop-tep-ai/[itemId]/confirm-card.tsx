@@ -92,6 +92,10 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
   if (isContract && !["application/pdf", "image/jpeg", "image/png"].includes(card.mimeType)) problems.push("hồ sơ hợp đồng chỉ nhận PDF, JPG, PNG");
   if (docType === "invoice" && projectId === null) problems.push("hóa đơn cần một dự án");
   if (docType === "invoice" && card.mimeType !== "application/pdf") problems.push("chỉ hóa đơn PDF mới chuyển được sang Sổ hóa đơn");
+  // Loại có bước đọc chi tiết (phiếu giao hàng…): cần dự án; phiếu giao hàng ghi vào sổ của một NCC.
+  const detailRead = docType !== "" && card.detailReadTypes.includes(docType);
+  if (detailRead && projectId === null) problems.push(`${DOC_TYPE_LABELS[docType as DocType].toLowerCase()} cần một dự án`);
+  if (docType === "delivery_slip" && (role !== "supplier" || counterpartyId === null)) problems.push("phiếu giao hàng cần chọn một NCC trong danh mục");
 
   function submit() {
     if (problems.length > 0 || !docType) return;
@@ -185,7 +189,7 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
       </>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" onClick={submit} disabled={pending || problems.length > 0}>
-          {docType === "invoice" ? "Xác nhận và cho AI đọc chi tiết"
+          {docType === "invoice" || detailRead ? "Xác nhận và cho AI đọc chi tiết"
             : isImport ? "Xác nhận và tạo bản xem trước import"
               : isContract ? "Xác nhận và gắn vào hồ sơ hợp đồng" : "Xác nhận"}
         </Button>

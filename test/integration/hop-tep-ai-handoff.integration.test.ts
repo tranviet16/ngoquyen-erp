@@ -62,8 +62,10 @@ describe("Hộp tệp AI — bàn giao (integration)", () => {
     await truncateAll();
     w = await seedInboxWorld();
   });
+  // Test đọc chi tiết thay tạm bộ đọc phiếu giao hàng bằng schema nhỏ; trả lại bộ đọc thật sau mỗi test.
+  const realDeliveryReader = DETAIL_READERS.delivery_slip;
   afterEach(() => {
-    delete DETAIL_READERS.delivery_slip;
+    DETAIL_READERS.delivery_slip = realDeliveryReader;
   });
   afterAll(async () => {
     rmSync(h.base, { recursive: true, force: true });

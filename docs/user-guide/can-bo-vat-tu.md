@@ -105,6 +105,16 @@ Tab **Báo giá** (`/vat-tu-ncc/[NCC]/bao-gia`) quản lý mức giá hiệu l�
    - Chuyển khoản, thuế HĐ, điều chỉnh sau mốc cũng tự tạo kỳ tháng của chúng theo cùng cách.
    - Sửa CB vật tư, CHCT, KT, ghi chú, ĐVT không đổi công nợ.
 
+### 3.5 Phiếu đến từ Hộp tệp AI
+
+Phiếu giao hàng chụp / scan gửi vào **Hộp tệp AI** được chủ doanh nghiệp duyệt rồi ghi thẳng vào tab **Vật tư ngày** (xem hướng dẫn Hộp tệp AI §4b). Các dòng đó:
+
+- có ghi chú **"Hộp tệp AI #<số tệp> · phiếu <số phiếu>"**; tên người nhận hàng nằm ở cột **CB vật tư**;
+- qua đúng các kiểm tra như phiếu nhập tay (kỳ đã ký thì cả phiếu bị từ chối) và vào công nợ, báo giá tự tạo như phiếu nhập tay;
+- sửa, xóa như phiếu thường ở mục 3.4.
+
+Trước khi ghi, hệ thống cảnh báo khi đã có dòng cùng NCC, công trình, ngày, vật tư và số lượng (kể cả dòng nhập tay). Nếu bạn đã nhập tay phiếu đó, báo chủ doanh nghiệp để không ghi hai lần.
+
 ---
 
 ## 4. Chốt Kỳ — Gán Giá, Lấy Phiếu Vào Sổ Cái

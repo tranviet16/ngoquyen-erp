@@ -11,10 +11,12 @@ import { HANDOFF_KIND_LABELS, UPLOADER_STATUS_LABELS, XLSX_MIME, type DocType } 
 import { formatDateTime } from "@/lib/utils/format";
 import { ConfirmCard } from "./confirm-card";
 import { DetectTemplateButton, RetryAttachButton, RetryDetailReadButton, SaveRecordButton } from "./item-actions";
+import { getDeliveryReview } from "@/lib/hop-tep-ai/delivery-review-data";
+import { DeliveryReview } from "./delivery-review";
+import { ProposalFacts } from "./proposal-facts";
 
 /** Loại tệp hồ sơ dự án nhận làm bản scan. */
 const SCANNABLE = new Set(["application/pdf", "image/jpeg", "image/png"]);
-import { ProposalFacts } from "./proposal-facts";
 
 /**
  * Một tệp của Hộp tệp AI. Chủ: tóm tắt và thẻ xác nhận (tệp có đề xuất), "Lưu vào hồ sơ dự án" (tệp chỉ tóm
@@ -67,8 +69,30 @@ function BackLink() {
   return <Link href="/hop-tep-ai" className="text-sm text-muted-foreground hover:underline">← Hộp tệp AI</Link>;
 }
 
-function OwnerBody({ card }: { card: OwnerCardModel }) {
+async function OwnerBody({ card }: { card: OwnerCardModel }) {
   const readReason = inboxReadDisabledReason();
+  if (card.status === "extracted") {
+    const review = await getDeliveryReview(card.id);
+    if (review) {
+      return (
+        <div className="space-y-3">
+          <p className="text-sm">AI đã đọc chi tiết phiếu giao hàng — gán vật tư cho từng dòng, kiểm số liệu rồi ghi vào sổ phiếu ngày.</p>
+          <DeliveryReview model={review} />
+          {card.proposal && <ProposalFacts proposal={card.proposal} />}
+        </div>
+      );
+    }
+    // Kết quả đọc chi tiết không dựng được trang duyệt (NCC / dự án đã bị xóa, hoặc kết quả hỏng): không có đường ghi.
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-amber-800">
+          Không dựng được trang duyệt cho tệp này (NCC hoặc dự án đã chọn không còn, hoặc kết quả đọc không đúng dạng). Bấm
+          <span className="font-medium"> Bỏ</span> ở danh sách rồi tải tệp lên lại, hoặc nhập tay ở module tương ứng.
+        </p>
+        {card.proposal && <ProposalFacts proposal={card.proposal} />}
+      </div>
+    );
+  }
   if (card.status === "proposed" && card.proposal) {
     const confirmedType = typeof card.confirmed?.docType === "string" ? (card.confirmed.docType as DocType) : null;
     const retryDetail = card.stage === "extract" && detailReaderFor(confirmedType);
@@ -88,6 +112,9 @@ function OwnerBody({ card }: { card: OwnerCardModel }) {
           Đã chuyển: <span className="font-medium">{card.handoffKind ? HANDOFF_KIND_LABELS[card.handoffKind] : "—"}</span>
           {card.targetHref && card.handoffKind !== "summary_only" && <> · <Link href={card.targetHref} className="hover:underline">Mở nơi đã chuyển</Link></>}
         </p>
+        {card.handoffKind === "deliveries" && (
+          <p className="text-sm text-muted-foreground">Mỗi dòng đã ghi mang ghi chú “Hộp tệp AI #{card.id}”; sửa hay xóa dòng ở trang phiếu ngày của NCC.</p>
+        )}
         {card.handoffKind === "contract_scan" && card.scanMissing && (
           <div className="space-y-1">
             <p className="text-sm text-amber-800">Tệp chưa gắn được vào hồ sơ hợp đồng.</p>

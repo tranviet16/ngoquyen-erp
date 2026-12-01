@@ -1,7 +1,7 @@
 /**
  * Bước đọc chi tiết của Hộp tệp AI (stage `extract`), dùng chung cho phase 5–7: sau khi chủ xác nhận loại tài
  * liệu và dự án, máy đọc (`opus`) chép số liệu theo schema của loại đó. Mỗi loại tài liệu đăng ký một
- * `DetailReader` vào `DETAIL_READERS` (phase 2 chưa có loại nào; hóa đơn dùng luồng đọc riêng của PR #46).
+ * `DetailReader` vào `DETAIL_READERS` (phiếu giao hàng ở `extract/`; hóa đơn dùng luồng đọc riêng của Sổ hóa đơn).
  *
  * Chuyển giai đoạn: lần đầu đổi `stage` sang `extract` và đặt lại số lượt (`readAttempts = 1`); các lần sau +1.
  * Kết quả ghi `extraction` theo compare-and-set (`finishRead`), chỉ khi còn NULL.
@@ -22,6 +22,7 @@ import { INBOX_TABLE } from "./handoff-tx";
 import { inboxJobName, readingState, READING_MESSAGE, refundRead, staleBefore } from "./inbox-store";
 import { MAX_READ_ATTEMPTS, type DocType } from "./inbox-types";
 import { readInboxFile } from "./inbox-upload";
+import { DELIVERY_READER } from "./extract/delivery-extract-prompt";
 
 const LOG_TAG = "[hop-tep-ai/cli]";
 const DETAIL_BUDGET_USD = 1;
@@ -37,8 +38,13 @@ export interface DetailReader {
   maxPdfPages: number;
 }
 
-/** Loại tài liệu có bước đọc chi tiết. Phase 5–7 thêm vào đây. */
-export const DETAIL_READERS: Partial<Record<DocType, DetailReader>> = {};
+/** Loại tài liệu có bước đọc chi tiết. */
+export const DETAIL_READERS: Partial<Record<DocType, DetailReader>> = {
+  delivery_slip: DELIVERY_READER,
+};
+
+/** Loại tài liệu có bước đọc chi tiết, cho thẻ xác nhận (client không import được registry này). */
+export const detailReadDocTypes = (): DocType[] => Object.keys(DETAIL_READERS) as DocType[];
 
 export const detailReaderFor = (docType: DocType | null | undefined): DetailReader | null => (docType ? DETAIL_READERS[docType] ?? null : null);
 

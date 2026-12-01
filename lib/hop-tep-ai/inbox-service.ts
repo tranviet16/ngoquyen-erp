@@ -6,7 +6,7 @@
  * mọi thao tác dính tới AI kiểm thêm `requireAiOwner` — quyền `read` / `create` của module không đủ.
  *
  *   - tải lên: `create` (mọi chế độ AI, kể cả `off`); danh sách: nhân viên thấy tệp của mình, chủ thấy tất cả;
- *   - cho AI đọc (≤ 20 tệp), xác nhận, đọc chi tiết, lưu vào hồ sơ dự án, nhận kết quả: chỉ chủ;
+ *   - cho AI đọc (≤ 20 tệp), xác nhận, đọc chi tiết, ghi phiếu giao hàng, lưu vào hồ sơ dự án, nhận kết quả: chỉ chủ;
  *   - bỏ: chủ (mọi trạng thái), người tải (khi tệp chưa được xử lý).
  *
  * Action ghi trả `ActionResult` (không ném) để lý do từ chối hiện được ở production.
@@ -23,7 +23,7 @@ import { detailReaderFor, queueDetailRead } from "./detail-read";
 import { saveItemToProjectRecords, type RecordHandoffResult } from "./handoff-record";
 import { confirmItem, confirmPayloadSchema, type ConfirmOutcome } from "./inbox-confirm";
 import { ingestInboxResults } from "./inbox-ingest";
-import { inboxReadDisabledReason, itemErrorMessage, runInboxAction, toItemId, type ActionResult } from "./inbox-action-support";
+import { inboxReadDisabledReason, itemErrorMessage, payloadErrorMessage, runInboxAction, toItemId, type ActionResult } from "./inbox-action-support";
 import { notifyOwnerOfUpload } from "./inbox-notify";
 import { listOwnerItems, listUploaderItems, type OwnerItemView, type UploaderItemView } from "./inbox-queries";
 import { discardInboxItem as discardItem } from "./inbox-store";
@@ -35,6 +35,8 @@ import type { Proposal } from "./proposal-resolve";
 import { prisma } from "@/lib/prisma";
 import { MAX_READ_BATCH } from "./inbox-types";
 import { saveInboxFile } from "./inbox-upload";
+import { commitDeliveryItem, deliveryCommitSchema, type DeliveryCommitResult } from "./delivery-commit";
+import { revalidateDeliveryViews } from "@/lib/vat-tu-ncc/delivery-lines-tx";
 
 const LOG_TAG = "hop-tep-ai";
 
@@ -211,6 +213,26 @@ export async function requestDetailRead(itemId: number): Promise<ActionResult> {
     await queueDetailRead(id, userId);
     revalidateInbox(id);
     return {};
+  });
+}
+
+/**
+ * Ghi phiếu giao hàng đã duyệt vào sổ phiếu ngày của NCC (cả phiếu một transaction). Có dòng trùng chưa tick xác
+ * nhận thì không ghi gì và trả danh sách trùng. Chỉ chủ.
+ */
+export async function commitDeliverySlip(itemId: number, payload: unknown): Promise<ActionResult<DeliveryCommitResult>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const parsed = deliveryCommitSchema.safeParse(payload);
+    if (!parsed.success) throw new Error(payloadErrorMessage(parsed.error, "Dữ liệu phiếu không hợp lệ — tải lại trang"));
+    const result = await commitDeliveryItem(id, userId, parsed.data);
+    if (result.committed) {
+      revalidateInbox(id);
+      revalidateDeliveryViews(result.supplierId);
+    }
+    return result;
   });
 }
 

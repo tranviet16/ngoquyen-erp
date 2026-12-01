@@ -13,6 +13,7 @@ import { prisma } from "@/lib/prisma";
 import { SPOOL_ROOT } from "@/lib/ai-spool/spool-paths";
 import { hasPendingJobs } from "@/lib/ai-spool/spool-store";
 import { readingState } from "./inbox-store";
+import { detailReadDocTypes } from "./detail-read";
 import { MAX_READ_ATTEMPTS, XLSX_MIME, type DocType, type HandoffKind, type InboxStatus } from "./inbox-types";
 import type { Proposal } from "./proposal-resolve";
 
@@ -61,6 +62,7 @@ export function handoffHref(itemId: number, kind: string | null, handoff: Prisma
   if (kind === "project_record" && projectId && num(h.contractId)) return `/du-an/${projectId}/hop-dong/${num(h.contractId)}`;
   if (kind === "import_run" && num(h.importRunId)) return `/admin/import/${num(h.importRunId)}`;
   if (kind === "contract_scan" && projectId && num(h.contractId)) return `/du-an/${projectId}/hop-dong/${num(h.contractId)}`;
+  if (kind === "deliveries" && projectId && num(h.supplierId)) return `/vat-tu-ncc/${num(h.supplierId)}/ngay?projectId=${projectId}`;
   return kind ? `/hop-tep-ai/${itemId}` : null;
 }
 
@@ -175,6 +177,8 @@ export interface OwnerCardModel {
   suppliers: { id: number; name: string }[];
   contractors: { id: number; name: string }[];
   entityNames: Record<number, string>;
+  /** Loại tài liệu có bước đọc chi tiết (nhãn nút xác nhận). */
+  detailReadTypes: DocType[];
 }
 
 export async function getOwnerCard(itemId: number): Promise<OwnerCardModel | null> {
@@ -210,5 +214,6 @@ export async function getOwnerCard(itemId: number): Promise<OwnerCardModel | nul
     suppliers,
     contractors,
     entityNames: Object.fromEntries(entities.map((e) => [e.id, e.name])),
+    detailReadTypes: detailReadDocTypes(),
   };
 }

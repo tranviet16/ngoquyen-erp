@@ -3,7 +3,7 @@
  * lời trên thẻ (kể cả "Không có trong danh sách" = null). Server kiểm lại mọi id với ERP rồi định tuyến:
  *
  *   - hóa đơn → `handOffInvoice` (sang luồng duyệt PR #46, cần dự án và PDF);
- *   - loại có bước đọc chi tiết (phase 5–7) → lưu `confirmed`, xếp việc đọc chi tiết;
+ *   - loại có bước đọc chi tiết (phiếu giao hàng cần thêm NCC) → lưu `confirmed`, xếp việc đọc chi tiết;
  *   - loại khác → bàn giao "chỉ tóm tắt" (`summary_only`); "Lưu vào hồ sơ dự án" là bước riêng.
  *
  * Không phải file "use server"; quyền (chủ) do server action kiểm.
@@ -152,6 +152,10 @@ export async function confirmItem(itemId: number, ownerId: string, payload: Conf
   }
   if (detailReaderFor(payload.docType)) {
     if (payload.projectId === null) throw new Error("Cần chọn dự án trước khi cho AI đọc chi tiết");
+    // Phiếu giao hàng ghi vào sổ phiếu ngày của một NCC: phải chọn NCC trong danh mục trước khi đọc chi tiết.
+    if (payload.docType === "delivery_slip" && (payload.counterpartyRole !== "supplier" || payload.counterpartyId === null)) {
+      throw new Error("Phiếu giao hàng cần chọn nhà cung cấp trong danh mục");
+    }
     await recordConfirmation(itemId, ownerId, confirmed);
     await queueDetailRead(itemId, ownerId);
     return { kind: "detail_read" };

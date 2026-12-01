@@ -247,6 +247,14 @@ describe("module release entrypoint contract", () => {
       "lib/hop-tep-ai/contract-rank.ts",
       "lib/hop-tep-ai/handoff-contract.ts",
       "lib/hop-tep-ai/inbox-scan-attach.ts",
+      // Phiếu giao hàng: đọc chi tiết, bản nháp, kiểm trùng, ghi cả phiếu; phần ghi dòng dùng chung với nhập tay.
+      "lib/vat-tu-ncc/delivery-lines-tx.ts",
+      "lib/hop-tep-ai/extract/delivery-extract-schema.ts",
+      "lib/hop-tep-ai/extract/delivery-extract-prompt.ts",
+      "lib/hop-tep-ai/delivery-draft.ts",
+      "lib/hop-tep-ai/delivery-duplicates.ts",
+      "lib/hop-tep-ai/delivery-commit.ts",
+      "lib/hop-tep-ai/delivery-review-data.ts",
     ]) {
       expect(source(path), path).not.toMatch(/^\s*["']use server["'];/);
     }
