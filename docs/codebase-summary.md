@@ -394,30 +394,30 @@ Use constants, not string literals, for type safety.
 
 ### Bulk Permission Updates
 
-Matrix editor uses transaction with 100-row batching:
+Matrix editor writes in batches of 100, each batch one array transaction inside `bypassAudit`, then one `writeAuditLog` row per change:
 
 ```typescript
-await db.$transaction(
-  permissionUpdates.reduce((acc, batch) => [
-    ...acc,
-    ...batch.slice(0, 100).map(update => /* upsert or delete */),
-  ], []),
-  { maxWait: 5000, timeout: 30000 }
+await bypassAudit(() =>
+  db.$transaction(
+    batch.map(update => /* upsert, or deleteMany for "default" */),
+  ),
 );
 ```
 
 ### Audit Logging (D2 Pattern)
 
-Revoke permissions with explicit audit log (Prisma middleware doesn't cover composite keys):
+Revoke permissions with an explicit audit log. The audit extension also covers tables without an `id` column (`recordId` = key values joined with `:`), so the action writes through `deleteMany` inside `bypassAudit` to avoid a second, automatic row:
 
 ```typescript
-const deleted = await db.modulePermission.delete({
-  where: { userId_moduleKey: { userId, moduleKey } },
-});
+await bypassAudit(() =>
+  db.modulePermission.deleteMany({ where: { userId, moduleKey } }),
+);
 await writeAuditLog({
-  action: "REVOKE_MODULE_PERMISSION",
+  tableName: "module_permissions",
+  recordId: `${userId}:${moduleKey}`,
+  action: "delete",
+  before: { level: existing.level },
   userId: adminId,
-  details: { userId, moduleKey, level: deleted.level },
 });
 ```
 

@@ -92,7 +92,11 @@ export async function updateModuleAvailability(
         }
         if (beforeStatus === change.status) continue;
 
-        await tx.moduleAvailability.update({
+        // updateMany, not update: a single-row update would also get an
+        // automatic audit row from lib/prisma.ts, written outside this
+        // transaction (a duplicate that survives a rollback). The row's
+        // existence was checked above in this same transaction.
+        await tx.moduleAvailability.updateMany({
           where: { moduleKey: change.moduleKey },
           data: { status: change.status },
         });
