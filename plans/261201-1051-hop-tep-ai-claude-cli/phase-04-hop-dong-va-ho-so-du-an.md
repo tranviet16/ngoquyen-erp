@@ -1,7 +1,7 @@
 ---
 phase: 4
 title: "Hợp đồng"
-status: pending
+status: in-progress
 priority: P2
 effort: "1d"
 dependencies: [2]
@@ -74,3 +74,18 @@ Bản scan hợp đồng trong hộp tệp được gắn vào một hồ sơ h�
 
 - **Gắn nhầm hợp đồng:** chủ chọn rõ ràng trên thẻ và mở được tệp ở tab mới. Gỡ bằng xóa mềm bản scan ngay trên trang hợp đồng.
 - **Rollback:** gỡ code của phase. Hồ sơ đã tạo là dữ liệu thường.
+
+## Implementation notes (2026-12-02)
+
+Code xong trên nhánh `feat/hop-tep-ai-hop-dong` (xếp chồng lên phase 3). Nghiệm thu 10 bản scan hợp đồng thật chờ máy đọc thật (phase 1).
+
+Lệch so với kế hoạch:
+
+- **Bước gắn tệp dùng chung** `inbox-scan-attach.ts` (`attachInboxScan`) cho cả hợp đồng và "Lưu vào hồ sơ dự án" (phase 2 dùng lại, test cũ vẫn xanh). Khóa trong `handoff` giữ tên `scanId` như phase 2 (kế hoạch ghi `attachmentId`). Chỉ nhận lại bản scan do chủ gắn sau lúc xác nhận (cùng tên, cùng cỡ) — hồ sơ có sẵn có thể đã có bản scan tay trùng tên.
+- **Xếp hạng** ở `contract-rank.ts` (thuần): đối tác đã xác nhận (NCC / đội / CĐT) hoặc tên in, số hợp đồng trong tên hồ sơ, ngày ký. `proposal-resolve.ts` không cần đổi.
+- **Không có guard `du-an` `edit` riêng:** chủ là admin; helper kiểm dự án còn và hồ sơ thuộc đúng dự án trong transaction.
+- Hồ sơ mới được kiểm `contractSchema` trước khung bàn giao (dữ liệu sai không ghi gì); giá trị tiền không lấy từ AI.
+
+Kiểm tra: `tsc`, eslint, unit, integration toàn bộ 44/45 tệp (316 test) + hộp tệp 48/48 sau sửa review trên Postgres tạm (5438), `risk:verify`, `next build` ngoài OneDrive. Review độc lập: `plans/reports/code-reviewer-261202-0110-hop-tep-ai-phase4-contract-review.md` — 0 Critical, 3 Medium đã sửa kèm test (mục Resolution).
+
+Còn lại: nghiệm thu 10 bản scan hợp đồng thật.
