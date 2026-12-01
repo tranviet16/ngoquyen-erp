@@ -1,7 +1,7 @@
 ---
 phase: 6
 title: "Nghiệm thu"
-status: pending
+status: in-progress
 priority: P2
 effort: "1.5d"
 dependencies: [2]
@@ -79,3 +79,31 @@ Biên bản nghiệm thu dạng PDF (≤ 10 trang) hoặc ảnh scan được AI
 
 - **Biên bản không có giá trị tiền:** người duyệt gõ số tiền, hoặc chỉ "Lưu vào hồ sơ dự án" mà không ghi dòng nào.
 - **Rollback:** gỡ code của phase. Dòng đã ghi xóa bằng trang nghiệm thu; nhận ra qua `note`.
+
+## Implementation notes (2026-12-02)
+
+Code xong trên nhánh `feat/hop-tep-ai-nghiem-thu` (xếp chồng lên phase 5). Nghiệm thu 10 biên bản thật chờ máy đọc thật (phase 1).
+
+Lệch so với kế hoạch:
+
+- **Thêm** `acceptance-review-data.ts` (dữ liệu trang duyệt). Hàm lõi là `commitAcceptanceItem`; `commitAcceptances` là tên server action. Phần kiểm trùng nằm luôn trong `acceptance-commit.ts`.
+- **Schema đọc chi tiết** thêm `projectText`, `totalAmountCdt` (so tổng) và `warnings`; khối lượng in được giữ ở ghi chú dòng ("KL: …") vì `ProjectAcceptance` không có cột khối lượng.
+- **Khóa advisory theo dự án** trong khung ghi (`hop-tep-ai:acceptance:<projectId>`): hai mục hộp tệp ghi cùng dự án chạy lần lượt, nên phép kiểm trùng không bị chen. Nhập tay (`createAcceptance`) không lấy khóa này — như trước.
+- **"Lưu vào hồ sơ dự án"** (`handoff-record.ts`, `inbox-scan-attach.ts`) nhận thêm loại bàn giao `acceptances` và `estimates` (cho phase 7): hồ sơ loại `acceptance` với nghiệm thu, `other` với dự toán, và loại bàn giao được giữ nguyên. Trang của tệp hiện link hồ sơ khi đã lưu.
+- **Biên bản không muốn ghi dòng** thì xác nhận là "Văn bản khác" rồi "Lưu vào hồ sơ dự án" (nút đó chỉ có sau khi bàn giao).
+- **Ngày nghiệm thu** ghi vào `acceptedAt` của mọi dòng; đợt và người nghiệm thu cũng ghi cho mọi dòng.
+
+Sau review (`plans/reports/code-reviewer-261202-0200-hop-tep-ai-phase6-acceptance-review.md`, mục Resolution):
+
+- **Biên bản với đội** (đối tác đã xác nhận là đội thi công): giá trị in điền vào giá trị nội bộ, giá trị CĐT để trống bắt buộc gõ (review H1).
+- **Kiểm trùng ở mọi hạng mục** (kế hoạch ghi cùng hạng mục): lần tải lại có thể chọn hạng mục khác.
+- **SL-DT không đọc bảng nghiệm thu** (view cũ đã bị bỏ ở migration `20260506150000`): giá trị CĐT chỉ đi vào số CĐT ở trang chi tiết hợp đồng. Bước nghiệm thu "SL-DT thay đổi đúng bằng tổng" không áp dụng; thay bằng "số CĐT ở trang hợp đồng tăng đúng bằng tổng giá trị CĐT các dòng vừa ghi".
+- **Thêm dòng** trên trang duyệt, và nút **"Không ghi dòng — chỉ giữ tóm tắt"** cho mọi tệp đã đọc chi tiết (phiếu, nghiệm thu) — đường "chỉ lưu vào hồ sơ dự án" của mục Risk.
+- **Ghi cần module `du-an` đã mở**; ngày nghiệm thu phải là ngày có thật; tiền tối đa 2 chữ số thập phân.
+- **Sửa lỗi có sẵn ở tab Nghiệm thu:** sửa nhanh trên lưới và hộp sửa làm mất ngày nghiệm thu, yêu cầu sửa và ghi chú (gồm dấu "Hộp tệp AI #id"); nay giữ nguyên.
+
+Câu hỏi còn mở cho chủ: dòng "Không đạt" có tính vào tổng CĐT không (trang hợp đồng đang cộng mọi dòng); số in trên biên bản trước hay sau VAT; biên bản với đội có nên đi đường này.
+
+Kiểm tra: `tsc`, eslint, unit (gồm `acceptance-draft.test.ts`); integration `du-an-acceptance-create` 3/3 (test hồi quy mới, xanh cả trước và sau khi tách) và `hop-tep-ai-acceptance` 10/10 (gồm trùng chen dưới khóa dự án, 100 dòng, biên bản với đội, chỉ giữ tóm tắt) trên Postgres tạm (5438); toàn bộ integration chạy lại trước khi commit; `risk:verify`; `next build` ngoài OneDrive.
+
+Còn lại: nghiệm thu 10 biên bản thật.

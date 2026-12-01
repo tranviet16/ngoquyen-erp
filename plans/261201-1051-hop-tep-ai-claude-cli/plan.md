@@ -44,7 +44,7 @@ ERP có một trang "Hộp tệp AI" để tải tệp lên. Chủ doanh nghiệ
 | 3 | [Excel theo mẫu import](./phase-03-excel-theo-mau-import.md) | In progress — code xong trên `feat/hop-tep-ai-excel` (xếp chồng lên phase 2); chờ nghiệm thu với workbook thật |
 | 4 | [Hợp đồng](./phase-04-hop-dong-va-ho-so-du-an.md) | In progress — code xong trên `feat/hop-tep-ai-hop-dong` (xếp chồng lên phase 3); chờ nghiệm thu với bản scan thật |
 | 5 | [Phiếu giao hàng](./phase-05-phieu-giao-hang.md) | In progress — code xong trên `feat/hop-tep-ai-phieu-giao` (xếp chồng lên phase 4); chờ nghiệm thu với phiếu thật |
-| 6 | [Nghiệm thu](./phase-06-nghiem-thu.md) | Pending |
+| 6 | [Nghiệm thu](./phase-06-nghiem-thu.md) | In progress — code xong trên `feat/hop-tep-ai-nghiem-thu` (xếp chồng lên phase 5); chờ nghiệm thu với biên bản thật |
 | 7 | [Dự toán](./phase-07-du-toan.md) | Pending |
 
 - Phase 1 làm trên nhánh PR #46 và merge trước.
