@@ -7,36 +7,34 @@ import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { paymentPlanSchema, type PaymentPlanInput } from "@/lib/sl-dt/schemas";
 
+// Writes here are single-row create/update/delete keyed by `id`, never upsert or *Many: the audit
+// extension in lib/prisma.ts records those automatically (one row per changed plan, with before and
+// after images) and rejects upsert/*Many outside bypassAudit().
+
 export async function upsertPaymentPlan(input: PaymentPlanInput) {
   await requireReleasedModuleRequest("sl-dt");
   await requireActiveAdmin();
   const data = paymentPlanSchema.parse(input);
 
-  await prisma.slDtPaymentPlan.upsert({
+  const fields = {
+    dot1Amount: new Prisma.Decimal(data.dot1Amount),
+    dot1Milestone: data.dot1Milestone ?? null,
+    dot2Amount: new Prisma.Decimal(data.dot2Amount),
+    dot2Milestone: data.dot2Milestone ?? null,
+    dot3Amount: new Prisma.Decimal(data.dot3Amount),
+    dot3Milestone: data.dot3Milestone ?? null,
+    dot4Amount: new Prisma.Decimal(data.dot4Amount),
+    dot4Milestone: data.dot4Milestone ?? null,
+  };
+  const existing = await prisma.slDtPaymentPlan.findUnique({
     where: { lotId: data.lotId },
-    update: {
-      dot1Amount: new Prisma.Decimal(data.dot1Amount),
-      dot1Milestone: data.dot1Milestone ?? null,
-      dot2Amount: new Prisma.Decimal(data.dot2Amount),
-      dot2Milestone: data.dot2Milestone ?? null,
-      dot3Amount: new Prisma.Decimal(data.dot3Amount),
-      dot3Milestone: data.dot3Milestone ?? null,
-      dot4Amount: new Prisma.Decimal(data.dot4Amount),
-      dot4Milestone: data.dot4Milestone ?? null,
-      updatedAt: new Date(),
-    },
-    create: {
-      lotId: data.lotId,
-      dot1Amount: new Prisma.Decimal(data.dot1Amount),
-      dot1Milestone: data.dot1Milestone ?? null,
-      dot2Amount: new Prisma.Decimal(data.dot2Amount),
-      dot2Milestone: data.dot2Milestone ?? null,
-      dot3Amount: new Prisma.Decimal(data.dot3Amount),
-      dot3Milestone: data.dot3Milestone ?? null,
-      dot4Amount: new Prisma.Decimal(data.dot4Amount),
-      dot4Milestone: data.dot4Milestone ?? null,
-    },
+    select: { id: true },
   });
+  if (existing) {
+    await prisma.slDtPaymentPlan.update({ where: { id: existing.id }, data: fields });
+  } else {
+    await prisma.slDtPaymentPlan.create({ data: { lotId: data.lotId, ...fields } });
+  }
 
   revalidatePath("/sl-dt/tien-do-nop-tien");
   revalidatePath("/sl-dt/chi-tieu");
@@ -84,7 +82,13 @@ export async function deletePaymentPlansByLot(lotIds: number[]) {
   await requireReleasedModuleRequest("sl-dt");
   await requireActiveAdmin();
   if (!lotIds.length) return;
-  await prisma.slDtPaymentPlan.deleteMany({ where: { lotId: { in: lotIds } } });
+  const plans = await prisma.slDtPaymentPlan.findMany({
+    where: { lotId: { in: lotIds } },
+    select: { id: true },
+  });
+  for (const { id } of plans) {
+    await prisma.slDtPaymentPlan.delete({ where: { id } });
+  }
   revalidatePath("/sl-dt/tien-do-nop-tien");
   revalidatePath("/sl-dt/chi-tieu");
 }
