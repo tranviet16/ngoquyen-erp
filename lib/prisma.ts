@@ -31,6 +31,7 @@ import { PrismaClient, Prisma } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { getCurrentUserId, isAuditBypassed } from "./async-context";
+import { auditRecordId } from "./audit-record-id";
 import { env } from "./env";
 
 // Models managed by Better Auth — skip auditing to avoid noise.
@@ -166,13 +167,13 @@ function createPrismaClient() {
         async create({ model, args, query }) {
           const result = await query(args);
           if (SKIP_AUDIT.has(model)) return result;
+          const recordId = auditRecordId(model, result);
+          if (recordId === null) return result;
           const userId = await resolveCurrentUserId();
-          const id = (result as Record<string, unknown>)?.id;
-          if (!id) return result;
           await writeAuditRow(base, {
             userId,
             tableName: model,
-            recordId: String(id),
+            recordId,
             action: "create",
             afterJson: result as Prisma.InputJsonValue,
           });
@@ -186,13 +187,13 @@ function createPrismaClient() {
             ? await safeReadBefore(base, model, where)
             : Prisma.JsonNull;
           const result = await query(args);
+          const recordId = auditRecordId(model, result);
+          if (recordId === null) return result;
           const userId = await resolveCurrentUserId();
-          const resultId = (result as Record<string, unknown>)?.id;
-          if (!resultId) return result;
           await writeAuditRow(base, {
             userId,
             tableName: model,
-            recordId: String(resultId),
+            recordId,
             action: "update",
             beforeJson: before,
             afterJson: result as Prisma.InputJsonValue,
@@ -207,13 +208,13 @@ function createPrismaClient() {
             ? await safeReadBefore(base, model, where)
             : Prisma.JsonNull;
           const result = await query(args);
+          const recordId = auditRecordId(model, result);
+          if (recordId === null) return result;
           const userId = await resolveCurrentUserId();
-          const resultId = (result as Record<string, unknown>)?.id;
-          if (!resultId) return result;
           await writeAuditRow(base, {
             userId,
             tableName: model,
-            recordId: String(resultId),
+            recordId,
             action: "delete",
             beforeJson: before,
           });

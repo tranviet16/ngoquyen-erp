@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   bypassAudit: vi.fn(),
   transaction: vi.fn(),
   findMany: vi.fn(),
-  update: vi.fn(),
+  updateMany: vi.fn(),
   auditCreate: vi.fn(),
   assertModuleReleased: vi.fn(),
 }));
@@ -32,11 +32,11 @@ beforeEach(() => {
   mocks.bypassAudit.mockImplementation(async (callback: () => unknown) => callback());
   mocks.transaction.mockImplementation(async (callback: (tx: unknown) => unknown) =>
     callback({
-      moduleAvailability: { findMany: mocks.findMany, update: mocks.update },
+      moduleAvailability: { findMany: mocks.findMany, updateMany: mocks.updateMany },
       auditLog: { create: mocks.auditCreate },
     }),
   );
-  mocks.update.mockResolvedValue(undefined);
+  mocks.updateMany.mockResolvedValue({ count: 1 });
   mocks.auditCreate.mockResolvedValue(undefined);
 });
 
@@ -95,7 +95,7 @@ describe("module availability action", () => {
       isolationLevel: "Serializable",
     });
     expect(mocks.findMany).toHaveBeenCalledOnce();
-    expect(mocks.update).toHaveBeenCalledWith({
+    expect(mocks.updateMany).toHaveBeenCalledWith({
       where: { moduleKey: "du-an" },
       data: { status: "development" },
     });
@@ -119,7 +119,7 @@ describe("module availability action", () => {
       updateModuleAvailability([{ moduleKey: "du-an", status: "ready", previousStatus: "ready" }]),
     ).resolves.toEqual({ updated: 0 });
 
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
     expect(mocks.auditCreate).not.toHaveBeenCalled();
   });
 
@@ -158,7 +158,7 @@ describe("module availability action", () => {
       ]),
     ).rejects.toThrow(/đã thay đổi|da thay doi/);
 
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
     expect(mocks.auditCreate).not.toHaveBeenCalled();
   });
 });

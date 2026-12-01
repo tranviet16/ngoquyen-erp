@@ -408,16 +408,18 @@ await db.$transaction(
 
 ### Audit Logging (D2 Pattern)
 
-Revoke permissions with explicit audit log (Prisma middleware doesn't cover composite keys):
+Revoke permissions with an explicit audit log. The audit extension also covers tables without an `id` column (`recordId` = key values joined with `:`), so the action writes through `deleteMany` inside `bypassAudit` to avoid a second, automatic row:
 
 ```typescript
-const deleted = await db.modulePermission.delete({
-  where: { userId_moduleKey: { userId, moduleKey } },
-});
+await bypassAudit(() =>
+  db.modulePermission.deleteMany({ where: { userId, moduleKey } }),
+);
 await writeAuditLog({
-  action: "REVOKE_MODULE_PERMISSION",
+  tableName: "module_permissions",
+  recordId: `${userId}:${moduleKey}`,
+  action: "delete",
+  before: { level: existing.level },
   userId: adminId,
-  details: { userId, moduleKey, level: deleted.level },
 });
 ```
 
