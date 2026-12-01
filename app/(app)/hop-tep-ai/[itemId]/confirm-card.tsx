@@ -1,0 +1,129 @@
+"use client";
+
+/**
+ * Thẻ xác nhận của chủ cho một tệp đã có đề xuất. Không có "xác nhận nhanh": dự án luôn được hỏi (trừ khi gợi ý
+ * của người tải trùng lựa chọn của AI), đối tác được hỏi khi khớp 0 hoặc nhiều kết quả; mọi câu hỏi phải được trả
+ * lời trước khi gửi. Chủ thể lấy theo dự án, chỉ cảnh báo khi bên mua trên giấy khác.
+ */
+
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import type { OwnerCardModel } from "@/lib/hop-tep-ai/inbox-queries";
+import type { Proposal } from "@/lib/hop-tep-ai/proposal-resolve";
+import { confirmInboxItem } from "@/lib/hop-tep-ai/inbox-service";
+import { DOC_TYPE_LABELS, DOC_TYPES, type DocType } from "@/lib/hop-tep-ai/inbox-types";
+import { answerValue, ChoiceQuestion, type ChoiceAnswer } from "./choice-question";
+import { ProposalFacts } from "./proposal-facts";
+
+type ConfirmableType = Exclude<DocType, "unreadable">;
+const CONFIRMABLE = DOC_TYPES.filter((t): t is ConfirmableType => t !== "unreadable");
+
+type Role = Proposal["counterparty"]["role"];
+const ROLES: Role[] = ["supplier", "contractor", "owner", "none"];
+const ROLE_LABELS: Record<Role, string> = { supplier: "Nhà cung cấp", contractor: "Đội thi công", owner: "Chủ đầu tư", none: "Không có đối tác" };
+
+const initialAnswer = (p: { question: boolean; suggestedId: number | null }): ChoiceAnswer =>
+  !p.question && p.suggestedId !== null ? { mode: "option", id: p.suggestedId } : undefined;
+
+export function ConfirmCard({ card }: { card: OwnerCardModel }) {
+  const proposal = card.proposal!;
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [docType, setDocType] = useState<ConfirmableType | "">(proposal.docType === "unreadable" ? "" : proposal.docType);
+  const [project, setProject] = useState<ChoiceAnswer>(initialAnswer(proposal.project));
+  const aiRole = proposal.counterparty.role;
+  const [role, setRole] = useState<Role>(aiRole);
+  const [party, setParty] = useState<ChoiceAnswer>(initialAnswer(proposal.counterparty));
+  const hasParty = role === "supplier" || role === "contractor";
+  // Gợi ý của AI chỉ dùng khi chủ giữ nguyên vai trò AI đọc; đổi vai trò thì chọn trong cả danh sách.
+  const sameRole = role === aiRole;
+  const partyList = role === "supplier" ? card.suppliers : card.contractors;
+
+  const projectOptions = useMemo(() => card.projects.map((p) => ({ id: p.id, label: `${p.code} — ${p.name}` })), [card.projects]);
+  const projectId = answerValue(project);
+  const chosen = card.projects.find((p) => p.id === projectId) ?? null;
+  const aiEntity = proposal.entity.aiId;
+  const entityWarning = chosen && aiEntity !== null && chosen.entityId !== null && chosen.entityId !== aiEntity
+    ? `Bên mua trên giấy có vẻ là «${card.entityNames[aiEntity] ?? `#${aiEntity}`}», khác chủ thể của dự án («${chosen.entityName ?? "—"}»).`
+    : null;
+  const counterpartyId = hasParty ? answerValue(party) : null;
+
+  const problems: string[] = [];
+  if (!docType) problems.push("chọn loại tài liệu");
+  if (projectId === undefined) problems.push("trả lời câu hỏi dự án");
+  if (hasParty && counterpartyId === undefined) problems.push("trả lời câu hỏi đối tác");
+  if (docType === "invoice" && projectId === null) problems.push("hóa đơn cần một dự án");
+  if (docType === "invoice" && card.mimeType !== "application/pdf") problems.push("chỉ hóa đơn PDF mới chuyển được sang Sổ hóa đơn");
+
+  function submit() {
+    if (problems.length > 0 || !docType || projectId === undefined || counterpartyId === undefined) return;
+    start(async () => {
+      const res = await confirmInboxItem(card.id, { docType, projectId, counterpartyRole: role, counterpartyId });
+      if (!res.ok) {
+        setResult({ ok: false, text: res.message });
+        return;
+      }
+      const o = res.outcome;
+      setResult({
+        ok: true,
+        text: o.kind === "invoice"
+          ? (o.queued ? "Đã chuyển sang Sổ hóa đơn và xếp cho máy đọc chi tiết." : o.message ?? "Đã chuyển sang Sổ hóa đơn.")
+          : o.kind === "detail_read" ? "Đã xác nhận và xếp cho máy đọc chi tiết." : "Đã xác nhận — tệp giữ bản tóm tắt.",
+      });
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="space-y-4 rounded-lg border p-4">
+      <ProposalFacts proposal={proposal} />
+      <label className="block space-y-1 text-sm">
+        <span className="font-medium">Loại tài liệu</span>
+        <select className="block w-full rounded-md border bg-background px-2 py-1.5" value={docType} onChange={(e) => setDocType(e.target.value as ConfirmableType | "")}>
+          <option value="">— chọn —</option>
+          {CONFIRMABLE.map((t) => <option key={t} value={t}>{DOC_TYPE_LABELS[t]}</option>)}
+        </select>
+      </label>
+      <ChoiceQuestion label="Dự án" question={proposal.project.question} optionIds={proposal.project.optionIds} all={projectOptions} value={project} onChange={setProject} />
+      {chosen && (
+        <p className="text-sm">
+          Chủ thể: <span className="font-medium">{chosen.entityName ?? "(dự án chưa gắn chủ thể)"}</span>
+          {entityWarning && <span className="block text-amber-800">{entityWarning}</span>}
+        </p>
+      )}
+      <label className="block space-y-1 text-sm">
+        <span className="font-medium">Đối tác trên giấy là</span>
+        <select
+          className="block w-full rounded-md border bg-background px-2 py-1.5"
+          value={role}
+          onChange={(e) => {
+            const next = e.target.value as Role;
+            setRole(next);
+            setParty(next === aiRole ? initialAnswer(proposal.counterparty) : undefined);
+          }}
+        >
+          {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}{r === aiRole ? " (AI đọc)" : ""}</option>)}
+        </select>
+      </label>
+      {hasParty && (
+        <ChoiceQuestion
+          label={role === "supplier" ? "Nhà cung cấp" : "Đội thi công"}
+          question={sameRole ? proposal.counterparty.question : true}
+          optionIds={sameRole ? proposal.counterparty.optionIds : []}
+          all={partyList.map((c) => ({ id: c.id, label: c.name }))}
+          value={party}
+          onChange={setParty}
+        />
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" onClick={submit} disabled={pending || problems.length > 0}>
+          {docType === "invoice" ? "Xác nhận và cho AI đọc chi tiết" : "Xác nhận"}
+        </Button>
+        {problems.length > 0 && <span className="text-sm text-muted-foreground">Cần {problems.join(", ")}.</span>}
+      </div>
+      {result && <p role="status" className={result.ok ? "text-sm text-emerald-700" : "text-sm text-destructive"}>{result.text}</p>}
+    </div>
+  );
+}

@@ -96,6 +96,18 @@ const API_RISK_MANIFEST: readonly RiskManifestRecord[] = [
     recovery: standardRecovery,
   },
   {
+    id: "api-hop-tep-ai-file",
+    kind: "api-route",
+    path: "app/api/hop-tep-ai/[itemId]/file/route.ts",
+    operation: "GET",
+    tier: "P0",
+    dataClassification: "confidential",
+    owners: { technical: "application", business: "operations", release: "release" },
+    authorization: { reference: "hop-tep-ai file opened only by the business owner or its uploader (others get 404), audited", status: "defined" },
+    requiredTests: ["allow", "deny", "cross-scope", "audit", "recovery"],
+    recovery: standardRecovery,
+  },
+  {
     id: "api-notification-list",
     kind: "api-route",
     path: "app/api/notifications/route.ts",

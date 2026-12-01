@@ -50,6 +50,15 @@ From the 11/2026 cutover (`plans/261124-0448-production-release-train/`), produc
 - **Smoke test:** upload one PDF, let the owner read it, open its review page, then **discard** it. Do not commit anything to the ledger.
 - **Rollback:** set `AI_READ_MODE=off` (or `api`), or go back to the previous image. Keep the schema: the old code ignores the new table and the nullable column. Lines already committed from PDFs are normal ledger lines; to remove them, undo each invoice on its review page before switching images. Never restore a dump to roll this feature back — that discards every ERP change made after the dump. Restore a dump only if the migration itself breaks the schema.
 
+### AI file box (Hộp tệp AI)
+
+`/hop-tep-ai` lets staff upload any document and the owner have the CLI worker classify it and hand it to the right module. It uses the same `AI_READ_MODE`, `AI_OWNER_USER_ID` and spool as above, and only reads in `cli` mode (uploads work in every mode).
+
+- **Release:** manual backup first (as above), then `npx prisma migrate deploy` — migration `20261201120000_hop_tep_ai` adds the table `ai_inbox_files` and registers the module as `development`. Only admins see it until an admin switches it to `ready` on the module release page; then grant `hop-tep-ai` `create` to the staff who upload (no role default is set).
+- **Files:** stored under `UPLOAD_DIR/ai-inbox/` (same mount and nightly `-UploadsDir` backup as the invoice PDFs). Files up to 20 MB; Excel files are stored but never opened.
+- **Smoke test:** as a staff account upload one PDF; as the owner have the AI read it, open its card, confirm it as "Văn bản khác" with a test project, then **discard** it from the box. Do not save it to the project records.
+- **Kill switch / rollback:** set the module back to `development` (staff lose access at once) or set `AI_READ_MODE=off`. Keep the table; drop it only while it is empty (rollback SQL at the top of the migration). Rows already handed off are ordinary rows of the target module (invoice PDFs, project records).
+
 ## Previous Windows host deployment (admin-pc, until the 11/2026 cutover)
 
 The active instance is private to the Tailscale network:

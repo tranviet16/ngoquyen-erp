@@ -44,6 +44,9 @@ model User {
   invoicePdfsUploaded  ProjectInvoicePdf[] @relation("ProjectInvoicePdfUploader")
   invoicePdfsCommitted ProjectInvoicePdf[] @relation("ProjectInvoicePdfCommitter")
 
+  aiInboxFilesUploaded  AiInboxFile[] @relation("AiInboxFileUploader")
+  aiInboxFilesConfirmed AiInboxFile[] @relation("AiInboxFileConfirmer")
+
   deptAccess    UserDeptAccess[] @relation("UserAccess")
   accessGranted UserDeptAccess[] @relation("AccessGranter")
 
@@ -305,6 +308,8 @@ model Project {
   cdtInvoices ProjectCdtInvoice[]
 
   invoicePdfs ProjectInvoicePdf[]
+
+  aiInboxHints AiInboxFile[]
 
   // Partial unique enforced via raw SQL: projects_code_active_unique WHERE "deletedAt" IS NULL
   @@index([code])
@@ -851,6 +856,50 @@ model ProjectInvoicePdf {
   @@index([uploaderId])
   @@index([supplierId])
   @@map("project_invoice_pdfs")
+}
+
+// Hộp tệp AI: một dòng = một tệp nhân viên tải lên. Chủ doanh nghiệp cho AI phân loại (stage `classify`), xác nhận
+// đề xuất, rồi bàn giao sang module đích (`handoff`). Trạng thái, giai đoạn, loại bàn giao, cỡ tệp, MIME: CHECK (raw SQL).
+model AiInboxFile {
+  id              Int       @id @default(autoincrement())
+  uploaderId      String
+  filename        String
+  storedPath      String    @unique
+  mimeType        String // application/pdf | image/jpeg | image/png | xlsx
+  sizeBytes       Int // 1..20971520
+  fileSha256      String    @db.Char(64)
+  note            String? // ≤ 200 ký tự, của người tải lên
+  hintProjectId   Int?
+  // uploaded | reading | proposed | extracting | extracted | handed_off | discarded
+  status          String    @default("uploaded")
+  stage           String    @default("classify") // classify | extract
+  readAttempts    Int       @default(0) // 0..3, đặt lại khi sang stage mới
+  readStartedAt   DateTime?
+  readError       String?
+  aiModel         String?
+  aiPromptVersion String?
+  aiRequestId     String?
+  aiStopReason    String?
+  aiUsage         Json?
+  proposal        Json? // chỉ ghi khi còn NULL
+  confirmed       Json?
+  extraction      Json? // chỉ ghi khi còn NULL
+  handoff         Json?
+  handoffKind     String?
+  confirmedById   String?
+  confirmedAt     DateTime?
+  discardedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  uploader    User     @relation("AiInboxFileUploader", fields: [uploaderId], references: [id])
+  confirmedBy User?    @relation("AiInboxFileConfirmer", fields: [confirmedById], references: [id])
+  hintProject Project? @relation(fields: [hintProjectId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([uploaderId, createdAt])
+  @@index([fileSha256])
+  @@map("ai_inbox_files")
 }
 
 // Một dòng thực tế nhập (thành tiền gồm VAT), gắn đầu mối.
