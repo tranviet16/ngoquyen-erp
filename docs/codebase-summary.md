@@ -394,15 +394,13 @@ Use constants, not string literals, for type safety.
 
 ### Bulk Permission Updates
 
-Matrix editor uses transaction with 100-row batching:
+Matrix editor writes in batches of 100, each batch one array transaction inside `bypassAudit`, then one `writeAuditLog` row per change:
 
 ```typescript
-await db.$transaction(
-  permissionUpdates.reduce((acc, batch) => [
-    ...acc,
-    ...batch.slice(0, 100).map(update => /* upsert or delete */),
-  ], []),
-  { maxWait: 5000, timeout: 30000 }
+await bypassAudit(() =>
+  db.$transaction(
+    batch.map(update => /* upsert, or deleteMany for "default" */),
+  ),
 );
 ```
 

@@ -212,6 +212,8 @@ await writeAuditLog({
 
 **Audit Middleware Note:** the `$extends` audit extension (`lib/prisma.ts`) also audits single-row `create` / `update` / `delete` on tables without an `id` column. Its `recordId` is the key value, or the composite key values joined with `:` in `@@id` order (`lib/audit-record-id.ts`). The permission actions write their own audit row, so they use `upsert` / `deleteMany` inside `bypassAudit`, which the extension does not audit. A single-row `delete` there would add a second row, written outside any transaction.
 
+`bypassAudit` only unlocks `createMany` / `updateMany` / `deleteMany` / `upsert`; single-row `create` / `update` / `delete` are audited even inside it. The automatic audit row is written on a separate connection: it survives a rollback of the caller's interactive transaction, and its before-image is the last committed state. Code that writes its own audit row inside a transaction must therefore write through the bulk forms (see `updateModuleAvailability`). Automatic rows carry the model name as `tableName` (`ModulePermission`); the permission actions' manual rows use the table name (`module_permissions`), so a history query over both must match both names.
+
 ## ProjectPermission Override Logic (D3)
 
 For the `du-an` module, `ProjectPermission` rows take precedence over `ProjectGrantAll`. Example scenario:
@@ -285,7 +287,6 @@ await db.$transaction(
           : db.modulePermission.upsert({ ... })
       ),
     ], []),
-  { maxWait: 5000, timeout: 30000 }
 );
 ```
 

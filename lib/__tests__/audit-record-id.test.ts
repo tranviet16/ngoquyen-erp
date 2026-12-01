@@ -3,10 +3,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { auditRecordId, NON_ID_PRIMARY_KEYS } from "@/lib/audit-record-id";
 
+function readSchema(): string {
+  return readFileSync(join(process.cwd(), "prisma/schema.prisma"), "utf8").replace(/\r\n/g, "\n");
+}
+
 /** Primary-key columns of every model in prisma/schema.prisma, in key order. */
-function primaryKeysFromSchema(): Map<string, string[]> {
-  const schema = readFileSync(join(process.cwd(), "prisma/schema.prisma"), "utf8")
-    .replace(/\r\n/g, "\n");
+function primaryKeysFromSchema(schema: string): Map<string, string[]> {
   const keys = new Map<string, string[]>();
   for (const [, model, body] of schema.matchAll(/^model (\w+) \{\n([\s\S]*?)^\}/gm)) {
     const compound = body.match(/^\s*@@id\(\[([^\]]+)\]/m);
@@ -20,7 +22,10 @@ function primaryKeysFromSchema(): Map<string, string[]> {
 
 describe("auditRecordId", () => {
   it("lists exactly the schema models whose primary key is not `id`", () => {
-    const fromSchema = primaryKeysFromSchema();
+    const schema = readSchema();
+    const fromSchema = primaryKeysFromSchema(schema);
+    // Every `model X` header must be parsed; a header the parser misses would hide its key.
+    expect(fromSchema.size).toBe(schema.match(/^model\s+\w+/gm)?.length);
     expect(fromSchema.size).toBeGreaterThan(0);
     for (const [model, fields] of fromSchema) {
       expect(fields.length, `${model} has no primary key`).toBeGreaterThan(0);

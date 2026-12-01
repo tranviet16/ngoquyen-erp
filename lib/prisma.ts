@@ -18,13 +18,21 @@
  * a bypassAudit(() => ...) AsyncLocalStorage scope, forcing the caller to
  * make a conscious decision (and to also write the audit row manually).
  *
- * Transaction guarantee: audit log writes are performed inside a
- * base.$transaction([...]) call. If the audit insert fails the error is logged
- * and re-thrown, rolling back the session (in interactive tx form). Note:
- * because the mutation query() is called first (before the audit tx), a crash
- * between the two would leave the mutation committed — this is a known
- * limitation of Prisma's $extends query intercept pattern. Full atomicity
- * requires the caller to use an explicit interactive transaction.
+ * bypassAudit() only unlocks those bulk forms. Single-row create / update /
+ * delete are audited even inside bypassAudit(), so code that writes its own
+ * audit row must use the bulk forms, or the record gets two audit rows.
+ *
+ * Transactions: the before-image read and the audit insert run on `base`, a
+ * separate connection, never inside the caller's interactive transaction.
+ * - If the audit insert fails the error is re-thrown, so an interactive
+ *   transaction around the write rolls back with it.
+ * - The reverse does not hold: when that transaction rolls back for another
+ *   reason, the audit row is already committed and stays.
+ * - The before-image is the last committed state, so it misses changes made
+ *   earlier in the same transaction.
+ * - Outside a transaction, a crash between the mutation and the audit insert
+ *   leaves the mutation committed without an audit row — a known limitation of
+ *   Prisma's $extends query intercept pattern.
  */
 
 import { PrismaClient, Prisma } from "@prisma/client";

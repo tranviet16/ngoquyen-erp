@@ -24,8 +24,11 @@ export const NON_ID_PRIMARY_KEYS: Partial<Record<Prisma.ModelName, readonly stri
  * The `recordId` for an audited row: its `id`, or for the models above the
  * primary-key value(s) joined with ":" in key order. A single-column key gives
  * the bare value (ProjectSettings → "42"); a composite key gives e.g.
- * "user-1:du-an" — the format the permission actions already use in their
- * manual audit rows, so one key reads the same in both.
+ * "user-1:du-an" — the same recordId format the permission actions use in
+ * their manual audit rows. The tableName differs, though: automatic rows carry
+ * the model name (`ModulePermission`), manual rows the table name
+ * (`module_permissions`), and RolePermission's manual rows use the role id
+ * alone. A history query over both kinds must match both names.
  *
  * Returns null when the row lacks a key part (for example a `select` that left
  * it out); the caller then writes no audit row, as it always has for a missing
