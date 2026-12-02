@@ -14,6 +14,7 @@ import { OperationsHero } from "./_components/operations-hero";
 import { PriorityQueueCard } from "./_components/priority-queue-card";
 import { TaskListCard } from "./_components/task-list-card";
 import { WorkflowOverviewCard } from "./_components/workflow-overview-card";
+import { BUSINESS_TIME_ZONE } from "@/lib/ledger/business-date";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,7 @@ const MODULE_SHORTCUTS: ReadonlyArray<Shortcut & { key: ModuleKey }> = [
 
 function formatToday(): string {
   return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: BUSINESS_TIME_ZONE,
     weekday: "long",
     day: "2-digit",
     month: "2-digit",

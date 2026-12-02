@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { createRoundAction, deleteRoundAction } from "../actions";
 import type { PaymentCategory, RoundStatus } from "@/lib/payment/payment-service";
+import { BUSINESS_TIME_ZONE } from "@/lib/ledger/business-date";
 
 export const CATEGORY_LABEL: Record<PaymentCategory, string> = {
   vat_tu: "Vật tư",
@@ -135,7 +136,7 @@ export function RoundListClient({ initialRounds, initialFilter, canCreate, edita
                 <td className="px-3 py-2">{r.createdBy?.name ?? "—"}</td>
                 <td className="px-3 py-2 text-right">{r._count.items}</td>
                 <td className="px-3 py-2">
-                  {new Date(r.createdAt).toLocaleDateString("vi-VN")}
+                  {new Date(r.createdAt).toLocaleDateString("vi-VN", { timeZone: BUSINESS_TIME_ZONE })}
                 </td>
                 <td className="px-3 py-2">
                   <div className="flex items-center justify-end gap-3">

@@ -5,6 +5,7 @@ import { SortableTableHead } from "@/components/sortable-table/sortable-table-he
 import { useSortableRows, type SortableColumn } from "@/components/sortable-table/use-sortable-rows";
 import type { SemanticKind } from "@/lib/table/semantic-compare";
 import type { ImportMapping, MappingValue } from "@/lib/import/adapters/adapter-types";
+import { BUSINESS_TIME_ZONE } from "@/lib/ledger/business-date";
 
 /** Số tiền đồng (làm tròn), "—" khi không có. */
 export function fmt(n: number | null | undefined): string {
@@ -47,7 +48,7 @@ export function AckBox({ code, draft, setValue, editable, acks, label = "Xác nh
       <span className={checked ? "text-green-700 dark:text-green-300" : "text-amber-700 dark:text-amber-300"}>{label}</span>
       {saved && checked && (
         <span className="text-muted-foreground">
-          ({saved.ackedBy}, {new Date(saved.ackedAt).toLocaleString("vi-VN")})
+          ({saved.ackedBy}, {new Date(saved.ackedAt).toLocaleString("vi-VN", { timeZone: BUSINESS_TIME_ZONE })})
         </span>
       )}
     </label>
