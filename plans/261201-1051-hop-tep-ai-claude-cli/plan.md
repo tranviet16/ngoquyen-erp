@@ -39,13 +39,13 @@ ERP có một trang "Hộp tệp AI" để tải tệp lên. Chủ doanh nghiệ
 
 | # | Phase | Status |
 |---|-------|--------|
-| 1 | [Worker CLI và làm lại PR #46](./phase-01-worker-cli-va-pr46.md) | In progress — code app + worker xong (1.1, 1.2), PR #46; chờ bước máy 1.0, nghiệm thu và merge |
-| 2 | [Hộp tệp AI và định tuyến](./phase-02-hop-tep-ai-va-dinh-tuyen.md) | In progress — code xong, PR #52 trên `feat/hop-tep-ai` (xếp chồng lên #46); chờ nghiệm thu với máy đọc thật |
-| 3 | [Excel theo mẫu import](./phase-03-excel-theo-mau-import.md) | In progress — code xong, PR #53 trên `feat/hop-tep-ai-excel` (xếp chồng lên #52); chờ nghiệm thu với workbook thật |
-| 4 | [Hợp đồng](./phase-04-hop-dong-va-ho-so-du-an.md) | In progress — code xong, PR #54 trên `feat/hop-tep-ai-hop-dong` (xếp chồng lên #53); chờ nghiệm thu với bản scan thật |
-| 5 | [Phiếu giao hàng](./phase-05-phieu-giao-hang.md) | In progress — code xong, PR #55 trên `feat/hop-tep-ai-phieu-giao` (xếp chồng lên #54); chờ nghiệm thu với phiếu thật |
-| 6 | [Nghiệm thu](./phase-06-nghiem-thu.md) | In progress — code xong, PR #56 trên `feat/hop-tep-ai-nghiem-thu` (xếp chồng lên #55); chờ nghiệm thu với biên bản thật |
-| 7 | [Dự toán](./phase-07-du-toan.md) | In progress — code xong, PR #57 trên `feat/hop-tep-ai-du-toan` (xếp chồng lên #56); chờ nghiệm thu với dự toán thật |
+| 1 | [Worker CLI và làm lại PR #46](./phase-01-worker-cli-va-pr46.md) | In progress — PR #46 đã merge và phát hành (AI tắt); chờ bước máy 1.0 và nghiệm thu |
+| 2 | [Hộp tệp AI và định tuyến](./phase-02-hop-tep-ai-va-dinh-tuyen.md) | In progress — #52 đã merge và phát hành (AI tắt); chờ nghiệm thu với máy đọc thật |
+| 3 | [Excel theo mẫu import](./phase-03-excel-theo-mau-import.md) | In progress — #53 đã merge và phát hành (AI tắt); chờ nghiệm thu với workbook thật |
+| 4 | [Hợp đồng](./phase-04-hop-dong-va-ho-so-du-an.md) | In progress — #54 đã merge và phát hành (AI tắt); chờ nghiệm thu với bản scan thật |
+| 5 | [Phiếu giao hàng](./phase-05-phieu-giao-hang.md) | In progress — #55 đã merge và phát hành (AI tắt); chờ nghiệm thu với phiếu thật |
+| 6 | [Nghiệm thu](./phase-06-nghiem-thu.md) | In progress — #56 đã merge và phát hành (AI tắt); chờ nghiệm thu với biên bản thật |
+| 7 | [Dự toán](./phase-07-du-toan.md) | In progress — #57 đã merge và phát hành (AI tắt); chờ nghiệm thu với dự toán thật |
 
 - Phase 1 làm trên nhánh PR #46 và merge trước.
 - Phase 2 dựng phần lõi dùng chung: bước đọc chi tiết, `stored-file`, khung bàn giao, "Lưu vào hồ sơ dự án".
@@ -54,6 +54,13 @@ ERP có một trang "Hộp tệp AI" để tải tệp lên. Chủ doanh nghiệ
 ### Trạng thái 2026-12-02
 
 Code của cả 7 phase xong, mỗi phase một PR **xếp chồng** (không phải từ `main` như dự kiến, vì phase sau dùng phần lõi của phase trước): #46 → #52 (phase 2) → #53 (3) → #54 (4) → #55 (5) → #56 (6) → #57 (7). Merge theo đúng thứ tự đó, bằng **merge commit, không squash** (squash #46 làm các PR phía trên conflict). Repo không tự xóa nhánh sau khi merge nên GitHub không tự đổi base: merge xong một PR thì đổi base PR kế tiếp sang `main` (`gh pr edit <số> --base main`). Lần deploy production đầu tiên sau khi #46 vào `main` phải tạo thư mục và đặt `AI_SPOOL_HOST_DIR` trước, vì compose từ chối khởi động khi thiếu biến này, kể cả khi `AI_READ_MODE=off` (`docs/operations/deploy.md`). Mỗi phase có review độc lập (báo cáo trong `reports/`, mục Resolution) và ghi chú triển khai trong file phase.
+
+**Đã merge và phát hành (2026-12-02).** Chủ chọn merge trước cổng máy và nghiệm thu.
+
+- Chồng PR được gộp từ trên xuống (#57 → … → #52) vào nhánh #46. #46 vào `main` sau một vòng CI xanh, thay cho việc đổi base từng PR.
+- Production chạy `c954258` từ 08:53, có cả #59: sửa `.dockerignore`, vì không có nó image không build được.
+- AI tắt; module `hop-tep-ai` ở `development`; nút "Nhập từ PDF" hiện với nhân viên có quyền `create` ở Dự án.
+- Chi tiết: [báo cáo triển khai](./reports/trien-khai-production-hop-tep-ai.md).
 
 Còn lại — việc của chủ, cần máy VIETPC:
 
