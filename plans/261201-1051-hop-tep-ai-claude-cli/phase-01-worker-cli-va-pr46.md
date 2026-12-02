@@ -264,7 +264,7 @@ Rollback: đặt `AI_READ_MODE=off` (hoặc `api`) và tắt task. Phase này kh
 
 ## Implementation notes (2026-12-01)
 
-**Xong (chưa commit, trên `feat/nhap-hoa-don-pdf-ai` đã merge `main`):** 1.1 phía app và 1.2 phía worker; runbook `docs/operations/ai-worker.md`; compose, backup `/XJ`, docs. Kiểm: `tsc`, eslint, unit (2.268), integration hai tệp hóa đơn trên Postgres tạm 5438 (25/25) và cả bộ (39/40, tệp còn lại đỏ do máy tải nặng, chạy riêng 11/11), `risk:verify`, `next build` ngoài OneDrive. Review: `../reports/code-reviewer-261201-1917-ai-cli-worker-phase1-review.md` (H1–H3, M1–M2, M4–M5 đã sửa).
+**Xong (đã commit và push lên PR #46, nhánh `feat/nhap-hoa-don-pdf-ai` đã merge `main`):** 1.1 phía app và 1.2 phía worker; runbook `docs/operations/ai-worker.md`; compose, backup `/XJ`, docs. Kiểm: `tsc`, eslint, unit (2.268), integration hai tệp hóa đơn trên Postgres tạm 5438 (25/25) và cả bộ (39/40, tệp còn lại đỏ do máy tải nặng, chạy riêng 11/11), `risk:verify`, `next build` ngoài OneDrive. Review: `../reports/code-reviewer-261201-1917-ai-cli-worker-phase1-review.md` (H1–H3, M1–M2, M4–M5 đã sửa).
 
 **Chưa làm — cần chủ doanh nghiệp:**
 - 1.0 trên máy VIETPC: tài khoản `nq-ai-worker`, thư mục spool, cài `claude.exe` + Node kèm hash, `install-ai-worker.ps1`, `claude setup-token` + `-SetToken`, probe (runbook mục "Probe"). Ghi `reports/probe-may-vietpc.md`.

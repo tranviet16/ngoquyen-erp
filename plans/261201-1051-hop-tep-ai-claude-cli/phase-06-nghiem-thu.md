@@ -82,7 +82,7 @@ Biên bản nghiệm thu dạng PDF (≤ 10 trang) hoặc ảnh scan được AI
 
 ## Implementation notes (2026-12-02)
 
-Code xong trên nhánh `feat/hop-tep-ai-nghiem-thu` (xếp chồng lên phase 5). Nghiệm thu 10 biên bản thật chờ máy đọc thật (phase 1).
+Code xong trên nhánh `feat/hop-tep-ai-nghiem-thu` (xếp chồng lên phase 5), PR #56. Nghiệm thu 10 biên bản thật chờ máy đọc thật (phase 1).
 
 Lệch so với kế hoạch:
 

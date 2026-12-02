@@ -80,7 +80,7 @@ Dự toán dạng PDF (≤ 10 trang, ≤ 300 dòng) hoặc ảnh scan được A
 
 ## Implementation notes (2026-12-02)
 
-Code xong trên nhánh `feat/hop-tep-ai-du-toan` (xếp chồng lên phase 6). Nghiệm thu 5 dự toán PDF thật chờ máy đọc thật (phase 1).
+Code xong trên nhánh `feat/hop-tep-ai-du-toan` (xếp chồng lên phase 6), PR #57. Nghiệm thu 5 dự toán PDF thật chờ máy đọc thật (phase 1).
 
 Áp dụng sẵn từ review phase 5–6: kiểm dự án trên dòng đã khóa, kiểm module `du-an` đã mở, giới hạn chữ số thập phân (KL 4, ĐG 2), câu báo lỗi có số dòng, thêm / bỏ dòng, nút "Không ghi dòng — chỉ giữ tóm tắt".
 
