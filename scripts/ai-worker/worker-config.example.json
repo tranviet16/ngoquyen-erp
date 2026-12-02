@@ -1,0 +1,12 @@
+{
+  "spoolDir": "C:\\Users\\tranv\\.ngoquyen-prod\\ai-spool",
+  "claudeExe": "C:\\Users\\nq-ai-worker\\.local\\bin\\claude.exe",
+  "expectedCliVersion": "2.1.333",
+  "workRoot": "C:\\Users\\nq-ai-worker\\AppData\\Local\\nq-ai",
+  "timeoutSec": 300,
+  "maxBudgetUsd": 1,
+  "maxTurns": 8,
+  "useSafeMode": true,
+  "useRestricted": true,
+  "maxRunMinutes": 50
+}

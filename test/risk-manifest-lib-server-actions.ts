@@ -39,6 +39,7 @@ export const LIB_SERVER_ACTION_RISK_MANIFEST: readonly RiskManifestRecord[] = [
   action("lib-dt-hd-tt-counterparty", "lib/du-an/dt-hd-tt/counterparty-service.ts", "P1", "operations", defined("du-an module access by level scoped to the record's project")),
   action("lib-dt-hd-tt-group-code", "lib/du-an/dt-hd-tt/group-code-service.ts", "P1", "operations", defined("du-an module access by level scoped to the record's project")),
   action("lib-dt-hd-tt-invoice", "lib/du-an/dt-hd-tt/invoice-service.ts", "P1", "operations", defined("du-an module access by level scoped to the record's project")),
+  action("lib-dt-hd-tt-invoice-pdf", "lib/du-an/dt-hd-tt/invoice-pdf-service.ts", "P1", "operations", defined("du-an module access by level scoped to the PDF row's project: read to list, review and sync, create to upload, read with AI, commit and discard, edit to undo a committed invoice")),
   action("lib-dt-hd-tt-payment", "lib/du-an/dt-hd-tt/payment-service.ts", "P1", "operations", defined("du-an module access by level scoped to the record's project")),
   action("lib-dt-hd-tt-receipt", "lib/du-an/dt-hd-tt/receipt-service.ts", "P1", "operations", defined("du-an module access by level scoped to the record's project")),
   action("lib-dt-hd-tt-report", "lib/du-an/dt-hd-tt/report-service.ts", "P1", "operations", defined("du-an module read access scoped to the requested project")),
@@ -49,6 +50,8 @@ export const LIB_SERVER_ACTION_RISK_MANIFEST: readonly RiskManifestRecord[] = [
   action("lib-master-project", "lib/master-data/project-service.ts", "P1", "administration", defined("master-data module read access; administrator-only writes")),
   action("lib-master-quick-create", "lib/master-data/quick-create-actions.ts", "P1", "administration", defined("master-data module access; administrator-only quick create")),
   action("lib-master-supplier", "lib/master-data/supplier-service.ts", "P1", "administration", defined("master-data module read access; administrator-only writes")),
+  // Hộp tệp AI
+  action("lib-hop-tep-ai-inbox", "lib/hop-tep-ai/inbox-service.ts", "P1", "operations", defined("hop-tep-ai module create access to upload and read access to list; every AI read, confirm, hand-off and sync also requires the AI owner (AI_OWNER_USER_ID, an active administrator); an uploader may discard only their own file")),
   // Tài chính
   action("lib-finance-journal", "lib/tai-chinh/journal-service.ts", "P0", "finance", defined("tai-chinh module read access; administrator-only writes, bulk upserts, bulk deletes, and auto-labelling")),
   action("lib-finance-pr-adjustment", "lib/tai-chinh/pr-adjustment-service.ts", "P0", "finance", defined("tai-chinh module read access; administrator-only writes, including bulk delete of imported adjustments")),

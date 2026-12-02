@@ -26,12 +26,39 @@ From the 11/2026 cutover (`plans/261124-0448-production-release-train/`), produc
 
 - **Backups:**
   - `scripts/backup-erp-vietpc.ps1` runs nightly from Task Scheduler. It writes `pg_dump -Fc` with SHA-256 to `C:\Users\tranv\ngoquyen-prod-backups\` and a verified copy to admin-pc over Tailscale, kept 30 days.
+  - Pass `-UploadsDir <UPLOAD_HOST_DIR>` so the uploads folder (contract scans, task attachments, invoice PDFs) is also copied to `<BackupDir>\uploads` and `<OffsiteDir>\uploads`. The copy only adds and updates, never deletes at the destination, and is checked file by file. It runs after the dump and logs its own `UPLOADS OK` / `UPLOADS FAILED` line; a failure exits 2 without touching the dump.
   - Check `backup.log` there after each change.
 - **Monitoring:** Uptime Kuma on admin-pc watches `http://vietpc:3001/api/health` for `"status":"ok"`, and the app reports to the GlitchTip on admin-pc.
 - **Keeping it up:**
   - VIETPC must stay on: no sleep on AC, Docker Desktop starts at login, the user stays logged in, and Windows Update active hours cover the working day.
   - After a restart, check that both containers are up and that `/api/health` is ok.
 - **If VIETPC fails:** restore the latest nightly dump on admin-pc and run the same release image there with admin-pc's address in `BETTER_AUTH_URL` / `TRUSTED_ORIGINS`.
+
+### Input invoices from PDF (AI reading)
+
+"Nhập từ PDF" in each project's Sổ hóa đơn lets staff upload invoice PDFs; only the owner (`AI_OWNER_USER_ID`) has the AI read them. Review, commit and undo never call the AI.
+
+- **Mode:** `AI_READ_MODE` in the production env file — `off` (default; empty or unknown values also mean `off`, and the ERP still starts), `cli` (the Claude Code CLI worker on this machine, see [ai-worker.md](./ai-worker.md)) or `api` (the Claude API key below, invoices only). Uploads and manual entry work in every mode.
+- **Owner:** `AI_OWNER_USER_ID` is the one user id allowed to trigger reads. It must be an active admin; it is checked on every use, so deactivating the account removes the right at once. Other admins cannot trigger reads.
+- **Spool (`cli`):** `AI_SPOOL_HOST_DIR` is mounted at `/data/ai-spool` (`AI_SPOOL_DIR`). It must be a separate folder, **outside** `UPLOAD_HOST_DIR` and outside OneDrive, and it is **not** backed up (it only holds transient jobs and results). The compose file refuses to start without it.
+- **Key (`api`):** `ANTHROPIC_API_KEY` in the production env file. Optional: missing or empty, the ERP starts normally and `api` reads are refused with a message. The compose file passes `ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"`. Never give it a `NEXT_PUBLIC_` prefix and never print it. Set a monthly spend limit on the key's workspace in the Anthropic Console. The code caps each read at one request with no retries, at most 3 reads per PDF, and refuses PDFs over 10 MB or about 60k input tokens.
+- **Limits (`cli`):** PDFs over 10 pages are refused before an attempt is counted; each run is capped with `--max-turns 8` and `--max-budget-usd 1`; one job at a time, 5-minute watchdog.
+- **Memory:** the ERP reads each PDF (up to 10 MB) fully into memory to count pages and queue it; consider a `mem_limit` on the app container (for example `2g`) so a burst cannot starve the database.
+- **Kill switch:** set `AI_READ_MODE=off` and recreate the container (`up -d --no-build`); in `cli` mode also disable the "NgoQuyen AI Worker" task. Everything else keeps working; PDFs and ledger lines already written stay.
+- **Files:** PDFs are stored under `UPLOAD_DIR/invoice-pdfs/<projectId>/` (the `UPLOAD_HOST_DIR` mount). Keep the mount on every recreate, and run the nightly backup with `-UploadsDir` (robocopy runs with `/XJ`, never following a junction).
+- **Release:** back up by hand with `scripts/backup-erp-vietpc.ps1 -UploadsDir <UPLOAD_HOST_DIR>` and check `backup.log`; `npx prisma migrate deploy` and `npx prisma migrate status` from the release checkout; create `AI_SPOOL_HOST_DIR` (ai-worker.md step 2); build; set `AI_READ_MODE=cli` only after the probe in ai-worker.md has passed.
+- **Smoke test:** upload one PDF, let the owner read it, open its review page, then **discard** it. Do not commit anything to the ledger.
+- **Rollback:** set `AI_READ_MODE=off` (or `api`), or go back to the previous image. Keep the schema: the old code ignores the new table and the nullable column. Lines already committed from PDFs are normal ledger lines; to remove them, undo each invoice on its review page before switching images. Never restore a dump to roll this feature back — that discards every ERP change made after the dump. Restore a dump only if the migration itself breaks the schema.
+
+### AI file box (Hộp tệp AI)
+
+`/hop-tep-ai` lets staff upload any document and the owner have the CLI worker classify it and hand it to the right module. It uses the same `AI_READ_MODE`, `AI_OWNER_USER_ID` and spool as above, and only reads in `cli` mode (uploads work in every mode).
+
+- **Release:** manual backup first (as above), then `npx prisma migrate deploy` — migration `20261201120000_hop_tep_ai` adds the table `ai_inbox_files` and registers the module as `development`. Only admins see it until an admin switches it to `ready` on the module release page; then grant `hop-tep-ai` `create` to the staff who upload (no role default is set).
+- **Files:** stored under `UPLOAD_DIR/ai-inbox/` (same mount and nightly `-UploadsDir` backup as the invoice PDFs). Files up to 20 MB. Excel files are never opened at upload; only when the owner runs "Nhận diện mẫu" (or sends one to the AI), and only after a zip check (≤ 50 MB unpacked, ≤ 500 entries, compression ratio ≤ 100) — then SheetJS reads the sheet names and the first 61 rows of each sheet. A matched template becomes an import preview run (`/admin/import/<runId>`), which needs `admin.import` released and the owner to be an active admin.
+- **Memory (recommended, owner's call):** Excel reading and import previews run inside the app container, on the same machine as the production Postgres, and the container has no memory limit. Consider `mem_limit: 2g` on the app service in `docker/docker-compose.erp-vietpc.yml` so one large workbook cannot starve the database.
+- **Smoke test:** as a staff account upload one PDF; as the owner have the AI read it, open its card, confirm it as "Văn bản khác" with a test project, then **discard** it from the box. Do not save it to the project records.
+- **Kill switch / rollback:** set the module back to `development` (staff lose access at once) or set `AI_READ_MODE=off`. Keep the table; drop it only while it is empty (rollback SQL at the top of the migration). Rows already handed off are ordinary rows of the target module (invoice PDFs, project records).
 
 ## Previous Windows host deployment (admin-pc, until the 11/2026 cutover)
 

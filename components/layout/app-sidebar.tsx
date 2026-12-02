@@ -43,6 +43,7 @@ const NAV_GROUPS: NavGroupSpec[] = [
       { label: "Phiếu phối hợp", href: "/van-hanh/phieu-phoi-hop", icon: "ClipboardList", moduleKey: "van-hanh.phieu-phoi-hop" },
       { label: "Hiệu suất", href: "/van-hanh/hieu-suat", icon: "TrendingUp", moduleKey: "van-hanh.hieu-suat" },
       { label: "Thông báo", href: "/thong-bao", icon: "Bell", moduleKey: "thong-bao" },
+      { label: "Hộp tệp AI", href: "/hop-tep-ai", icon: "FileText", moduleKey: "hop-tep-ai" },
     ],
   },
   {

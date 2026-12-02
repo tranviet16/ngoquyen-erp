@@ -16,6 +16,7 @@ import { hasDbErrorCode } from "@/lib/import/import-errors";
 import { runEntryAction, type ActionResult } from "./dt-hd-tt/entry-action-result";
 import { CONTRACT_NOT_FOUND } from "./contract-labels";
 import { contractSchema, type ContractInput } from "./schemas";
+import { contractFields } from "./contract-fields";
 
 const LOG_TAG = "du-an/hop-dong";
 const CHECK_VIOLATION = new Set(["23514"]);
@@ -42,67 +43,6 @@ export async function listContractorOptions(projectId: number): Promise<{ id: nu
   return prisma.contractor.findMany({ where: { deletedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } });
 }
 
-type ParsedContract = ReturnType<typeof contractSchema.parse>;
-type CurrentParty = { supplierId: number | null; contractorId: number | null } | null;
-
-function toDate(value: string | null | undefined): Date | null {
-  return value ? new Date(value) : null;
-}
-
-function trimOrNull(value: string | null | undefined): string | null {
-  const t = value?.trim();
-  return t ? t : null;
-}
-
-/**
- * Bộ trường ghi xuống DB (đủ mọi trường). Khóa đối tác suy từ `partyKind`; loại khác hợp đồng kinh tế
- * thì bộ ba đối tác về null. Gắn mới / đổi đối tác cần đối tác còn hiệu lực; giữ nguyên đối tác đã bị
- * xóa khỏi danh mục thì được. `partyName` trống → tên đối tác (CĐT: `Project.ownerInvestor`).
- */
-async function contractFields(data: ParsedContract, current: CurrentParty) {
-  const partyKind = data.docType === "contract" ? (data.partyKind ?? null) : null;
-  const supplierId = partyKind === "ncc" ? (data.supplierId ?? null) : null;
-  const contractorId = partyKind === "doi_thi_cong" ? (data.contractorId ?? null) : null;
-  let autoName: string | null = null;
-
-  if (supplierId != null) {
-    const s = await prisma.supplier.findUnique({ where: { id: supplierId }, select: { name: true, deletedAt: true } });
-    if (!s) throw new Error("NCC không còn trong danh mục — tải lại trang.");
-    if (s.deletedAt && supplierId !== current?.supplierId) {
-      throw new Error(`NCC «${s.name}» đã bị xóa khỏi danh mục — chọn NCC khác.`);
-    }
-    autoName = s.name;
-  }
-  if (contractorId != null) {
-    const c = await prisma.contractor.findUnique({ where: { id: contractorId }, select: { name: true, deletedAt: true } });
-    if (!c) throw new Error("Đội thi công không còn trong danh mục — tải lại trang.");
-    if (c.deletedAt && contractorId !== current?.contractorId) {
-      throw new Error(`Đội «${c.name}» đã bị xóa khỏi danh mục — chọn đội khác.`);
-    }
-    autoName = c.name;
-  }
-  if (partyKind === "cdt") {
-    const p = await prisma.project.findUnique({ where: { id: data.projectId }, select: { ownerInvestor: true } });
-    autoName = trimOrNull(p?.ownerInvestor);
-  }
-
-  return {
-    docName: data.docName,
-    docType: data.docType,
-    status: data.status,
-    partyKind,
-    supplierId,
-    contractorId,
-    partyName: partyKind !== null ? (autoName ?? trimOrNull(data.partyName)) : trimOrNull(data.partyName),
-    valueVnd: data.valueVnd ?? null,
-    valueTtVnd: data.docType === "contract" ? (data.valueTtVnd ?? null) : null,
-    signedDate: toDate(data.signedDate),
-    expiryDate: toDate(data.expiryDate),
-    storage: trimOrNull(data.storage),
-    note: trimOrNull(data.note),
-  };
-}
-
 /** Đổi lỗi ràng buộc DB sang câu tiếng Việt (lỗi Prisma không được `runAction` trả nguyên văn). */
 async function withConstraintMessages<T>(write: () => Promise<T>): Promise<T> {
   try {
@@ -125,7 +65,7 @@ export async function createContract(input: ContractInput): Promise<ActionResult
   return runEntryAction(LOG_TAG, async () => {
     await requireReleasedModuleRequest("du-an", { minLevel: "create", scope: { kind: "project", projectId: input.projectId } });
     const data = contractSchema.parse(input);
-    const fields = await contractFields(data, null);
+    const fields = await contractFields(prisma, data, null);
     const record = await withConstraintMessages(() =>
       // Không `select`: dòng audit tự ghi lưu nguyên bản ghi sau khi tạo / sửa.
       prisma.projectContract.create({ data: { projectId: data.projectId, ...fields } }),
@@ -144,7 +84,7 @@ export async function updateContract(id: number, input: ContractInput): Promise<
     if (!existing || existing.deletedAt || existing.projectId !== input.projectId) throw new Error(CONTRACT_NOT_FOUND);
     await requireReleasedModuleRequest("du-an", { minLevel: "edit", scope: { kind: "project", projectId: existing.projectId } });
     const data = contractSchema.parse({ ...input, projectId: existing.projectId });
-    const fields = await contractFields(data, existing);
+    const fields = await contractFields(prisma, data, existing);
     await withConstraintMessages(() =>
       prisma.projectContract.update({
         where: { id, projectId: existing.projectId },

@@ -24,7 +24,8 @@ const MAX_NAME_BYTES = 150;
 /** Câu báo lỗi kho lưu: cố định, không chứa đường dẫn; chi tiết (gồm đường dẫn) chỉ ghi log. */
 export const STORAGE_ERROR_MESSAGE = "Không lưu được tệp, liên hệ admin";
 
-async function storageCall<T>(what: string, fn: () => Promise<T>): Promise<T> {
+/** Gọi kho lưu; lỗi → ghi log chi tiết, ném câu cố định `STORAGE_ERROR_MESSAGE`. Dùng chung với PDF hóa đơn. */
+export async function storageCall<T>(what: string, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err) {

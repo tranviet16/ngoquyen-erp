@@ -17,6 +17,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   "thanh-toan": "Thanh toán",
   "van-hanh": "Vận hành",
   "thong-bao": "Thông báo",
+  "hop-tep-ai": "Hộp tệp AI",
   admin: "Quản trị",
   // Master data
   projects: "Dự án",

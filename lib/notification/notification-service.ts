@@ -11,7 +11,9 @@ export type NotificationType =
   | "task_assigned"
   | "task_status_changed"
   | "task_unassigned"
-  | "comment_mention";
+  | "comment_mention"
+  /** Hộp tệp AI: mỗi đợt nhân viên tải lên một thông báo cho chủ. */
+  | "hop_tep_ai_upload";
 
 type TxClient = Pick<typeof prisma, "notification">;
 
