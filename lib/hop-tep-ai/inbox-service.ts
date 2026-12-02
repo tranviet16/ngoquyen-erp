@@ -219,8 +219,9 @@ export async function requestDetailRead(itemId: number): Promise<ActionResult> {
 }
 
 /**
- * Ghi phiếu giao hàng đã duyệt vào sổ phiếu ngày của NCC (cả phiếu một transaction). Có dòng trùng chưa tick xác
- * nhận thì không ghi gì và trả danh sách trùng. Chỉ chủ.
+ * Ghi phiếu giao hàng đã duyệt vào sổ phiếu ngày của NCC, mỗi dòng vào ngày của nó, kèm dòng Thuế HĐ khi người duyệt
+ * chọn ghi thuế GTGT (cả phiếu một transaction). Có trường hợp trùng chưa tick xác nhận thì không ghi gì và trả danh
+ * sách trùng. Chỉ chủ.
  */
 export async function commitDeliverySlip(itemId: number, payload: unknown): Promise<ActionResult<DeliveryCommitResult>> {
   return runInboxAction(LOG_TAG, async () => {
@@ -233,6 +234,8 @@ export async function commitDeliverySlip(itemId: number, payload: unknown): Prom
     if (result.committed) {
       revalidateInbox(id);
       revalidateDeliveryViews(result.supplierId);
+      // Dòng Thuế HĐ: tab Thanh toán và đối chiếu của NCC (như đường nhập tay của Công nợ vật tư).
+      if (result.vatTransactionId !== null) revalidatePath(`/vat-tu-ncc/${result.supplierId}`, "layout");
     }
     return result;
   });

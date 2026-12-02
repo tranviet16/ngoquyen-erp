@@ -1,19 +1,23 @@
 /**
- * Bản nháp phiếu giao hàng cho trang duyệt, dựng từ kết quả AI chép như in:
+ * Bản nháp phiếu giao hàng (hoặc bảng kê / biên bản đối chiếu công nợ nhiều ngày) cho trang duyệt, dựng từ kết quả AI
+ * chép như in:
  *   - số đọc theo kiểu của phiếu: phiếu viết kiểu Anh (`12,800,000`) thì ô số được đổi sang kiểu Việt Nam kèm thông
  *     báo (`number-style.ts`); người duyệt luôn gõ kiểu Việt Nam (ô tiền ở chế độ nghiêm ngặt). Ngày và chữ không đọc
  *     được thì để trống và báo;
+ *   - mỗi dòng có ngày ghi riêng: ngày in ở ô ngày của dòng, ô trống thì lấy ngày của dòng trên, rồi ngày phiếu
+ *     (`lineDates`);
  *   - gợi ý vật tư trong danh mục khi tên in trùng gần đúng đúng một vật tư (`findSimilarNames`); AI không
  *     tạo vật tư mới;
- *   - kiểm số học (SL × ĐG ≈ thành tiền, tổng các dòng ≈ tổng in, gợi ý khi tổng in gồm VAT) và SL dễ đọc lệch 1000
- *     lần khi không có thành tiền để đối chiếu — chỉ cảnh báo;
+ *   - kiểm số học (SL × ĐG ≈ thành tiền; tổng các dòng ≈ tổng tiền hàng in, hoặc tổng in khi không in tổng tiền hàng;
+ *     tổng tiền hàng + thuế ≈ tổng cộng) và SL dễ đọc lệch 1000 lần khi không có thành tiền để đối chiếu — chỉ cảnh báo;
+ *   - thuế GTGT in trên tài liệu được giữ để người duyệt chọn ghi một dòng Thuế HĐ vào công nợ NCC;
  *   - ĐVT in khác ĐVT danh mục (sau khi coi "m³" = "m3" = "khối"…) thì chặn cho tới khi người duyệt tick đã đổi số.
  *
  * `lineProblems` là điều kiện chặn ghi, dùng chung cho trang duyệt và để kiểm bản sửa của người duyệt.
  * Module thuần, dùng được ở client và server.
  */
 
-import { parseDateText, parseNumberText } from "@/lib/du-an/dt-hd-tt/invoice-pdf/parse-vn-number";
+import { parseDateText, parseNumberText, todayInVietnam } from "@/lib/du-an/dt-hd-tt/invoice-pdf/parse-vn-number";
 import { findSimilarNames, normalizeRecordName } from "@/lib/master-data/name-match";
 import type { DeliveryExtractLine, DeliveryExtraction } from "./extract/delivery-extract-schema";
 import { chooseNumberStyle, numberStyleWarning, toVnNumberText, unreadableCount, type NumberStyle, type NumberStyleScore } from "./number-style";
@@ -36,6 +40,23 @@ export interface DraftLine {
   note: string;
   /** Người duyệt đã đổi SL / ĐG về ĐVT của danh mục khi ĐVT in khác (bỏ khi đổi vật tư). */
   unitConfirmed: boolean;
+  /** Ô ngày của dòng như in; null khi ô trống hoặc gộp với dòng trên. */
+  dateText: string | null;
+  /** Ngày ghi dòng (ISO), sửa được; "" khi chưa có. */
+  date: string;
+  /**
+   * Dòng đang lấy ngày của phiếu (không có ngày riêng, cũng không có dòng nào phía trên có): đổi ngày phiếu thì ngày
+   * dòng đổi theo. Người duyệt sửa ngày dòng thì thôi theo.
+   */
+  followsSlipDate: boolean;
+}
+
+/** Thuế GTGT in trên tài liệu. */
+export interface DraftVat {
+  /** Thuế suất như in ("8%"); "" khi không in. */
+  rateText: string;
+  /** Tiền thuế viết kiểu Việt Nam (đã đổi theo kiểu số của tài liệu); "" khi không in. */
+  amountText: string;
 }
 
 export interface DeliveryDraft {
@@ -47,7 +68,12 @@ export interface DeliveryDraft {
   /** Bên giao như in (đối chiếu với NCC đã chọn lúc xác nhận). */
   printedSupplierName: string | null;
   printedSupplierTaxCode: string | null;
+  /** Tổng tiền hàng trước thuế in trên tài liệu. */
+  printedSubtotal: number | null;
+  /** Tổng cộng in ở cuối tài liệu (đã gồm thuế nếu có). */
   printedTotal: number | null;
+  /** Thuế GTGT in trên tài liệu; null khi không in thuế suất lẫn tiền thuế. */
+  vat: DraftVat | null;
   lines: DraftLine[];
   warnings: string[];
 }
@@ -143,6 +169,72 @@ export function parseSlipDate(raw: string | null): string | null | "invalid" {
   return parsed === null || parsed === "invalid" ? parsed : parsed.iso;
 }
 
+/** Ô ngày của một dòng: như `parseSlipDate`, thêm "dd/mm" (không in năm) lấy năm `year`. */
+export function parseLineDate(raw: string | null | undefined, year: string): string | null | "invalid" {
+  const s = (raw ?? "").trim();
+  if (s === "") return null;
+  const short = /^(\d{1,2})[/.-](\d{1,2})$/.exec(s);
+  return parseSlipDate(short ? `${short[1]}/${short[2]}/${year}` : s);
+}
+
+/** Ngày ISO có thật dạng `YYYY-MM-DD` (đúng dạng ô chọn ngày trả về). */
+export function isIsoDate(s: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) && parseSlipDate(s) === s;
+}
+
+/** "2026-11-23" → "23/11/2026". */
+export function isoToDmy(iso: string): string {
+  const [year, month, day] = iso.split("-");
+  return `${day}/${month}/${year}`;
+}
+
+/** Ngày trong ghi chú dòng: dd/mm/yyyy, hoặc dd/mm (lấy năm của phiếu). */
+const NOTE_DATE = /(?<!\d)(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?![\d/])/g;
+
+/** Ngày có thật đầu tiên trong ghi chú dòng; null khi không có. */
+function noteDate(note: string, year: string): string | null {
+  for (const m of note.matchAll(NOTE_DATE)) {
+    const parsed = parseDateText(`${m[1]}/${m[2]}/${m[3] ?? year}`);
+    if (parsed !== null && parsed !== "invalid") return parsed.iso;
+  }
+  return null;
+}
+
+type LineDate = Pick<DraftLine, "dateText" | "date" | "followsSlipDate">;
+
+/**
+ * Ngày ghi của từng dòng. Dòng lấy ngày in ở ô ngày của chính nó; ô trống (bảng kê chỉ in ngày ở dòng đầu của mỗi
+ * ngày) thì lấy ngày của dòng trên; chưa có dòng nào có ngày thì lấy ngày phiếu; không có cả ngày phiếu thì "".
+ * "dd/mm" lấy năm của phiếu (không có ngày phiếu thì năm hiện tại ở Việt Nam). Ngày in không hiểu thì báo và coi như
+ * ô trống.
+ *
+ * Kết quả đọc cũ (v1) không có ô ngày của dòng mà chép ngày giao vào ghi chú: khi không dòng nào có ngày in, ngày tìm
+ * thấy trong ghi chú được dùng như ngày in của dòng, kèm cảnh báo kiểm lại các dòng có ngày khác ngày phiếu.
+ */
+function lineDates(lines: readonly DeliveryExtractLine[], slipDate: string | null, today: string): { dates: LineDate[]; warnings: string[] } {
+  const year = (slipDate ?? today).slice(0, 4);
+  const fromNotes = lines.every((l) => !l.date?.trim());
+  const warnings: string[] = [];
+  const fromNoteLines: number[] = [];
+  let previous: string | null = null;
+  const dates = lines.map((l, i): LineDate => {
+    const dateText = l.date?.trim() || null;
+    let own: string | null = null;
+    if (fromNotes) {
+      own = noteDate(l.note ?? "", year);
+      if (own !== null && own !== slipDate) fromNoteLines.push(i + 1);
+    } else {
+      const parsed = parseLineDate(dateText, year);
+      if (parsed === "invalid") warnings.push(`Không hiểu ngày in «${dateText}» ở dòng ${i + 1} — kiểm lại ngày của dòng.`);
+      else own = parsed;
+    }
+    if (own !== null) previous = own;
+    return { dateText, date: previous ?? slipDate ?? "", followsSlipDate: previous === null };
+  });
+  if (fromNoteLines.length > 0) warnings.push(`Ngày dòng ${formatLineRanges(fromNoteLines)} lấy từ ghi chú — kiểm lại`);
+  return { dates, warnings };
+}
+
 /** Vật tư gợi ý cho tên in: chỉ khi khớp gần đúng đúng một vật tư. */
 export function suggestItem(printedName: string, items: readonly CatalogItem[]): number | null {
   const matches = findSimilarNames(printedName, items);
@@ -172,28 +264,42 @@ function scoreLines(lines: readonly DeliveryExtractLine[], style: NumberStyle): 
   return [unreadable, mismatched];
 }
 
-export function buildDeliveryDraft(x: DeliveryExtraction, items: readonly CatalogItem[]): DeliveryDraft {
-  const date = parseSlipDate(x.date);
+/** Tiền in đọc theo kiểu số `style` của tài liệu; null khi không in hoặc không đọc được. */
+function printedMoney(raw: string | null | undefined, style: NumberStyle): number | null {
+  const n = parseNumberText(raw, style, MONEY);
+  return n === null || Number.isNaN(n) ? null : n;
+}
+
+/** `today` (ISO, giờ Việt Nam) chỉ để lấy năm cho ngày dòng "dd/mm" khi phiếu không có ngày. */
+export function buildDeliveryDraft(x: DeliveryExtraction, items: readonly CatalogItem[], today: string = todayInVietnam()): DeliveryDraft {
+  const parsedDate = parseSlipDate(x.date);
+  const date = parsedDate === "invalid" ? null : parsedDate;
   const warnings = [...x.warnings];
-  if (date === "invalid") warnings.push(`Không hiểu ngày in «${x.date}» — chọn ngày của phiếu.`);
+  if (parsedDate === "invalid") warnings.push(`Không hiểu ngày in «${x.date}» — chọn ngày của phiếu.`);
   const style = chooseNumberStyle((s) => scoreLines(x.lines, s));
   if (style === "en") warnings.push(numberStyleWarning("phiếu"));
-  const total = parseNumberText(x.totalAmount, style, MONEY);
+  const dated = lineDates(x.lines, date, today);
+  warnings.push(...dated.warnings);
+  const vatRateText = (x.vatRate ?? "").trim();
+  const vatAmountText = toVnNumberText(x.vatAmount, style, MONEY);
   return {
     slipNumber: (x.slipNumber ?? "").trim(),
-    date: date === "invalid" ? null : date,
+    date,
     dateText: x.date,
     receiverName: (x.receiverName ?? "").trim(),
     printedSupplierName: x.supplierName,
     printedSupplierTaxCode: x.supplierTaxCode,
-    printedTotal: total === null || Number.isNaN(total) ? null : total,
-    lines: x.lines.map((l) => ({
+    printedSubtotal: printedMoney(x.subtotal, style),
+    printedTotal: printedMoney(x.totalAmount, style),
+    vat: vatRateText || vatAmountText ? { rateText: vatRateText, amountText: vatAmountText } : null,
+    lines: x.lines.map((l, i) => ({
       printedName: l.name,
       printedUnit: l.unit,
       itemId: suggestItem(l.name, items),
       ...lineCells(l, style),
       note: (l.note ?? "").trim(),
       unitConfirmed: false,
+      ...dated.dates[i],
     })),
     warnings,
   };
@@ -231,6 +337,7 @@ export function lineProblems(l: DraftLine, items: ReadonlyMap<number, CatalogIte
   const p = parseLine(l);
   const problems: string[] = [];
   const item = l.itemId !== null ? items.get(l.itemId) : undefined;
+  if (!isIsoDate(l.date)) problems.push("chưa có ngày");
   if (l.itemId === null) problems.push("chưa gán vật tư");
   else if (!item) problems.push("vật tư không còn trong danh mục");
   if (p.qty === null) problems.push("thiếu số lượng");
@@ -273,49 +380,69 @@ export function lineTotal(l: DraftLine): number | null {
   return ok(p.amount) ? p.amount : p.qty * p.unitPrice;
 }
 
+/** Tổng in trên tài liệu để kiểm với các dòng. */
+export interface PrintedTotals {
+  /** Tổng tiền hàng trước thuế in trên tài liệu. */
+  subtotal: number | null;
+  /** Tổng cộng in (đã gồm thuế nếu có). */
+  total: number | null;
+  /** Tiền thuế GTGT đang có trên trang duyệt; null khi trống hoặc không đọc được. */
+  vat: number | null;
+}
+
 /**
- * Cảnh báo tổng: tổng các dòng khác tổng in ở cuối phiếu. Tổng in bằng tổng các dòng cộng VAT 5 / 8 / 10 % (trong dung
- * sai làm tròn) thì nói thêm phần chênh có thể là VAT.
+ * Cảnh báo tổng (người duyệt phải tick). Tổng các dòng so với tổng tiền hàng in khi tài liệu in tổng tiền hàng, không
+ * thì so với tổng cộng in — khi đó, tổng cộng bằng tổng các dòng cộng VAT 5 / 8 / 10 % (trong dung sai làm tròn) thì
+ * nói thêm phần chênh có thể là VAT. Có đủ tổng tiền hàng, thuế và tổng cộng thì kiểm thêm tổng tiền hàng + thuế =
+ * tổng cộng. Các câu nối bằng "; "; null khi không có gì lệch.
  */
-export function totalWarning(lines: readonly DraftLine[], printedTotal: number | null): string | null {
-  if (printedTotal === null) return null;
+export function totalWarning(lines: readonly DraftLine[], printed: PrintedTotals): string | null {
+  const parts: string[] = [];
   const totals = lines.map(lineTotal);
-  if (totals.some((t) => t === null)) return null;
-  const sum = totals.reduce<number>((a, t) => a + (t ?? 0), 0);
+  const sum = totals.some((t) => t === null) ? null : totals.reduce<number>((a, t) => a + (t ?? 0), 0);
   const tolerance = ROUNDING_TOLERANCE * Math.max(1, lines.length);
-  if (Math.abs(sum - printedTotal) <= tolerance) return null;
-  const mismatch = `Tổng các dòng ${formatPlain(sum)} khác tổng in ${formatPlain(printedTotal)}`;
-  const vat = VAT_PERCENTS.find((pct) => Math.abs(sum * (1 + pct / 100) - printedTotal) <= tolerance);
-  return vat === undefined ? mismatch : `${mismatch} — tổng in có thể gồm VAT ${vat}% = ${formatPlain(printedTotal - sum)}`;
+  if (sum !== null && printed.subtotal !== null) {
+    if (Math.abs(sum - printed.subtotal) > tolerance) {
+      parts.push(`Tổng các dòng ${formatPlain(sum)} khác tổng tiền hàng in ${formatPlain(printed.subtotal)}`);
+    }
+  } else if (sum !== null && printed.total !== null && Math.abs(sum - printed.total) > tolerance) {
+    const total = printed.total;
+    const mismatch = `Tổng các dòng ${formatPlain(sum)} khác tổng in ${formatPlain(total)}`;
+    const vat = VAT_PERCENTS.find((pct) => Math.abs(sum * (1 + pct / 100) - total) <= tolerance);
+    parts.push(vat === undefined ? mismatch : `${mismatch} — tổng in có thể gồm VAT ${vat}% = ${formatPlain(total - sum)}`);
+  }
+  if (printed.subtotal !== null && printed.vat !== null && printed.total !== null) {
+    const withVat = printed.subtotal + printed.vat;
+    if (Math.abs(withVat - printed.total) > ROUNDING_TOLERANCE) {
+      parts.push(
+        `Tổng tiền hàng in ${formatPlain(printed.subtotal)} + thuế ${formatPlain(printed.vat)} = ${formatPlain(withVat)}, khác tổng cộng in ${formatPlain(printed.total)}`,
+      );
+    }
+  }
+  return parts.length > 0 ? parts.join("; ") : null;
 }
 
-/** Ngày trong ghi chú dòng: dd/mm/yyyy, hoặc dd/mm (lấy năm của phiếu). */
-const NOTE_DATE = /(?<!\d)(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?![\d/])/g;
-
-/**
- * Số thứ tự (từ 1) các dòng có ghi chú chứa ngày khác ngày phiếu `slipDate` (ISO). Mọi dòng được ghi vào ngày của
- * phiếu, nên phiếu gom nhiều ngày giao cần người duyệt đồng ý trước khi ghi. Không có ngày phiếu thì không so.
- */
-export function noteDateMismatchLines(lines: readonly Pick<DraftLine, "note">[], slipDate: string | null): number[] {
-  if (!slipDate) return [];
-  const year = slipDate.slice(0, 4);
-  const lineNumbers: number[] = [];
-  lines.forEach((l, i) => {
-    const differs = [...l.note.matchAll(NOTE_DATE)].some((m) => {
-      const parsed = parseDateText(`${m[1]}/${m[2]}/${m[3] ?? year}`);
-      return parsed !== null && parsed !== "invalid" && parsed.iso !== slipDate;
-    });
-    if (differs) lineNumbers.push(i + 1);
-  });
-  return lineNumbers;
+/** Tiền gõ kiểu Việt Nam (ô tiền nghiêm ngặt); null khi trống hoặc không đọc được. */
+export function parseMoney(text: string): number | null {
+  const n = parseNumberText(text, "vn", MONEY);
+  return n === null || Number.isNaN(n) ? null : n;
 }
 
-/** Câu cần tick đồng ý khi có dòng ghi ngày khác ngày phiếu (`noteDateMismatchLines`); null khi không có. */
-export function noteDateWarning(lines: readonly Pick<DraftLine, "note">[], slipDate: string | null): string | null {
-  const lineNumbers = noteDateMismatchLines(lines, slipDate);
-  if (lineNumbers.length === 0 || !slipDate) return null;
-  const [year, month, day] = slipDate.split("-");
-  return `Dòng ${formatLineRanges(lineNumbers)} ghi ngày khác ngày phiếu; mọi dòng sẽ được ghi vào ngày ${day}/${month}/${year} — tick để đồng ý`;
+/** Số hóa đơn gợi ý cho dòng thuế khi chưa có hóa đơn GTGT thật: biên bản đối chiếu ngày của chứng từ. */
+export function vatInvoiceSuggestion(docDate: string): string {
+  return `BBĐC ${isoToDmy(docDate)}`;
+}
+
+/** Lý do chặn ghi dòng thuế GTGT khi người duyệt chọn ghi thuế vào công nợ NCC (rỗng = ghi được). */
+export function vatProblems(amountText: string, invoiceNo: string): string[] {
+  const problems: string[] = [];
+  const amount = parseNumberText(amountText, "vn", MONEY);
+  if (amount === null) problems.push("thiếu số thuế");
+  else if (Number.isNaN(amount)) problems.push(`không đọc được số thuế «${amountText}»`);
+  else if (amount <= 0) problems.push("số thuế phải > 0");
+  else if (decimalsOf(amountText) > MONEY_DECIMALS) problems.push(`số thuế tối đa ${MONEY_DECIMALS} chữ số thập phân`);
+  if (!invoiceNo.trim()) problems.push("chưa có số hóa đơn");
+  return problems;
 }
 
 /** Số dòng tăng dần → khoảng liên tiếp: [1, 2, 3, 5] → "1–3, 5". */

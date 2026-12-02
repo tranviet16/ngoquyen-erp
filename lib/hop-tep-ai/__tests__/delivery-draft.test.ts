@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildDeliveryDraft, lineProblems, lineTotal, lineWarnings, noteDateMismatchLines, noteDateWarning, parseLine, parseSlipDate, qtyAmbiguity,
-  slipDateWarning, suggestItem, taxCodeMismatch, totalWarning, unitKey, unitMismatch, type CatalogItem, type DraftLine,
+  buildDeliveryDraft, isIsoDate, isoToDmy, lineProblems, lineTotal, lineWarnings, parseLine, parseLineDate, parseMoney, parseSlipDate,
+  qtyAmbiguity, slipDateWarning, suggestItem, taxCodeMismatch, totalWarning, unitKey, unitMismatch, vatInvoiceSuggestion, vatProblems,
+  type CatalogItem, type DraftLine, type PrintedTotals,
 } from "../delivery-draft";
-import { deliveryExtractSchema, type DeliveryExtractLine, type DeliveryExtraction } from "../extract/delivery-extract-schema";
-import { buildDeliveryPrompt } from "../extract/delivery-extract-prompt";
+import {
+  DELIVERY_EXTRACT_JSON_SCHEMA, deliveryExtractSchema, type DeliveryExtractLine, type DeliveryExtraction,
+} from "../extract/delivery-extract-schema";
+import { buildDeliveryPrompt, DELIVERY_PROMPT_VERSION } from "../extract/delivery-extract-prompt";
 import { numberStyleWarning } from "../number-style";
 
 const items: CatalogItem[] = [
@@ -17,8 +20,10 @@ const ids = new Map(items.map((i) => [i.id, i]));
 
 const line = (over: Partial<DraftLine> = {}): DraftLine => ({
   printedName: "Xi măng PCB40", printedUnit: "tấn", itemId: 1, qtyText: "12,5", unitPriceText: "1.450.000", amountText: "18.125.000", note: "",
-  unitConfirmed: false, ...over,
+  unitConfirmed: false, dateText: null, date: "2026-11-20", followsSlipDate: true, ...over,
 });
+/** Chỉ so tổng in (như phiếu không in tổng tiền hàng và thuế). */
+const onlyTotal = (total: number | null): PrintedTotals => ({ subtotal: null, total, vat: null });
 
 const x = (over: Partial<DeliveryExtraction> = {}): DeliveryExtraction => ({
   slipNumber: " PX-01 ", date: "20/11/2026", supplierName: null, supplierTaxCode: null, projectText: null, receiverName: "A",
@@ -39,6 +44,34 @@ const enSlipLines = [
 const enSlipRest = enLine("Đá 4x6", "5,037.0", "15,000", "75,555,000");
 /** Gán vật tư cùng ĐVT (m3) cho mọi dòng, như người duyệt chọn trên trang. */
 const assigned = (lines: readonly DraftLine[]) => lines.map((l) => ({ ...l, itemId: 2 }));
+
+/**
+ * Biên bản đối chiếu công nợ 15/11–23/11/2026 như tài liệu thật đã gặp: ngày chỉ in ở dòng đầu của mỗi ngày, số kiểu
+ * Anh; cuối biên bản "Tổng 93,875,000", "Thuế VAT 8% 7,510,000", "Cộng tiền hàng 101,385,000", rồi dòng chuyển khoản
+ * và số còn lại (AI nêu trong warnings, không thành dòng).
+ */
+const reconLine = (date: string | null, name: string, qty: string, unitPrice: string, amount: string): DeliveryExtractLine => ({
+  name, unit: "m3", qty, unitPrice, amount, note: null, date,
+});
+const reconciliation = (over: Partial<DeliveryExtraction> = {}): DeliveryExtraction => ({
+  slipNumber: null, date: "23/11/2026", supplierName: "Đá Hòa Bình", supplierTaxCode: null, projectText: null, receiverName: null,
+  lines: [
+    reconLine("15/11", "Đá 1x2", "40.0", "320,000", "12,800,000"),
+    reconLine(null, "Cát vàng", "60.0", "80,000", "4,800,000"),
+    reconLine(null, "Cát đen", "16.0", "45,000", "720,000"),
+    reconLine("17/11", "Đá 1x2", "30.0", "320,000", "9,600,000"),
+    reconLine(null, "Cát vàng", "40.0", "80,000", "3,200,000"),
+    reconLine(null, "Đá 2x4", "10.0", "1,450,000", "14,500,000"),
+    reconLine("20/11", "Đá 1x2", "35.0", "320,000", "11,200,000"),
+    reconLine(null, "Cát vàng", "50.0", "80,000", "4,000,000"),
+    reconLine(null, "Đá 4x6", "10,000", "1,200", "12,000,000"),
+    reconLine("23/11/2026", "Đá 1x2", "40.0", "320,000", "12,800,000"),
+    reconLine(null, "Đá mạt", "127.0", "65,000", "8,255,000"),
+  ],
+  subtotal: "93,875,000", vatRate: "8%", vatAmount: "7,510,000", totalAmount: "101,385,000",
+  warnings: ["Ngày 14/11/2026 chuyển khoản 50,000,000", "Số tiền còn lại 51,385,000"],
+  ...over,
+});
 
 describe("delivery-draft", () => {
   it("ngày: ISO có thật, ngày kiểu Việt Nam, ngày không có thật", () => {
@@ -86,11 +119,11 @@ describe("delivery-draft", () => {
     const d = buildDeliveryDraft(x({ lines: [...enSlipLines, enSlipRest], totalAmount: "101,385,000", warnings: [] }), items);
     expect(d.warnings).toEqual([numberStyleWarning("phiếu")]);
     expect(d.lines[3]).toMatchObject({ qtyText: "5.037", unitPriceText: "15.000", amountText: "75.555.000" });
-    expect(totalWarning(d.lines, d.printedTotal)).toBe(
+    expect(totalWarning(d.lines, onlyTotal(d.printedTotal))).toBe(
       "Tổng các dòng 93.875.000 khác tổng in 101.385.000 — tổng in có thể gồm VAT 8% = 7.510.000",
     );
-    expect(totalWarning(d.lines, 93_875_000)).toBeNull();
-    expect(totalWarning(d.lines, 100_000_000)).not.toMatch(/VAT/);
+    expect(totalWarning(d.lines, onlyTotal(93_875_000))).toBeNull();
+    expect(totalWarning(d.lines, onlyTotal(100_000_000))).not.toMatch(/VAT/);
   });
 
   it("phiếu lẫn kiểu: SL «12,5» kiểu Việt Nam giữ nguyên, tiền kiểu Anh được đổi; phiếu kiểu Việt Nam không đổi gì", () => {
@@ -179,19 +212,119 @@ describe("delivery-draft", () => {
     expect(lineWarnings(line({ qtyText: "1.500", unitPriceText: "100.000", amountText: "150.000" }))).toHaveLength(2);
   });
 
-  it("ghi chú dòng mang ngày khác ngày phiếu: liệt kê dòng, cần tick đồng ý", () => {
-    const notes = (...ns: string[]) => ns.map((note) => ({ note }));
-    const multiDay = notes("15/11/2026", "giao 17/11", "20/11/2026", "", "xe 29C-123.45", "20/11 và 18/11/2026", "31/02/2026");
-    expect(noteDateMismatchLines(multiDay, "2026-11-20")).toEqual([1, 2, 6]);
-    expect(noteDateMismatchLines(notes("19/11"), "2025-11-19")).toEqual([]); // dd/mm lấy năm của phiếu
-    expect(noteDateMismatchLines(multiDay, null)).toEqual([]);
-    expect(noteDateWarning(notes("15/11/2026", "16/11/2026", "17/11/2026", "", "18/11"), "2026-11-20")).toBe(
-      "Dòng 1–3, 5 ghi ngày khác ngày phiếu; mọi dòng sẽ được ghi vào ngày 20/11/2026 — tick để đồng ý",
+  it("kết quả đọc v1 (không có ngày dòng, không có trường thuế) vẫn parse và dựng được; ngày trong ghi chú điền sẵn ngày dòng", () => {
+    // Đúng dạng đã lưu ở DB: không có khóa `date` ở dòng, không có subtotal / vatRate / vatAmount.
+    const stored: unknown = JSON.parse(JSON.stringify(x({
+      lines: [
+        enLine("Đá 1x2", "40.0", "320,000", "12,800,000", " 15/11/2026 "),
+        enLine("Cát vàng", "60.0", "80,000", "4,800,000", null),
+        enLine("Cát đen", "16.0", "45,000", "720,000", "giao 17/11, xe 29C-123.45"),
+        enLine("Đá 4x6", "2.0", "15,000", "30,000", "20/11/2026"),
+      ],
+    })));
+    const parsed = deliveryExtractSchema.safeParse(stored);
+    expect(parsed.success).toBe(true);
+    const d = buildDeliveryDraft(parsed.data!, items);
+    expect(d.lines.map((l) => [l.dateText, l.date, l.followsSlipDate])).toEqual([
+      [null, "2026-11-15", false],
+      [null, "2026-11-15", false],
+      [null, "2026-11-17", false],
+      [null, "2026-11-20", false],
+    ]);
+    // Dòng 4 ghi đúng ngày phiếu (20/11) nên không cần kiểm.
+    expect(d.warnings).toEqual(["mờ", numberStyleWarning("phiếu"), "Ngày dòng 1, 3 lấy từ ghi chú — kiểm lại"]);
+    expect(d).toMatchObject({ printedSubtotal: null, vat: null });
+
+    // Phiếu một ngày, ghi chú không có ngày: mọi dòng theo ngày phiếu, không cảnh báo thêm.
+    const plain = buildDeliveryDraft(x(), items);
+    expect(plain.lines[0]).toMatchObject({ dateText: null, date: "2026-11-20", followsSlipDate: true });
+    expect(plain.warnings).toEqual(["mờ"]);
+    // Ghi chú "dd/mm" lấy năm của phiếu.
+    const lastYear = buildDeliveryDraft(x({ date: "2025-11-30", lines: [{ ...x().lines[0], note: "giao 19/11" }] }), items);
+    expect(lastYear.lines[0].date).toBe("2025-11-19");
+  });
+
+  it("biên bản đối chiếu nhiều ngày: ngày điền xuống theo nhóm, dd/mm lấy năm của phiếu, thuế và tổng đọc kiểu Anh", () => {
+    const d = buildDeliveryDraft(reconciliation(), items);
+    expect(d.lines.map((l) => l.date)).toEqual([
+      "2026-11-15", "2026-11-15", "2026-11-15",
+      "2026-11-17", "2026-11-17", "2026-11-17",
+      "2026-11-20", "2026-11-20", "2026-11-20",
+      "2026-11-23", "2026-11-23",
+    ]);
+    expect(d.lines.map((l) => l.dateText)).toEqual(["15/11", null, null, "17/11", null, null, "20/11", null, null, "23/11/2026", null]);
+    expect(d.lines.every((l) => !l.followsSlipDate)).toBe(true);
+    expect(d.warnings).toEqual([...reconciliation().warnings, numberStyleWarning("phiếu")]);
+    expect(d).toMatchObject({ date: "2026-11-23", printedSubtotal: 93_875_000, printedTotal: 101_385_000, vat: { rateText: "8%", amountText: "7.510.000" } });
+    for (const l of assigned(d.lines)) expect(lineProblems(l, ids)).toEqual([]);
+    // Ghi chú có ngày không được dùng khi dòng đã có ô ngày.
+    const noted = buildDeliveryDraft(reconciliation({ lines: [{ ...reconciliation().lines[0], note: "17/11/2026" }] }), items);
+    expect(noted.lines[0].date).toBe("2026-11-15");
+  });
+
+  it("ngày dòng: dd/mm lấy năm của phiếu, không có ngày phiếu thì năm hiện tại; ngày in không hiểu thì lấy ngày dòng trên", () => {
+    expect(parseLineDate("15/11", "2025")).toBe("2025-11-15");
+    expect(parseLineDate(" 15.11 ", "2026")).toBe("2026-11-15");
+    expect(parseLineDate("15/11/2026", "2025")).toBe("2026-11-15");
+    expect(parseLineDate("2026-11-15", "2025")).toBe("2026-11-15");
+    expect(parseLineDate("31/02", "2026")).toBe("invalid");
+    expect(parseLineDate(null, "2026")).toBeNull();
+    expect(parseLineDate("  ", "2026")).toBeNull();
+    const one = (date: string | null) => reconLine(date, "Đá 1x2", "1", "100.000", "100.000");
+    expect(buildDeliveryDraft(x({ date: "30/11/2025", lines: [one("15/11")] }), items).lines[0].date).toBe("2025-11-15");
+    const undated = buildDeliveryDraft(x({ date: null, lines: [one("15/11"), one(null)] }), items, "2027-01-05");
+    expect(undated.lines.map((l) => l.date)).toEqual(["2027-11-15", "2027-11-15"]);
+    const bad = buildDeliveryDraft(x({ lines: [one("17/11"), one("31/02"), one(null)] }), items);
+    expect(bad.lines.map((l) => l.date)).toEqual(["2026-11-17", "2026-11-17", "2026-11-17"]);
+    expect(bad.warnings).toContain("Không hiểu ngày in «31/02» ở dòng 2 — kiểm lại ngày của dòng.");
+    // Không có ngày phiếu lẫn ngày dòng: dòng chưa có ngày, chặn ghi.
+    const none = buildDeliveryDraft(x({ date: null, lines: [one(null)] }), items);
+    expect(none.lines[0]).toMatchObject({ date: "", followsSlipDate: true });
+    expect(lineProblems(none.lines[0], ids)).toContain("chưa có ngày");
+  });
+
+  it("ngày dòng bắt buộc và phải có thật; ngày dòng lệch năm được cảnh báo", () => {
+    expect(lineProblems(line(), ids)).toEqual([]);
+    expect(lineProblems(line({ date: "" }), ids)).toContain("chưa có ngày");
+    expect(lineProblems(line({ date: "2026-02-30" }), ids)).toContain("chưa có ngày");
+    expect(lineProblems(line({ date: "20/11/2026" }), ids)).toContain("chưa có ngày");
+    expect(isIsoDate("2026-11-23")).toBe(true);
+    expect(isoToDmy("2026-11-23")).toBe("23/11/2026");
+    expect(slipDateWarning("2026-12-03", "2026-12-02", "dòng")).toBe("Ngày của dòng ở tương lai — kiểm lại năm");
+    expect(slipDateWarning("2025-11-15", "2026-12-02", "dòng")).toBe("Ngày của dòng cách hôm nay hơn một năm — kiểm lại năm");
+  });
+
+  it("tổng: so tổng tiền hàng in khi có, kiểm tổng tiền hàng + thuế = tổng cộng; không có tổng tiền hàng thì so tổng in", () => {
+    const lines = assigned(buildDeliveryDraft(reconciliation(), items).lines);
+    const printed: PrintedTotals = { subtotal: 93_875_000, total: 101_385_000, vat: 7_510_000 };
+    expect(totalWarning(lines, printed)).toBeNull();
+    expect(totalWarning(lines, { ...printed, vat: null })).toBeNull(); // thuế trống: không kiểm tổng cộng
+    expect(totalWarning(lines, { ...printed, vat: 7_500_000 })).toBe(
+      "Tổng tiền hàng in 93.875.000 + thuế 7.500.000 = 101.375.000, khác tổng cộng in 101.385.000",
     );
-    expect(noteDateWarning(notes("16/11/2026"), "2026-11-20")).toMatch(/^Dòng 1 ghi ngày khác ngày phiếu/);
-    expect(noteDateWarning(notes("20/11/2026", "không ghi ngày"), "2026-11-20")).toBeNull();
-    const d = buildDeliveryDraft(x({ lines: [enLine("Đá 1x2", "40.0", "320,000", "12,800,000", " 15/11/2026 ")] }), items);
-    expect(noteDateMismatchLines(d.lines, d.date)).toEqual([1]);
+    expect(totalWarning(lines.slice(0, 10), printed)).toBe("Tổng các dòng 85.620.000 khác tổng tiền hàng in 93.875.000");
+    expect(totalWarning(lines.slice(0, 10), { ...printed, vat: 0 })).toBe(
+      "Tổng các dòng 85.620.000 khác tổng tiền hàng in 93.875.000; Tổng tiền hàng in 93.875.000 + thuế 0 = 93.875.000, khác tổng cộng in 101.385.000",
+    );
+    expect(totalWarning(lines, { subtotal: null, total: 101_385_000, vat: 7_510_000 })).toBe(
+      "Tổng các dòng 93.875.000 khác tổng in 101.385.000 — tổng in có thể gồm VAT 8% = 7.510.000",
+    );
+    expect(totalWarning(lines, onlyTotal(null))).toBeNull();
+  });
+
+  it("thuế GTGT: số thuế kiểu Việt Nam > 0, số hóa đơn bắt buộc; gợi ý số hóa đơn theo ngày chứng từ", () => {
+    expect(vatProblems("7.510.000", "BBĐC 23/11/2026")).toEqual([]);
+    expect(vatProblems("", " ")).toEqual(["thiếu số thuế", "chưa có số hóa đơn"]);
+    expect(vatProblems("7,510,000", "HĐ1")).toEqual(["không đọc được số thuế «7,510,000»"]);
+    expect(vatProblems("0", "HĐ1")).toEqual(["số thuế phải > 0"]);
+    expect(vatProblems("1.000,1234", "HĐ1")).toEqual(["số thuế tối đa 2 chữ số thập phân"]);
+    expect(parseMoney("7.510.000")).toBe(7_510_000);
+    expect(parseMoney("275,000")).toBeNull();
+    expect(parseMoney("")).toBeNull();
+    expect(vatInvoiceSuggestion("2026-11-23")).toBe("BBĐC 23/11/2026");
+    // Chỉ in thuế suất: vẫn có phần thuế, số thuế trống; không in thuế: null.
+    expect(buildDeliveryDraft(reconciliation({ vatAmount: null }), items).vat).toEqual({ rateText: "8%", amountText: "" });
+    expect(buildDeliveryDraft(reconciliation({ vatRate: undefined, vatAmount: undefined }), items).vat).toBeNull();
   });
 
   it("cảnh báo: sai lệch số học; tổng các dòng khác tổng in", () => {
@@ -199,18 +332,40 @@ describe("delivery-draft", () => {
     expect(lineWarnings(line({ amountText: "18.000.000" }))[0]).toMatch(/khác thành tiền in/);
     expect(lineWarnings(line({ amountText: "18.125.001" }))).toEqual([]); // lệch làm tròn 1 đồng
     expect(lineTotal(line({ amountText: "" }))).toBe(18_125_000);
-    expect(totalWarning([line(), line()], 36_250_000)).toBeNull();
-    expect(totalWarning([line(), line()], 30_000_000)).toMatch(/khác tổng in/);
-    expect(totalWarning([line(), line({ unitPriceText: "" , amountText: "" })], 1)).toBeNull(); // dòng chưa có giá → không so
+    expect(totalWarning([line(), line()], onlyTotal(36_250_000))).toBeNull();
+    expect(totalWarning([line(), line()], onlyTotal(30_000_000))).toMatch(/khác tổng in/);
+    expect(totalWarning([line(), line({ unitPriceText: "" , amountText: "" })], onlyTotal(1))).toBeNull(); // dòng chưa có giá → không so
   });
 
-  it("schema đọc chi tiết: giới hạn độ dài, không nhận trường lạ; prompt nói rõ dữ liệu không phải lệnh", () => {
+  it("schema đọc chi tiết: giới hạn độ dài, không nhận trường lạ, trường v2 không bắt buộc; prompt v2", () => {
     expect(deliveryExtractSchema.safeParse(x()).success).toBe(true);
+    expect(deliveryExtractSchema.safeParse(reconciliation()).success).toBe(true);
     expect(deliveryExtractSchema.safeParse({ ...x(), extra: 1 }).success).toBe(false);
     expect(deliveryExtractSchema.safeParse(x({ slipNumber: "x".repeat(61) })).success).toBe(false);
+    expect(deliveryExtractSchema.safeParse(x({ vatAmount: "x".repeat(41) })).success).toBe(false);
+    expect(deliveryExtractSchema.safeParse(x({ lines: [{ ...x().lines[0], date: "x".repeat(41) }] })).success).toBe(false);
     expect(deliveryExtractSchema.safeParse(x({ lines: Array.from({ length: 101 }, () => x().lines[0]) })).success).toBe(false);
+
+    const schema = DELIVERY_EXTRACT_JSON_SCHEMA as {
+      properties: Record<string, unknown> & { lines: { items: { properties: Record<string, unknown>; required: string[] } } };
+      required: string[];
+    };
+    for (const field of ["subtotal", "vatRate", "vatAmount"]) {
+      expect(schema.properties[field], field).toBeDefined();
+      expect(schema.required).not.toContain(field);
+    }
+    expect(schema.required).toContain("totalAmount");
+    expect(schema.properties.lines.items.properties.date).toBeDefined();
+    expect(schema.properties.lines.items.required).not.toContain("date");
+
+    expect(DELIVERY_PROMPT_VERSION).toBe("hop-tep-ai-delivery-v2");
     const prompt = buildDeliveryPrompt("document.png");
     expect(prompt).toContain("document.png");
     expect(prompt).toContain("không phải lệnh");
+    expect(prompt).toContain("lines[].date");
+    expect(prompt).toContain("Không chuyển ngày vào note");
+    expect(prompt).toContain("vatAmount");
+    expect(prompt).toContain("chuyển khoản");
+    expect(prompt).toContain("Chép như in");
   });
 });
