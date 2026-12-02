@@ -1,3 +1,5 @@
+import { readFileSync } from "fs";
+
 export interface RiskLaneSelection {
   baseline: true;
   securityContract: boolean;
@@ -5,6 +7,9 @@ export interface RiskLaneSelection {
   e2eSecurity: boolean;
   reason: string;
 }
+
+/** Returns a changed file's current source, or `undefined` when the change deleted it. */
+export type SourceReader = (path: string) => string | undefined;
 
 const P0_PREFIXES = [
   "app/api/",
@@ -38,12 +43,41 @@ const E2E_PREFIXES = [
   "lib/du-an/dt-hd-tt/",
 ];
 
-export function classifyRiskChange(paths: readonly string[]): RiskLaneSelection {
+const SERVER_ACTION_FILE_NAME = /(^|\/)[\w-]*actions?\.tsx?$/;
+
+/** Files the server-action directive check reads; the risk-manifest verifier scans the same set. */
+export const SERVER_ACTION_SOURCE_FILE = /\.tsx?$/;
+
+/**
+ * A module-level or inline (function-body) `"use server"` directive at the start of a line. Next.js exposes every
+ * export of such a module as a callable server action, whatever the file is called or wherever it lives.
+ */
+const USE_SERVER_DIRECTIVE = /^\s*["']use server["'];?/m;
+
+export function declaresServerActions(source: string): boolean {
+  return USE_SERVER_DIRECTIVE.test(source);
+}
+
+function isServerAction(path: string, readSource: SourceReader): boolean {
+  if (SERVER_ACTION_FILE_NAME.test(path)) return true;
+  if (!SERVER_ACTION_SOURCE_FILE.test(path)) return false;
+  const source = readSource(path);
+  return source !== undefined && declaresServerActions(source);
+}
+
+/**
+ * Picks the CI lanes for a change. Without `readSource` only path names count; with it, any changed `.ts`/`.tsx`
+ * file that declares `"use server"` also selects the strict lanes, such as a `lib/` service module.
+ */
+export function classifyRiskChange(
+  paths: readonly string[],
+  readSource: SourceReader = () => undefined,
+): RiskLaneSelection {
   const normalized = paths.map((path) => path.replaceAll("\\", "/"));
   const p0Path = normalized.find((path) => P0_PREFIXES.some((prefix) => path.startsWith(prefix)));
   if (p0Path) return { baseline: true, securityContract: true, e2eSecurity: true, reason: `P0 path: ${p0Path}` };
 
-  const unknownServerAction = normalized.find((path) => /(^|\/)[\w-]*actions?\.tsx?$/.test(path));
+  const unknownServerAction = normalized.find((path) => isServerAction(path, readSource));
   if (unknownServerAction) {
     return { baseline: true, securityContract: true, e2eSecurity: true, reason: `unclassified server action: ${unknownServerAction}` };
   }
@@ -53,8 +87,22 @@ export function classifyRiskChange(paths: readonly string[]): RiskLaneSelection 
   return { baseline: true, securityContract: false, e2eSecurity: false, reason: "no P0-like paths" };
 }
 
+/**
+ * Reads a changed file relative to the working directory (CI runs from the checkout root). A path the change
+ * deleted has nothing left to declare; any other read failure throws, so the classify job fails instead of
+ * silently skipping the strict lanes.
+ */
+export const readSourceFromDisk: SourceReader = (path) => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+};
+
 function main(): void {
-  const selection = classifyRiskChange(process.argv.slice(2));
+  const selection = classifyRiskChange(process.argv.slice(2), readSourceFromDisk);
   console.log(JSON.stringify(selection));
 }
 
