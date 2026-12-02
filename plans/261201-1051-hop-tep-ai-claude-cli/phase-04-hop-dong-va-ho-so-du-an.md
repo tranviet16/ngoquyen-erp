@@ -77,7 +77,7 @@ Bản scan hợp đồng trong hộp tệp được gắn vào một hồ sơ h�
 
 ## Implementation notes (2026-12-02)
 
-Code xong trên nhánh `feat/hop-tep-ai-hop-dong` (xếp chồng lên phase 3). Nghiệm thu 10 bản scan hợp đồng thật chờ máy đọc thật (phase 1).
+Code xong trên nhánh `feat/hop-tep-ai-hop-dong` (xếp chồng lên phase 3), PR #54. Nghiệm thu 10 bản scan hợp đồng thật chờ máy đọc thật (phase 1).
 
 Lệch so với kế hoạch:
 
