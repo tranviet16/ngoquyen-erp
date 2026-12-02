@@ -112,7 +112,7 @@ Rollback: gỡ code của phase. Phiếu đã ghi xóa bằng màn phiếu ngày
 
 ## Implementation notes (2026-12-02)
 
-Code xong trên nhánh `feat/hop-tep-ai-phieu-giao` (xếp chồng lên phase 4). Nghiệm thu 10 phiếu thật chờ máy đọc thật (phase 1).
+Code xong trên nhánh `feat/hop-tep-ai-phieu-giao` (xếp chồng lên phase 4), PR #55. Nghiệm thu 10 phiếu thật chờ máy đọc thật (phase 1).
 
 Lệch so với kế hoạch:
 

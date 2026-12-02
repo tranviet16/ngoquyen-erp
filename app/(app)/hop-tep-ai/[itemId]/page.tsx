@@ -10,9 +10,13 @@ import { getOwnerCard, getUploaderItem, type OwnerCardModel } from "@/lib/hop-te
 import { HANDOFF_KIND_LABELS, UPLOADER_STATUS_LABELS, XLSX_MIME, type DocType } from "@/lib/hop-tep-ai/inbox-types";
 import { formatDateTime } from "@/lib/utils/format";
 import { ConfirmCard } from "./confirm-card";
-import { DetectTemplateButton, RetryAttachButton, RetryDetailReadButton, SaveRecordButton } from "./item-actions";
+import { DetectTemplateButton, KeepSummaryButton, RetryAttachButton, RetryDetailReadButton, SaveRecordButton } from "./item-actions";
 import { getDeliveryReview } from "@/lib/hop-tep-ai/delivery-review-data";
 import { DeliveryReview } from "./delivery-review";
+import { getAcceptanceReview } from "@/lib/hop-tep-ai/acceptance-review-data";
+import { AcceptanceReview } from "./acceptance-review";
+import { getEstimateReview } from "@/lib/hop-tep-ai/estimate-review-data";
+import { EstimateReview } from "./estimate-review";
 import { ProposalFacts } from "./proposal-facts";
 
 /** Loại tệp hồ sơ dự án nhận làm bản scan. */
@@ -78,17 +82,42 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
         <div className="space-y-3">
           <p className="text-sm">AI đã đọc chi tiết phiếu giao hàng — gán vật tư cho từng dòng, kiểm số liệu rồi ghi vào sổ phiếu ngày.</p>
           <DeliveryReview model={review} />
+          <KeepSummaryButton itemId={card.id} />
           {card.proposal && <ProposalFacts proposal={card.proposal} />}
         </div>
       );
     }
-    // Kết quả đọc chi tiết không dựng được trang duyệt (NCC / dự án đã bị xóa, hoặc kết quả hỏng): không có đường ghi.
+    const acceptance = await getAcceptanceReview(card.id);
+    if (acceptance) {
+      return (
+        <div className="space-y-3">
+          <p className="text-sm">AI đã đọc chi tiết biên bản nghiệm thu — chọn hạng mục cho từng dòng, kiểm giá trị rồi ghi vào tab Nghiệm thu của dự án.</p>
+          <AcceptanceReview model={acceptance} />
+          <KeepSummaryButton itemId={card.id} />
+          {card.proposal && <ProposalFacts proposal={card.proposal} />}
+        </div>
+      );
+    }
+    const estimate = await getEstimateReview(card.id);
+    if (estimate) {
+      return (
+        <div className="space-y-3">
+          <p className="text-sm">AI đã đọc chi tiết dự toán — chọn hạng mục và mã cho từng dòng, kiểm số rồi thêm vào tab Dự toán của dự án.</p>
+          <EstimateReview model={estimate} />
+          <KeepSummaryButton itemId={card.id} />
+          {card.proposal && <ProposalFacts proposal={card.proposal} />}
+        </div>
+      );
+    }
+    // Kết quả đọc chi tiết không dựng được trang duyệt (NCC / dự án đã bị xóa, hoặc kết quả hỏng): không ghi dòng được,
+    // nhưng vẫn giữ được bản tóm tắt.
     return (
       <div className="space-y-3">
         <p className="text-sm text-amber-800">
-          Không dựng được trang duyệt cho tệp này (NCC hoặc dự án đã chọn không còn, hoặc kết quả đọc không đúng dạng). Bấm
-          <span className="font-medium"> Bỏ</span> ở danh sách rồi tải tệp lên lại, hoặc nhập tay ở module tương ứng.
+          Không dựng được trang duyệt cho tệp này (NCC hoặc dự án đã chọn không còn, hoặc kết quả đọc không đúng dạng). Giữ tệp
+          dạng chỉ tóm tắt, hoặc bấm <span className="font-medium">Bỏ</span> ở danh sách rồi tải lên lại / nhập tay ở module tương ứng.
         </p>
+        <KeepSummaryButton itemId={card.id} />
         {card.proposal && <ProposalFacts proposal={card.proposal} />}
       </div>
     );
@@ -114,6 +143,14 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
         </p>
         {card.handoffKind === "deliveries" && (
           <p className="text-sm text-muted-foreground">Mỗi dòng đã ghi mang ghi chú “Hộp tệp AI #{card.id}”; sửa hay xóa dòng ở trang phiếu ngày của NCC.</p>
+        )}
+        {(card.handoffKind === "acceptances" || card.handoffKind === "estimates") && (
+          <div className="space-y-1">
+            <p className="text-sm text-muted-foreground">Mỗi dòng đã ghi mang ghi chú “Hộp tệp AI #{card.id}”; sửa hay xóa dòng ở trang của dự án.</p>
+            {card.recordHref
+              ? <p className="text-sm">Đã lưu vào hồ sơ dự án · <Link href={card.recordHref} className="hover:underline">Mở hồ sơ</Link></p>
+              : SCANNABLE.has(card.mimeType) && <SaveRecordButton itemId={card.id} />}
+          </div>
         )}
         {card.handoffKind === "contract_scan" && card.scanMissing && (
           <div className="space-y-1">

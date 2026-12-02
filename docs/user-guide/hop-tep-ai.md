@@ -17,7 +17,7 @@ Quyền:
 |---|---|
 | Tải tệp lên, xem tệp mình đã tải | Người được cấp quyền **tạo** ở module Hộp tệp AI |
 | Bỏ tệp của mình khi tệp chưa được xử lý | Người tải lên |
-| Cho AI đọc, xem đề xuất, xác nhận, duyệt và ghi phiếu giao hàng, lưu vào hồ sơ dự án | Chỉ tài khoản chủ doanh nghiệp |
+| Cho AI đọc, xem đề xuất, xác nhận, duyệt và ghi phiếu giao hàng / biên bản nghiệm thu / dự toán, lưu vào hồ sơ dự án | Chỉ tài khoản chủ doanh nghiệp |
 
 Module mới mở ở trạng thái **Đang phát triển**: chỉ admin vào được cho tới khi admin bật ở trang phát hành module. Sau đó admin cấp quyền cho từng người ở trang phân quyền.
 
@@ -108,6 +108,8 @@ Không có nút "xác nhận nhanh": mỗi tệp xác nhận riêng, mọi câu 
 | **Hóa đơn đầu vào** (nút **Xác nhận và cho AI đọc chi tiết**) | Tệp sang **Nhập từ PDF** của Sổ hóa đơn dự án đã chọn và được xếp cho máy đọc. Duyệt và ghi sổ như hướng dẫn Đối chiếu DT-HĐ-TT §4.3. Hóa đơn phải là PDF ≤ 10 MB, ≤ 10 trang. Nếu PDF đó đã có ở Sổ hóa đơn và đã đọc, tệp được nối tới PDF có sẵn, không đọc lại. |
 | **Hợp đồng** (nút **Xác nhận và gắn vào hồ sơ hợp đồng**) | Sau khi chọn dự án, thẻ hiện tối đa 3 hồ sơ hợp đồng của dự án khớp nhất (cùng NCC / đội, số hợp đồng, ngày ký), **Khác…** (mọi hồ sơ của dự án) và **Tạo hồ sơ mới** (tên, ngày ký, tên đối tác điền sẵn từ tài liệu; giá trị hợp đồng không lấy từ AI — nhập sau ở trang hợp đồng). Tệp được gắn làm bản scan; tab **Đã chuyển** có link tới trang hợp đồng. Nếu gắn tệp lỗi, trang của tệp có nút **Gắn tệp lại** — bấm lại không bao giờ tạo hồ sơ thứ hai. Chỉ nhận PDF, JPG, PNG. |
 | **Phiếu giao hàng** (nút **Xác nhận và cho AI đọc chi tiết**) | Cần chọn dự án và **một NCC trong danh mục**. Máy đọc chép từng dòng của phiếu (PDF ≤ 10 trang, hoặc ảnh chụp); xong thì tệp hiện trang duyệt phiếu — xem §4b. |
+| **Biên bản nghiệm thu** (nút **Xác nhận và cho AI đọc chi tiết**) | Cần chọn dự án. Máy đọc chép từng dòng của biên bản (PDF ≤ 10 trang, hoặc ảnh scan); xong thì tệp hiện trang duyệt biên bản — xem §4c. |
+| **Dự toán** (nút **Xác nhận và cho AI đọc chi tiết**) | Cần chọn dự án. Máy đọc chép tối đa 300 dòng (PDF ≤ 10 trang, hoặc ảnh scan); xong thì tệp hiện trang duyệt dự toán — xem §4d. Dự toán dài hơn hoặc ở dạng Excel: nhập bằng workbook DT-HĐ-TT của đội ở **Quản trị → Import**. |
 | **Các loại khác** | Tệp được giữ ở dạng **Chỉ tóm tắt** (tab **Đã chuyển**). |
 
 Tệp **Chỉ tóm tắt** đã gắn dự án có nút **Lưu vào hồ sơ dự án**: hệ thống tạo một tài liệu loại "Khác" ở tab **Hợp Đồng** của dự án và gắn tệp làm bản scan. Nếu gắn tệp lỗi, bấm lại: hệ thống dùng lại tài liệu đã tạo, không tạo bản thứ hai.
@@ -134,12 +136,48 @@ Có trường hợp trùng thì **không ghi gì** và hiện danh sách; tick x
 
 Cả phiếu được ghi trong một lần: kỳ của cặp NCC × công trình đã được NCC ký thì báo lỗi và không dòng nào được ghi. Mỗi dòng mang ghi chú **"Hộp tệp AI #<số tệp> · phiếu <số phiếu>"**; tab **Đã chuyển** có link tới trang phiếu ngày của NCC (lọc theo công trình). Sửa hay xóa dòng đã ghi ở trang phiếu ngày như phiếu nhập tay.
 
+## 4c. Chủ Doanh Nghiệp: Duyệt Biên Bản Nghiệm Thu
+
+Giá trị CĐT của nghiệm thu đi vào **số CĐT** ở trang chi tiết hợp đồng của dự án — kiểm kỹ trước khi ghi. Dự án và đối tác lấy theo lựa chọn lúc xác nhận.
+
+- **Đối tác:** biên bản xác nhận với **đội thi công** thì giá trị in được điền vào **giá trị nội bộ** (tiền giao khoán cho đội) và giá trị CĐT để trống — gõ giá trị nghiệm thu với chủ đầu tư cho từng dòng. Biên bản với chủ đầu tư (hoặc không rõ đối tác) thì giá trị in là giá trị CĐT.
+- **Ngày nghiệm thu, đợt, người nghiệm thu:** điền sẵn từ biên bản, sửa được; ghi cho mọi dòng. Ngày trống, ở tương lai hoặc cách hôm nay hơn một năm có cảnh báo.
+- **Hạng mục:** chọn hạng mục của dự án cho mỗi dòng; hệ thống chọn sẵn khi chữ in trùng mã hoặc tên của đúng một hạng mục. Chưa chọn thì không ghi được. Hạng mục chưa có thì thêm ở **Danh mục → Dự án** rồi tải lại trang.
+- **Giá trị CĐT, giá trị nội bộ:** gõ kiểu Việt Nam (125.500.000), tối đa 2 chữ số thập phân. Ô trống phải gõ trước khi ghi.
+- **Kết luận:** Đạt / Không đạt / Đạt một phần (đọc từ chữ in; "Chưa đạt", "Ko đạt" là Không đạt; không hiểu thì để trống). **Số lỗi:** số nguyên, trống là 0. Khối lượng in trên biên bản được giữ ở ghi chú ("KL: …").
+- AI bỏ sót dòng thì bấm **Thêm dòng**; dòng thừa thì bấm **Bỏ**. Cảnh báo màu vàng khi tổng giá trị CĐT các dòng khác tổng in.
+
+Bấm **Ghi … dòng nghiệm thu** (module **Dự án** phải đã mở). Hệ thống kiểm trùng ở **mọi nguồn** (nhập tay, import, Hộp tệp AI): dòng cùng dự án, cùng nội dung (không phân biệt hoa thường, dấu cách thừa) và cùng giá trị CĐT, **ở bất kỳ hạng mục nào**. Có trường hợp trùng thì không ghi gì; tick xác nhận từng trường hợp rồi ghi lại.
+
+Cả biên bản được ghi trong một lần; mỗi dòng mang ghi chú **"Hộp tệp AI #<số tệp>"**. Tab **Đã chuyển** có link tới tab **Nghiệm thu** của dự án. Hệ thống **không** tự lưu biên bản vào hồ sơ dự án: trang của tệp có nút **Lưu vào hồ sơ dự án** (tạo tài liệu loại "Nghiệm thu" ở tab Hợp Đồng và gắn tệp làm bản scan) — bấm nếu muốn giữ bản giấy.
+
+Không muốn ghi dòng nào (biên bản không có số tiền, AI đọc sai cả biên bản): bấm **Không ghi dòng — chỉ giữ tóm tắt** ở trang duyệt, rồi **Lưu vào hồ sơ dự án** nếu cần. Nút này có ở mọi trang duyệt (phiếu giao hàng, nghiệm thu, dự toán).
+
+## 4d. Chủ Doanh Nghiệp: Duyệt Dự Toán
+
+Dòng dự toán đi vào các tab **Dự toán**, **Định mức**, **Dự toán điều chỉnh** và **Cân đối VT** của dự án. Dự án lấy theo lựa chọn lúc xác nhận.
+
+- **Hạng mục:** chọn cho mỗi dòng; hệ thống chọn sẵn khi nhóm in phía trên dòng trùng mã hoặc tên của đúng một hạng mục. Bảng tách đơn giá **Vật liệu / Nhân công / Máy thi công** thì mỗi phần là một dòng riêng (ghi "phần VL / NC / MTC"); hệ thống chọn sẵn hạng mục của phần đó khi dự án chỉ có đúng một hạng mục như vậy (vd. "HM1-NC").
+- **Mã:** điền sẵn mã hiệu in trên giấy; dòng không có mã thì gõ mã. **Tên, ĐVT** điền sẵn, sửa được.
+- **Khối lượng, đơn giá:** gõ kiểu Việt Nam (12,345; 1.234.567); khối lượng tối đa 4, đơn giá tối đa 2 chữ số thập phân. Dưới ô khối lượng có số hệ thống đọc được; dạng "1.500" có cảnh báo vì dễ lệch 1000 lần. Thành tiền ghi vào dự toán **luôn là KL × ĐG** do hệ thống tính (hiện dưới ô "Thành tiền in").
+- **Thành tiền in** chỉ để kiểm: lệch KL × ĐG quá mức làm tròn của số in thì dòng bị chặn — sửa số, hoặc xóa ô thành tiền in.
+- Bấm **Thêm dòng** / **Bỏ** để thêm dòng AI bỏ sót hoặc bỏ dòng thừa. Cảnh báo màu vàng khi tổng các dòng khác tổng in.
+- Dự toán dài hơn 300 dòng (AI chỉ chép phần đầu), PDF quá 10 trang, hoặc lần đọc quá lâu / quá trần chi phí: **không ghi được** ở đây — nhập bằng workbook DT-HĐ-TT của đội ở **Quản trị → Import**.
+
+Dự án **đã có dòng dự toán** thì phải tick **"Các dòng trên sẽ được thêm, không thay thế"**: hộp tệp không bao giờ sửa hay thay dòng có sẵn; dòng trùng phải xóa tay ở tab Dự toán.
+
+**Trùng hạng mục và mã:** Định mức, Dự toán điều chỉnh và Cân đối VT nối số liệu thực tế / phát sinh vào dòng dự toán theo (hạng mục, mã), nên hai dòng cùng hạng mục và mã bị cộng hai lần. Bấm ghi mà có dòng trùng (trong chính dự toán này, hoặc với dòng đang có) thì hệ thống không ghi gì và hiện danh sách; sửa mã / hạng mục, bỏ dòng, hoặc tick xác nhận từng trường hợp rồi ghi lại. Nếu trong lúc duyệt có người vừa thêm dòng dự toán, bấm ghi cũng hỏi lại.
+
+Báo giá của nhà cung cấp hay đội không phải dự toán: AI phân loại là văn bản khác.
+
+Bấm **Thêm … dòng vào dự toán** (module **Dự án** phải đã mở). Cả dự toán được ghi trong một lần; mỗi dòng mang ghi chú **"Hộp tệp AI #<số tệp>"**. Tab **Đã chuyển** có link tới tab **Dự toán** của dự án. Hệ thống không tự lưu tệp vào hồ sơ dự án; bấm **Lưu vào hồ sơ dự án** ở trang của tệp nếu muốn giữ bản giấy.
+
 ---
 
 ## 5. Bỏ Tệp
 
 - Chủ bỏ được tệp ở mọi bước. Tệp đang chờ máy đọc thì việc đọc được rút lại; kết quả về muộn bị bỏ qua.
-- Bỏ tệp đã chuyển chỉ gỡ khỏi Hộp tệp AI: hóa đơn ở Sổ hóa đơn, tài liệu ở tab Hợp Đồng, dòng ở sổ phiếu ngày giữ nguyên.
+- Bỏ tệp đã chuyển chỉ gỡ khỏi Hộp tệp AI: hóa đơn ở Sổ hóa đơn, tài liệu ở tab Hợp Đồng, dòng ở sổ phiếu ngày, tab Nghiệm thu và tab Dự toán giữ nguyên.
 
 ---
 

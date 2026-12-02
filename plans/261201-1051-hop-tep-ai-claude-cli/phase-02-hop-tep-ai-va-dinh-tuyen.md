@@ -234,7 +234,7 @@ Lỗi sau lần ghi đầu thì ghi audit bù `commit_failed`. Các bước có 
 
 ## Implementation notes (2026-12-01)
 
-Code xong trên nhánh `feat/hop-tep-ai` (xếp chồng lên `feat/nhap-hoa-don-pdf-ai`, chưa commit). Nghiệm thu với máy đọc thật chờ cổng máy 1.0 của phase 1.
+Code xong trên nhánh `feat/hop-tep-ai` (xếp chồng lên `feat/nhap-hoa-don-pdf-ai`), PR #52. Nghiệm thu với máy đọc thật chờ cổng máy 1.0 của phase 1.
 
 Lệch so với kế hoạch (có lý do):
 
@@ -254,4 +254,4 @@ Kiểm tra: `tsc`, eslint, unit 2.299, integration hộp tệp 32/32 + hóa đơ
 
 Câu hỏi mở cho chủ: ảnh lớn (đến 20 MB) gửi nguyên cho máy đọc — cần thử một ảnh JPEG lớn khi nghiệm thu; chính sách giữ / dọn tệp đã chuyển và đã bỏ (hiện giữ trên đĩa như PDF hóa đơn).
 
-Còn lại: nghiệm thu 10 tệp lẫn loại với máy đọc thật (sau cổng máy của phase 1), commit và mở PR.
+Còn lại: nghiệm thu 10 tệp lẫn loại với máy đọc thật (sau cổng máy của phase 1).
