@@ -8,7 +8,7 @@ import Link from "next/link";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import type { OwnerItemView, UploaderItemView } from "@/lib/hop-tep-ai/inbox-queries";
-import { DOC_TYPE_LABELS, HANDOFF_KIND_LABELS, MAX_READ_ATTEMPTS, UPLOADER_STATUS_LABELS, type InboxStatus } from "@/lib/hop-tep-ai/inbox-types";
+import { DOC_TYPE_LABELS, EXCEL_NO_TEMPLATE, HANDOFF_KIND_LABELS, MAX_READ_ATTEMPTS, UPLOADER_STATUS_LABELS, type InboxStatus } from "@/lib/hop-tep-ai/inbox-types";
 import { formatDateTime } from "@/lib/utils/format";
 import { DiscardButton } from "./discard-button";
 
@@ -44,7 +44,10 @@ export function UploaderInboxList({ items }: { items: UploaderItemView[] }) {
 }
 
 function ownerStatusLabel(it: OwnerItemView): string {
-  if (it.isExcel && it.status === "uploaded") return "Chờ hỗ trợ Excel";
+  // Excel đã nhận diện mà không khớp mẫu (kể cả lần AI đọc tóm tắt đã hỏng, readError khác) thì không về "Chờ nhận diện".
+  if (it.isExcel && it.status === "uploaded") {
+    return it.readError === EXCEL_NO_TEMPLATE || it.readAttempts > 0 ? "Không khớp mẫu — cho AI đọc bản tóm tắt được" : "Chờ nhận diện mẫu";
+  }
   if (it.waitingWorker) return it.status === "extracting" ? "Đang chờ máy đọc chi tiết" : "Đang chờ máy đọc";
   if (it.stale) return "Kẹt — chọn để đọc lại";
   if (it.status === "uploaded" && it.readAttempts >= MAX_READ_ATTEMPTS) return "Hết lượt đọc";

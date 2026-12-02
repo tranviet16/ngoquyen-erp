@@ -63,6 +63,26 @@ export interface Proposal extends Record<string, unknown> {
   summary: string;
   warnings: string[];
   dropped: DroppedId[];
+  /** Tệp Excel khớp mẫu import (nhận diện bằng chữ ký sheet, không qua AI). */
+  excel?: ExcelTemplateProposal;
+}
+
+/** Một mẫu import khớp với workbook, kèm điều chủ cần biết trước khi chuyển sang màn preview. */
+export interface ExcelTemplateMatch {
+  adapter: string;
+  label: string;
+  /** Mẫu chỉ nhập cho một công trình cố định (mã công trình). */
+  fixedProjectCode: string | null;
+  /** Mã công trình đọc được trong tệp (mẫu Quản lý Dự án Xây dựng). */
+  fileProjectCode: string | null;
+  /** Tên công trình ghi trong tệp (dòng "Công trình: …" của mẫu cố định công trình). */
+  fileProjectName: string | null;
+  /** Cảnh báo riêng của mẫu (có thể tạo công trình / chủ thể…). */
+  warning: string | null;
+}
+
+export interface ExcelTemplateProposal {
+  matches: ExcelTemplateMatch[];
 }
 
 const uniq = (ids: (number | null)[]) => [...new Set(ids.filter((id): id is number => id !== null))];

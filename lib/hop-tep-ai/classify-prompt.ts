@@ -9,7 +9,7 @@
 
 import { MAX_NOTE_CHARS } from "./inbox-types";
 
-export const CLASSIFY_PROMPT_VERSION = "hop-tep-ai-classify-v1";
+export const CLASSIFY_PROMPT_VERSION = "hop-tep-ai-classify-v2";
 export const CLASSIFY_MODEL = "sonnet";
 /** Phân loại chỉ cần 5 trang đầu của PDF (cắt bằng pdf-lib trước khi xếp việc). */
 export const CLASSIFY_PDF_PAGES = 5;
@@ -32,8 +32,10 @@ export interface EntityCandidate {
 
 export interface ClassifyPromptInput {
   documentFile: string;
-  /** PDF đã cắt còn vài trang đầu. */
+  /** PDF đã cắt còn vài trang đầu (hoặc bản tóm tắt CSV đã bị cắt). */
   trimmed: boolean;
+  /** Tài liệu là bản tóm tắt CSV của một workbook Excel không khớp mẫu import nào. */
+  excelSummary?: boolean;
   projects: readonly ProjectCandidate[];
   entities: readonly EntityCandidate[];
   hintProject: { id: number; code: string; name: string } | null;
@@ -53,8 +55,8 @@ const DOC_TYPE_GUIDE = [
   "- delivery_slip: phiếu giao hàng, phiếu xuất kho, biên bản giao nhận vật tư;",
   "- contract: hợp đồng, phụ lục hợp đồng;",
   "- acceptance: biên bản nghiệm thu khối lượng / công việc;",
-  "- estimate: dự toán, bảng khối lượng dự toán, báo giá theo hạng mục;",
-  "- other: văn bản khác (công văn, quyết định, giấy phép, bảo hiểm…);",
+  "- estimate: dự toán, bảng khối lượng dự toán của công trình (không gồm báo giá của nhà cung cấp hay đội);",
+  "- other: văn bản khác (công văn, quyết định, giấy phép, bảo hiểm, báo giá của nhà cung cấp hay đội…);",
   "- unreadable: không đọc được nội dung (trắng, mờ, hỏng).",
 ].join("\n");
 
@@ -69,7 +71,10 @@ export function buildClassifyPrompt(input: ClassifyPromptInput): string {
 
   return [
     `Đọc tệp ${input.documentFile} trong thư mục làm việc bằng công cụ Read. Đây là một tài liệu của công ty xây dựng.`,
-    input.trimmed ? "Tệp chỉ gồm vài trang đầu của tài liệu gốc." : "",
+    input.excelSummary
+      ? "Tệp là bản tóm tắt CSV (mỗi sheet bắt đầu bằng dòng \"### Sheet:\") của một workbook Excel không khớp mẫu nhập liệu nào của ERP. docType chỉ được là other hoặc unreadable."
+      : "",
+    input.trimmed ? (input.excelSummary ? "Bản tóm tắt chỉ gồm phần đầu của workbook." : "Tệp chỉ gồm vài trang đầu của tài liệu gốc.") : "",
     "Nhiệm vụ: cho biết đây là loại tài liệu gì, thuộc dự án nào, chủ thể nào, đối tác là ai, rồi trả kết quả bằng công cụ StructuredOutput đúng schema.",
     "",
     "Loại tài liệu (docType):",

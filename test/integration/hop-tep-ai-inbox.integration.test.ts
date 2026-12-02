@@ -109,13 +109,13 @@ describe("Hộp tệp AI — tải lên, phân quyền, đọc (integration)", (
     await expect(upload(await pdfFile())).rejects.toThrow("Bạn không có quyền dùng Hộp tệp AI");
   });
 
-  it("Excel và ảnh: lưu được; Excel không cho AI đọc (không trừ lượt), ảnh gửi nguyên", async () => {
+  it("Excel và ảnh: lưu được; Excel hỏng (không qua kiểm tra zip) không cho AI đọc, không trừ lượt; ảnh gửi nguyên", async () => {
     as(STAFF);
     const xlsx = await upload(fileOf(xlsxBytes(), "bang.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
     const png = await upload(fileOf(pngBytes(), "phieu.png", "image/png"));
     as(OWNER);
     const res = await requestInboxRead([xlsx.id, png.id]);
-    expect(res).toEqual({ ok: true, results: [{ id: xlsx.id, queued: false, message: "Tệp Excel chờ hỗ trợ — chưa cho AI đọc được" }, { id: png.id, queued: true }] });
+    expect(res).toEqual({ ok: true, results: [{ id: xlsx.id, queued: false, message: expect.stringMatching(/Tệp quá nhỏ|zip hỏng/) }, { id: png.id, queued: true }] });
     expect(await inboxRow(xlsx.id)).toMatchObject({ status: "uploaded", readAttempts: 0 });
     expect(readdirSync(queueDir(await jobOf(png.id))).sort()).toEqual(["job.json", "tai-lieu.png"]);
   });
@@ -141,7 +141,7 @@ describe("Hộp tệp AI — tải lên, phân quyền, đọc (integration)", (
     const sent = await PDFDocument.load(readFileSync(join(queueDir(job), "tai-lieu.pdf")));
     expect(sent.getPageCount()).toBe(5);
     const jobJson = JSON.parse(readFileSync(join(queueDir(job), "job.json"), "utf8"));
-    expect(jobJson).toMatchObject({ version: 1, kind: "inbox", job, model: "sonnet", document: "tai-lieu.pdf", promptVersion: "hop-tep-ai-classify-v1" });
+    expect(jobJson).toMatchObject({ version: 1, kind: "inbox", job, model: "sonnet", document: "tai-lieu.pdf", promptVersion: "hop-tep-ai-classify-v2" });
     expect(jobJson.prompt).toContain("> Dự án người tải chọn: ");
     expect(jobJson.prompt).toContain("> Ghi chú: hóa đơn xi măng");
     expect(await inboxRow(id)).toMatchObject({ status: "reading", readAttempts: 1, stage: "classify" });

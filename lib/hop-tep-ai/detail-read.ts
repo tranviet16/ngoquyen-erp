@@ -1,7 +1,7 @@
 /**
  * Bước đọc chi tiết của Hộp tệp AI (stage `extract`), dùng chung cho phase 5–7: sau khi chủ xác nhận loại tài
  * liệu và dự án, máy đọc (`opus`) chép số liệu theo schema của loại đó. Mỗi loại tài liệu đăng ký một
- * `DetailReader` vào `DETAIL_READERS` (phase 2 chưa có loại nào; hóa đơn dùng luồng đọc riêng của PR #46).
+ * `DetailReader` vào `DETAIL_READERS` (phiếu giao hàng, biên bản nghiệm thu, dự toán ở `extract/`; hóa đơn dùng luồng đọc riêng của Sổ hóa đơn).
  *
  * Chuyển giai đoạn: lần đầu đổi `stage` sang `extract` và đặt lại số lượt (`readAttempts = 1`); các lần sau +1.
  * Kết quả ghi `extraction` theo compare-and-set (`finishRead`), chỉ khi còn NULL.
@@ -22,6 +22,9 @@ import { INBOX_TABLE } from "./handoff-tx";
 import { inboxJobName, readingState, READING_MESSAGE, refundRead, staleBefore } from "./inbox-store";
 import { MAX_READ_ATTEMPTS, type DocType } from "./inbox-types";
 import { readInboxFile } from "./inbox-upload";
+import { DELIVERY_READER } from "./extract/delivery-extract-prompt";
+import { ACCEPTANCE_READER } from "./extract/acceptance-extract-prompt";
+import { ESTIMATE_READER } from "./extract/estimate-extract-prompt";
 
 const LOG_TAG = "[hop-tep-ai/cli]";
 const DETAIL_BUDGET_USD = 1;
@@ -35,10 +38,25 @@ export interface DetailReader {
   promptVersion: string;
   /** PDF dài hơn thì từ chối trước khi trừ lượt (máy đọc không có poppler). */
   maxPdfPages: number;
+  /**
+   * Câu báo khi tài liệu quá dài cho máy đọc (PDF quá số trang; lần đọc hết giờ / chạm trần chi phí / hết lượt): chỉ
+   * đường khác cho loại tài liệu này. Không có thì dùng câu chung.
+   */
+  tooLongMessage?: string;
 }
 
-/** Loại tài liệu có bước đọc chi tiết. Phase 5–7 thêm vào đây. */
-export const DETAIL_READERS: Partial<Record<DocType, DetailReader>> = {};
+/** Lý do thất bại của máy đọc cho thấy tài liệu quá dài (thay câu chung bằng `tooLongMessage` của loại tài liệu). */
+export const TOO_LONG_REASONS: ReadonlySet<string> = new Set(["timeout", "error_max_budget_usd", "error_max_turns"]);
+
+/** Loại tài liệu có bước đọc chi tiết. */
+export const DETAIL_READERS: Partial<Record<DocType, DetailReader>> = {
+  delivery_slip: DELIVERY_READER,
+  acceptance: ACCEPTANCE_READER,
+  estimate: ESTIMATE_READER,
+};
+
+/** Loại tài liệu có bước đọc chi tiết, cho thẻ xác nhận (client không import được registry này). */
+export const detailReadDocTypes = (): DocType[] => Object.keys(DETAIL_READERS) as DocType[];
 
 export const detailReaderFor = (docType: DocType | null | undefined): DetailReader | null => (docType ? DETAIL_READERS[docType] ?? null : null);
 
@@ -99,7 +117,7 @@ export async function queueDetailRead(itemId: number, ownerId: string): Promise<
   if (!document) throw new Error("Loại tệp này chưa cho AI đọc được");
   const data = await readInboxFile(item.storedPath);
   if (item.mimeType === "application/pdf" && (await countPdfPages(data)) > reader.maxPdfPages) {
-    throw new Error(`PDF quá ${reader.maxPdfPages} trang — xử lý tay`);
+    throw new Error(reader.tooLongMessage ? `PDF quá ${reader.maxPdfPages} trang — ${reader.tooLongMessage}` : `PDF quá ${reader.maxPdfPages} trang — xử lý tay`);
   }
 
   const job = inboxJobName(item.id, now);

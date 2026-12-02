@@ -43,6 +43,7 @@ export interface LockedInboxRow {
   filename: string;
   mimeType: string;
   sizeBytes: number;
+  confirmedAt: Date | null;
 }
 
 /**
@@ -53,7 +54,7 @@ export const HANDOFF_AUDIT_SELECT = { id: true, status: true, handoffKind: true,
 
 export async function lockInboxRow(tx: Pick<InboxTx, "$queryRaw">, itemId: number): Promise<LockedInboxRow | null> {
   const rows = await tx.$queryRaw<LockedInboxRow[]>`
-    SELECT id, status, handoff, "handoffKind", confirmed, "uploaderId", "storedPath", filename, "mimeType", "sizeBytes"
+    SELECT id, status, handoff, "handoffKind", confirmed, "uploaderId", "storedPath", filename, "mimeType", "sizeBytes", "confirmedAt"
     FROM ai_inbox_files WHERE id = ${itemId} FOR UPDATE`;
   return rows[0] ?? null;
 }
@@ -66,6 +67,8 @@ export interface InboxHandoffArgs {
   kind: HandoffKind;
   /** Lựa chọn chủ đã xác nhận (ghi cùng lệnh ghi đầu tiên). */
   confirmed: Prisma.InputJsonValue;
+  /** Thời hạn transaction khác mặc định (vd. bàn giao import chạy cả bước xem trước bên trong). */
+  timeoutMs?: number;
 }
 
 /** Ghi audit bù khi transaction hỏng sau lần ghi đầu (audit của lần ghi đó đã nằm lại ở kết nối riêng). */
@@ -99,7 +102,7 @@ export async function withInboxHandoff<T extends Record<string, Prisma.InputJson
         const ids = await fn(tx, row);
         await tx.aiInboxFile.update({ where: { id: args.itemId }, data: { handoff: { kind: args.kind, ...ids } }, select: HANDOFF_AUDIT_SELECT });
         return ids;
-      }, HANDOFF_TX_OPTIONS),
+      }, args.timeoutMs ? { ...HANDOFF_TX_OPTIONS, timeout: args.timeoutMs } : HANDOFF_TX_OPTIONS),
     );
   } catch (err) {
     if (firstWriteDone) await auditHandoffFailed(args.itemId, args.ownerId, err);

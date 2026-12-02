@@ -13,6 +13,7 @@ import { prisma } from "@/lib/prisma";
 import { SPOOL_ROOT } from "@/lib/ai-spool/spool-paths";
 import { hasPendingJobs } from "@/lib/ai-spool/spool-store";
 import { readingState } from "./inbox-store";
+import { detailReadDocTypes } from "./detail-read";
 import { MAX_READ_ATTEMPTS, XLSX_MIME, type DocType, type HandoffKind, type InboxStatus } from "./inbox-types";
 import type { Proposal } from "./proposal-resolve";
 
@@ -59,7 +60,21 @@ export function handoffHref(itemId: number, kind: string | null, handoff: Prisma
   const projectId = num(h.projectId);
   if (kind === "invoice_pdf" && projectId && num(h.invoicePdfId)) return `/du-an/${projectId}/dt-hd-tt/hoa-don/nhap-pdf/${num(h.invoicePdfId)}`;
   if (kind === "project_record" && projectId && num(h.contractId)) return `/du-an/${projectId}/hop-dong/${num(h.contractId)}`;
+  if (kind === "import_run" && num(h.importRunId)) return `/admin/import/${num(h.importRunId)}`;
+  if (kind === "contract_scan" && projectId && num(h.contractId)) return `/du-an/${projectId}/hop-dong/${num(h.contractId)}`;
+  if (kind === "deliveries" && projectId && num(h.supplierId)) return `/vat-tu-ncc/${num(h.supplierId)}/ngay?projectId=${projectId}`;
+  if (kind === "acceptances" && projectId) return `/du-an/${projectId}/nghiem-thu`;
+  if (kind === "estimates" && projectId) return `/du-an/${projectId}/du-toan`;
   return kind ? `/hop-tep-ai/${itemId}` : null;
+}
+
+/** Hồ sơ dự án đã lưu thêm cho tệp nghiệm thu / dự toán (đã gắn bản scan); null khi chưa lưu. */
+export function savedRecordHref(kind: string | null, handoff: Prisma.JsonValue | null): string | null {
+  if (kind !== "acceptances" && kind !== "estimates") return null;
+  const h = asObject(handoff);
+  const projectId = num(h.projectId);
+  const contractId = num(h.contractId);
+  return projectId && contractId && num(h.scanId) ? `/du-an/${projectId}/hop-dong/${contractId}` : null;
 }
 
 export async function listUploaderItems(userId: string): Promise<UploaderItemView[]> {
@@ -165,12 +180,18 @@ export interface OwnerCardModel {
   confirmed: JsonObject | null;
   handoffKind: HandoffKind | null;
   targetHref: string | null;
+  /** Đã chuyển vào một hồ sơ hợp đồng mà chưa gắn được tệp — chủ bấm "Gắn tệp lại". */
+  scanMissing: boolean;
+  /** Nghiệm thu / dự toán đã lưu thêm vào hồ sơ dự án: link hồ sơ; null khi chưa lưu. */
+  recordHref: string | null;
   /** Dự án đang hoạt động (cho "Khác…" và tên của lựa chọn), kèm chủ thể. */
   projects: { id: number; code: string; name: string; entityName: string | null; entityId: number | null }[];
   /** NCC và đội đang hoạt động (chủ sửa được vai trò đối tác AI đọc). */
   suppliers: { id: number; name: string }[];
   contractors: { id: number; name: string }[];
   entityNames: Record<number, string>;
+  /** Loại tài liệu có bước đọc chi tiết (nhãn nút xác nhận). */
+  detailReadTypes: DocType[];
 }
 
 export async function getOwnerCard(itemId: number): Promise<OwnerCardModel | null> {
@@ -201,9 +222,12 @@ export async function getOwnerCard(itemId: number): Promise<OwnerCardModel | nul
     proposal, confirmed: r.confirmed ? asObject(r.confirmed) : null,
     handoffKind: (r.handoffKind as HandoffKind | null) ?? null,
     targetHref: r.status === "handed_off" ? handoffHref(r.id, r.handoffKind, r.handoff) : null,
+    scanMissing: r.status === "handed_off" && num(asObject(r.handoff).contractId) !== null && num(asObject(r.handoff).scanId) === null,
+    recordHref: r.status === "handed_off" ? savedRecordHref(r.handoffKind, r.handoff) : null,
     projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name, entityId: p.entityId, entityName: p.entity?.name ?? null })),
     suppliers,
     contractors,
     entityNames: Object.fromEntries(entities.map((e) => [e.id, e.name])),
+    detailReadTypes: detailReadDocTypes(),
   };
 }

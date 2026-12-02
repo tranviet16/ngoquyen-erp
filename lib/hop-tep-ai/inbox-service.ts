@@ -6,7 +6,7 @@
  * mọi thao tác dính tới AI kiểm thêm `requireAiOwner` — quyền `read` / `create` của module không đủ.
  *
  *   - tải lên: `create` (mọi chế độ AI, kể cả `off`); danh sách: nhân viên thấy tệp của mình, chủ thấy tất cả;
- *   - cho AI đọc (≤ 20 tệp), xác nhận, đọc chi tiết, lưu vào hồ sơ dự án, nhận kết quả: chỉ chủ;
+ *   - cho AI đọc (≤ 20 tệp), xác nhận, đọc chi tiết, ghi phiếu giao hàng / nghiệm thu / dự toán, lưu vào hồ sơ dự án, nhận kết quả: chỉ chủ;
  *   - bỏ: chủ (mọi trạng thái), người tải (khi tệp chưa được xử lý).
  *
  * Action ghi trả `ActionResult` (không ném) để lý do từ chối hiện được ở production.
@@ -21,14 +21,24 @@ import { canUserViewProject, loadActiveProjects, loadEntities } from "./candidat
 import { queueClassifyRead } from "./classify-queue";
 import { detailReaderFor, queueDetailRead } from "./detail-read";
 import { saveItemToProjectRecords, type RecordHandoffResult } from "./handoff-record";
-import { confirmItem, confirmPayloadSchema, type ConfirmOutcome } from "./inbox-confirm";
+import { confirmItem, confirmPayloadSchema, keepExtractedAsSummary, type ConfirmOutcome } from "./inbox-confirm";
 import { ingestInboxResults } from "./inbox-ingest";
-import { inboxReadDisabledReason, itemErrorMessage, runInboxAction, toItemId, type ActionResult } from "./inbox-action-support";
+import { inboxReadDisabledReason, itemErrorMessage, payloadErrorMessage, runInboxAction, toItemId, type ActionResult } from "./inbox-action-support";
 import { notifyOwnerOfUpload } from "./inbox-notify";
 import { listOwnerItems, listUploaderItems, type OwnerItemView, type UploaderItemView } from "./inbox-queries";
 import { discardInboxItem as discardItem } from "./inbox-store";
+import { detectExcelTemplate } from "./excel-detect";
+import { contractChoices } from "./handoff-contract";
+import type { ContractLite } from "./contract-rank";
+import { attachInboxScan, type AttachResult } from "./inbox-scan-attach";
+import type { Proposal } from "./proposal-resolve";
+import { prisma } from "@/lib/prisma";
 import { MAX_READ_BATCH } from "./inbox-types";
 import { saveInboxFile } from "./inbox-upload";
+import { commitDeliveryItem, deliveryCommitSchema, type DeliveryCommitResult } from "./delivery-commit";
+import { revalidateDeliveryViews } from "@/lib/vat-tu-ncc/delivery-lines-tx";
+import { acceptanceCommitSchema, commitAcceptanceItem, type AcceptanceCommitResult } from "./acceptance-commit";
+import { commitEstimateItem, estimateCommitSchema, type EstimateCommitResult } from "./estimate-commit";
 
 const LOG_TAG = "hop-tep-ai";
 
@@ -113,6 +123,70 @@ export async function requestInboxRead(ids: number[]): Promise<ActionResult<{ re
   });
 }
 
+export interface DetectOutcome {
+  id: number;
+  result: "matched" | "no_template" | "unreadable" | "error";
+  message?: string;
+}
+
+/**
+ * Chủ nhận diện mẫu import cho tối đa 20 tệp Excel: kiểm zip rồi so chữ ký sheet — không tốn lượt AI, không chạy
+ * lúc nhân viên tải lên. Khớp mẫu thì tệp sang "Chờ xác nhận"; không khớp thì cho AI đọc bản tóm tắt được.
+ */
+export async function detectExcelTemplates(ids: number[]): Promise<ActionResult<{ results: DetectOutcome[] }>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    if (!Array.isArray(ids) || ids.length === 0) throw new Error("Chưa chọn tệp");
+    if (ids.length > MAX_READ_BATCH) throw new Error(`Mỗi lần nhận diện tối đa ${MAX_READ_BATCH} tệp`);
+    const results: DetectOutcome[] = [];
+    for (const id of [...new Set(ids.map((i) => toItemId(i)))]) {
+      try {
+        const r = await detectExcelTemplate(id, userId);
+        results.push({ id, result: r.kind, message: r.kind === "unreadable" ? r.reason : undefined });
+      } catch (err) {
+        results.push({ id, result: "error", message: itemErrorMessage(err, "Không nhận diện được tệp") });
+      }
+    }
+    revalidateInbox();
+    return { results };
+  });
+}
+
+/**
+ * Hồ sơ hợp đồng của dự án cho bản scan hợp đồng: tối đa 3 hồ sơ xếp hạng cao nhất theo đối tác chủ đang chọn,
+ * số và ngày trên tài liệu (không tốn lượt AI), cùng mọi hồ sơ của dự án cho "Khác…". Chỉ chủ.
+ */
+export async function listContractChoices(
+  itemId: number, projectId: number, counterpartyRole: string, counterpartyId: number | null,
+): Promise<ActionResult<{ ranked: ContractLite[]; all: ContractLite[] }>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const item = await prisma.aiInboxFile.findUnique({ where: { id }, select: { proposal: true } });
+    if (!item?.proposal) throw new Error("Tệp không còn chờ xác nhận — tải lại trang");
+    const proposal = item.proposal as unknown as Proposal;
+    return contractChoices(toItemId(projectId), {
+      counterparty: { role: String(counterpartyRole), id: counterpartyId === null ? null : toItemId(counterpartyId) },
+      printedName: proposal.counterparty.printedName, documentNumber: proposal.documentNumber, documentDate: proposal.documentDate,
+    });
+  });
+}
+
+/** "Gắn tệp lại": gắn bản scan vào hồ sơ đã bàn giao (không bao giờ tạo hồ sơ mới). Chỉ chủ. */
+export async function retryAttachScan(itemId: number): Promise<ActionResult<AttachResult>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const result = await attachInboxScan(id, userId);
+    revalidateInbox(id);
+    revalidatePath(`/du-an/${result.projectId}/hop-dong/${result.contractId}`);
+    return result;
+  });
+}
+
 export async function confirmInboxItem(itemId: number, payload: unknown): Promise<ActionResult<{ outcome: ConfirmOutcome }>> {
   return runInboxAction(LOG_TAG, async () => {
     const id = toItemId(itemId);
@@ -125,6 +199,8 @@ export async function confirmInboxItem(itemId: number, payload: unknown): Promis
     const outcome = await confirmItem(id, userId, parsed.data);
     revalidateInbox(id);
     if (outcome.kind === "invoice") revalidatePath(`/du-an/${outcome.projectId}/dt-hd-tt/hoa-don/nhap-pdf`);
+    if (outcome.kind === "import") revalidatePath("/admin/import");
+    if (outcome.kind === "contract") revalidatePath(`/du-an/${outcome.projectId}/hop-dong`);
     return { outcome };
   });
 }
@@ -137,6 +213,80 @@ export async function requestDetailRead(itemId: number): Promise<ActionResult> {
     await requireAiOwner(userId);
     assertCanRead();
     await queueDetailRead(id, userId);
+    revalidateInbox(id);
+    return {};
+  });
+}
+
+/**
+ * Ghi phiếu giao hàng đã duyệt vào sổ phiếu ngày của NCC (cả phiếu một transaction). Có dòng trùng chưa tick xác
+ * nhận thì không ghi gì và trả danh sách trùng. Chỉ chủ.
+ */
+export async function commitDeliverySlip(itemId: number, payload: unknown): Promise<ActionResult<DeliveryCommitResult>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const parsed = deliveryCommitSchema.safeParse(payload);
+    if (!parsed.success) throw new Error(payloadErrorMessage(parsed.error, "Dữ liệu phiếu không hợp lệ — tải lại trang"));
+    const result = await commitDeliveryItem(id, userId, parsed.data);
+    if (result.committed) {
+      revalidateInbox(id);
+      revalidateDeliveryViews(result.supplierId);
+    }
+    return result;
+  });
+}
+
+/**
+ * Ghi biên bản nghiệm thu đã duyệt thành các dòng nghiệm thu của dự án (cả biên bản một transaction). Có dòng trùng
+ * chưa tick xác nhận thì không ghi gì và trả danh sách trùng. Không tự tạo hồ sơ dự án. Chỉ chủ.
+ */
+export async function commitAcceptances(itemId: number, payload: unknown): Promise<ActionResult<AcceptanceCommitResult>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const parsed = acceptanceCommitSchema.safeParse(payload);
+    if (!parsed.success) throw new Error(payloadErrorMessage(parsed.error, "Dữ liệu biên bản không hợp lệ — tải lại trang"));
+    const result = await commitAcceptanceItem(id, userId, parsed.data);
+    if (result.committed) {
+      revalidateInbox(id);
+      // Tab Nghiệm thu và số CĐT ở trang chi tiết hợp đồng của dự án.
+      revalidatePath(`/du-an/${result.projectId}`, "layout");
+    }
+    return result;
+  });
+}
+
+/**
+ * Ghi dự toán đã duyệt thành các dòng dự toán của dự án (cả dự toán một transaction). Dự án đã có dòng dự toán mà
+ * chưa tick "thêm, không thay thế" thì không ghi gì và trả số dòng đang có. Không tự tạo hồ sơ dự án. Chỉ chủ.
+ */
+export async function commitEstimates(itemId: number, payload: unknown): Promise<ActionResult<EstimateCommitResult>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const parsed = estimateCommitSchema.safeParse(payload);
+    if (!parsed.success) throw new Error(payloadErrorMessage(parsed.error, "Dữ liệu dự toán không hợp lệ — tải lại trang"));
+    const result = await commitEstimateItem(id, userId, parsed.data);
+    if (result.committed) {
+      revalidateInbox(id);
+      // Tab Dự toán, Định mức, Dự toán điều chỉnh và Cân đối VT của dự án.
+      revalidatePath(`/du-an/${result.projectId}`, "layout");
+    }
+    return result;
+  });
+}
+
+/** Tệp đã đọc chi tiết mà không ghi dòng nào: giữ dạng "chỉ tóm tắt" (sau đó lưu vào hồ sơ dự án được). Chỉ chủ. */
+export async function keepAsSummary(itemId: number): Promise<ActionResult> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    await keepExtractedAsSummary(id, userId);
     revalidateInbox(id);
     return {};
   });

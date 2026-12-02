@@ -23,6 +23,9 @@ export const INBOX_MIME_TYPES = ["application/pdf", "image/jpeg", "image/png", X
 export type InboxMimeType = (typeof INBOX_MIME_TYPES)[number];
 
 export const MAX_INBOX_BYTES = 20 * 1024 * 1024;
+
+/** Ghi chú (`readError`) của tệp Excel đã nhận diện mà không khớp mẫu import nào — chủ cho AI đọc bản tóm tắt được. */
+export const EXCEL_NO_TEMPLATE = "Không khớp mẫu import nào — có thể cho AI đọc bản tóm tắt";
 export const MAX_NOTE_CHARS = 200;
 export const MAX_READ_ATTEMPTS = 3;
 /** Số tệp tối đa mỗi lần chủ bấm "Cho AI đọc" (giới hạn của ghế). */

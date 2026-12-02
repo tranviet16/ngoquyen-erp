@@ -9,7 +9,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import type { OwnerItemView, OwnerTab } from "@/lib/hop-tep-ai/inbox-queries";
-import { requestInboxRead } from "@/lib/hop-tep-ai/inbox-service";
+import { detectExcelTemplates, requestInboxRead } from "@/lib/hop-tep-ai/inbox-service";
 import { MAX_READ_ATTEMPTS, MAX_READ_BATCH } from "@/lib/hop-tep-ai/inbox-types";
 import { OwnerInboxTable } from "./inbox-list";
 
@@ -20,9 +20,12 @@ const TABS: { key: OwnerTab; label: string }[] = [
   { key: "unclear", label: "Chưa rõ" },
 ];
 
-/** Chọn được: tệp chưa đọc, hoặc đang đọc mà đã kẹt (không còn việc, quá 10 phút) — server kiểm lại. */
+/**
+ * Chọn được: tệp chưa đọc, hoặc đang đọc mà đã kẹt (không còn việc, quá 10 phút) — server kiểm lại. Tệp Excel
+ * chọn để "Nhận diện mẫu"; nếu không khớp mẫu thì chọn tiếp để "Cho AI đọc" bản tóm tắt.
+ */
 const canSelect = (it: OwnerItemView) =>
-  (it.status === "uploaded" || (it.status === "reading" && it.stale)) && !it.isExcel && it.readAttempts < MAX_READ_ATTEMPTS;
+  (it.status === "uploaded" || (it.status === "reading" && it.stale)) && it.readAttempts < MAX_READ_ATTEMPTS;
 
 export function InboxTabs({ items, readDisabledReason }: { items: OwnerItemView[]; readDisabledReason: string | null }) {
   const router = useRouter();
@@ -43,6 +46,23 @@ export function InboxTabs({ items, readDisabledReason }: { items: OwnerItemView[
     else if (next.size < MAX_READ_BATCH) next.add(id);
     return next;
   });
+
+  const selectedExcel = items.filter((i) => selected.has(i.id) && i.isExcel && i.status === "uploaded").map((i) => i.id);
+
+  function detect() {
+    start(async () => {
+      const res = await detectExcelTemplates(selectedExcel);
+      if (!res.ok) {
+        setMessages([res.message]);
+        return;
+      }
+      const names = new Map(items.map((i) => [i.id, i.filename]));
+      const text: Record<string, string> = { matched: "khớp mẫu — chờ xác nhận", no_template: "không khớp mẫu — có thể cho AI đọc bản tóm tắt", unreadable: "không mở được", error: "lỗi" };
+      setMessages(res.results.map((r) => `${names.get(r.id) ?? `#${r.id}`}: ${text[r.result]}${r.message ? ` (${r.message})` : ""}`));
+      setSelected(new Set());
+      router.refresh();
+    });
+  }
 
   function read() {
     const ids = [...selected];
@@ -84,8 +104,11 @@ export function InboxTabs({ items, readDisabledReason }: { items: OwnerItemView[
           <Button type="button" onClick={read} disabled={pending || selected.size === 0 || readDisabledReason !== null}>
             Cho AI đọc ({selected.size}/{MAX_READ_BATCH})
           </Button>
+          <Button type="button" variant="outline" onClick={detect} disabled={pending || selectedExcel.length === 0}>
+            Nhận diện mẫu Excel ({selectedExcel.length})
+          </Button>
           <span className="text-sm text-muted-foreground">
-            {readDisabledReason ?? "Mỗi lần tối đa 20 tệp. PDF chỉ gửi 5 trang đầu để phân loại; Excel chờ hỗ trợ."}
+            {readDisabledReason ?? "Mỗi lần tối đa 20 tệp. PDF chỉ gửi 5 trang đầu để phân loại. Excel: nhận diện mẫu trước (không tốn lượt AI)."}
           </span>
         </div>
       )}

@@ -20,7 +20,7 @@ import { prisma } from "@/lib/prisma";
 import { jobName, SPOOL_ROOT } from "@/lib/ai-spool/spool-paths";
 import { isJobAlive, removeQueuedJob } from "@/lib/ai-spool/spool-store";
 import { INBOX_TABLE } from "./handoff-tx";
-import { MAX_READ_ATTEMPTS, XLSX_MIME, type InboxStatus } from "./inbox-types";
+import { MAX_READ_ATTEMPTS, type InboxStatus } from "./inbox-types";
 
 const LOG_TAG = "[hop-tep-ai]";
 /** Lần đọc ở `reading` / `extracting` mà không còn việc trong spool quá mốc này thì được giành lại / bỏ. */
@@ -36,12 +36,15 @@ export const READING_STATUS = { classify: "reading", extract: "extracting" } as 
 export const BEFORE_READ_STATUS = { classify: "uploaded", extract: "proposed" } as const;
 export type ReadStage = keyof typeof READING_STATUS;
 
-/** Giành quyền đọc phân loại: còn lượt, chưa có đề xuất, không phải Excel, đang `uploaded` hoặc `reading` đã kẹt. */
+/**
+ * Giành quyền đọc phân loại: còn lượt, chưa có đề xuất, đang `uploaded` hoặc `reading` đã kẹt. Tệp Excel cũng
+ * giành được — nơi xếp việc đã kiểm lại là tệp không khớp mẫu import (khớp mẫu thì không bao giờ tốn lượt AI).
+ */
 export async function claimClassifyRead(itemId: number, now: Date): Promise<boolean> {
   const result = await bypassAudit(() =>
     prisma.aiInboxFile.updateMany({
       where: {
-        id: itemId, stage: "classify", proposal: { equals: Prisma.DbNull }, readAttempts: { lt: MAX_READ_ATTEMPTS }, mimeType: { not: XLSX_MIME },
+        id: itemId, stage: "classify", proposal: { equals: Prisma.DbNull }, readAttempts: { lt: MAX_READ_ATTEMPTS },
         OR: [{ status: "uploaded" }, { status: "reading", readStartedAt: { lt: staleBefore(now) } }],
       },
       data: { status: "reading", readStartedAt: now, readAttempts: { increment: 1 }, readError: null },
