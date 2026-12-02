@@ -10,6 +10,7 @@ import { BundleFilesPanel, ReviewStatusPanel } from "./review-status-panel";
 import { ServerSortableTableHead } from "@/components/server-sortable-table-head";
 import { stableSemanticSort } from "@/lib/table/semantic-compare";
 import type { SortSelection } from "@/lib/table/sort-state";
+import { BUSINESS_TIME_ZONE } from "@/lib/ledger/business-date";
 
 interface Props {
   params: Promise<{ runId: string }>;
@@ -81,18 +82,18 @@ export default async function ImportRunDetailPage({ params, searchParams }: Prop
         </div>
         <div>
           <div className="text-muted-foreground text-xs">Tạo lúc</div>
-          <div>{new Date(run.createdAt).toLocaleString("vi-VN")}</div>
+          <div>{new Date(run.createdAt).toLocaleString("vi-VN", { timeZone: BUSINESS_TIME_ZONE })}</div>
         </div>
         {run.committedAt && (
           <div>
             <div className="text-muted-foreground text-xs">Ghi lúc</div>
-            <div>{new Date(run.committedAt).toLocaleString("vi-VN")}</div>
+            <div>{new Date(run.committedAt).toLocaleString("vi-VN", { timeZone: BUSINESS_TIME_ZONE })}</div>
           </div>
         )}
         {run.rolledBackAt && (
           <div>
             <div className="text-muted-foreground text-xs">Hoàn tác lúc</div>
-            <div>{new Date(run.rolledBackAt).toLocaleString("vi-VN")}</div>
+            <div>{new Date(run.rolledBackAt).toLocaleString("vi-VN", { timeZone: BUSINESS_TIME_ZONE })}</div>
           </div>
         )}
         <div className="col-span-2">

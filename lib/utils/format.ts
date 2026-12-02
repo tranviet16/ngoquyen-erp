@@ -1,7 +1,13 @@
 /**
  * Định dạng dùng chung toàn hệ thống. Locale vi-VN. Tránh tạo Intl.* mới
  * trong mỗi component (tốn CPU) — module-scope cache giúp render bảng nhanh.
+ *
+ * Ngày giờ luôn hiện theo giờ Việt Nam (`BUSINESS_TIME_ZONE`): máy chủ production chạy UTC, nên không ghim
+ * múi giờ thì trang render ở server hiện lùi 7 tiếng và lệch với lúc hydrate ở trình duyệt. Ngày nghiệp vụ lưu
+ * ở UTC 00:00 vẫn ra đúng ngày (07:00 giờ Việt Nam).
  */
+
+import { BUSINESS_TIME_ZONE } from "@/lib/ledger/business-date";
 
 const VND_FORMATTER = new Intl.NumberFormat("vi-VN", {
   style: "currency",
@@ -22,6 +28,7 @@ const DATE_FORMATTER = new Intl.DateTimeFormat("vi-VN", {
   day: "2-digit",
   month: "2-digit",
   year: "numeric",
+  timeZone: BUSINESS_TIME_ZONE,
 });
 
 const DATETIME_FORMATTER = new Intl.DateTimeFormat("vi-VN", {
@@ -30,6 +37,7 @@ const DATETIME_FORMATTER = new Intl.DateTimeFormat("vi-VN", {
   year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
+  timeZone: BUSINESS_TIME_ZONE,
 });
 
 const RELATIVE_FORMATTER = new Intl.RelativeTimeFormat("vi-VN", { numeric: "auto" });
