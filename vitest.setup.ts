@@ -28,6 +28,9 @@ vi.mock("next/navigation", () => ({
   useRouter: vi.fn(),
 }));
 
+// `server-only` ném lỗi khi nạp ngoài điều kiện "react-server" của Next — test chạy ở Node thường.
+vi.mock("server-only", () => ({}));
+
 vi.mock("react", async (orig) => ({
   ...(await orig<typeof import("react")>()),
   cache: <T>(fn: T) => fn,

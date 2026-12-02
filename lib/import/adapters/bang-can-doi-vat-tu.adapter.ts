@@ -38,7 +38,8 @@ import type {
 } from "./adapter-types";
 import { normHeader } from "./excel-utils";
 
-const PROJECT_CODE = "MNTC-GD1";
+/** Công trình cố định của mẫu này (Hộp tệp AI dùng để chặn chọn dự án khác). */
+export const PROJECT_CODE = "MNTC-GD1";
 const PROJECT_NAME = "Mầm Non Trại Chuối GĐ1";
 const IMPORT_NOTE = "Nhập từ bảng cân đối vật tư";
 /** Relative tolerance for the subtotal reconciliation gate. */

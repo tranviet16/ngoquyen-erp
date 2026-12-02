@@ -33,6 +33,7 @@ import {
   type CanDoiSubtotal,
   type WorklistItem,
 } from "@/lib/du-an/can-doi-metrics";
+import { BUSINESS_TIME_ZONE } from "@/lib/ledger/business-date";
 
 type Mode = "hd" | "tt-dt" | "tt-hd";
 
@@ -220,7 +221,7 @@ function MemberRowsPanel({ rows, colCount }: { rows: MemberTransaction[] | undef
             <tbody>
               {memberSort.sortedRows.map((t) => (
                 <tr key={t.id} className="border-t border-muted">
-                  <td className="py-1 pr-2">{new Date(t.date).toLocaleDateString("vi-VN")}</td>
+                  <td className="py-1 pr-2">{new Date(t.date).toLocaleDateString("vi-VN", { timeZone: BUSINESS_TIME_ZONE })}</td>
                   <td className="py-1 pr-2">{t.itemName}</td>
                   <td className="py-1 pr-2">{t.invoiceNo ?? "—"}</td>
                   <td className="py-1 pr-2 text-right">{qtyFmt(t.qtyHd ?? t.qty)}</td>

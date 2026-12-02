@@ -27,6 +27,7 @@ import type { SupplierKind } from "@/lib/master-data/supplier-kind";
 import { CATEGORY_LABEL } from "../round-list-client";
 import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
 import { useSortableRows } from "@/components/sortable-table/use-sortable-rows";
+import { BUSINESS_TIME_ZONE } from "@/lib/ledger/business-date";
 
 const STATUS_LABEL: Record<RoundStatus, string> = {
   draft: "Nháp",
@@ -805,7 +806,7 @@ function ItemRow({
       </td>
       <td className="px-2 py-2 text-xs text-muted-foreground whitespace-nowrap">
         {item.balancesRefreshedAt
-          ? new Date(item.balancesRefreshedAt).toLocaleString("vi-VN")
+          ? new Date(item.balancesRefreshedAt).toLocaleString("vi-VN", { timeZone: BUSINESS_TIME_ZONE })
           : "—"}
       </td>
       <td className="px-2 py-2 text-right">

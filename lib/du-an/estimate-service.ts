@@ -6,6 +6,7 @@ import { requireReleasedModuleRequest } from "@/lib/acl/released-module-request"
 import { requireActiveAdmin } from "@/lib/admin/require-active-admin";
 import { Prisma } from "@prisma/client";
 import { estimateSchema, type EstimateInput } from "./schemas";
+import { estimateCreateData } from "./estimate-create-data";
 
 // Sửa / xóa theo id từ chối dòng đã xóa mềm (`deletedAt`), kể cả dòng bị import "Đối chiếu DT-HĐ-TT"
 // thay khi đồng bộ dự toán theo file của đội: hoàn tác import khôi phục đúng số lúc thay.
@@ -21,20 +22,8 @@ export async function listEstimates(projectId: number) {
 export async function createEstimate(input: EstimateInput) {
   await requireReleasedModuleRequest("du-an", { minLevel: "create", scope: { kind: "project", projectId: input.projectId } });
   const data = estimateSchema.parse(input);
-  const totalVnd = new Prisma.Decimal(data.qty).mul(new Prisma.Decimal(data.unitPrice));
-  const record = await prisma.projectEstimate.create({
-    data: {
-      projectId: data.projectId,
-      categoryId: data.categoryId,
-      itemCode: data.itemCode,
-      itemName: data.itemName,
-      unit: data.unit,
-      qty: data.qty,
-      unitPrice: data.unitPrice,
-      totalVnd,
-      note: data.note,
-    },
-  });
+  // Dựng dữ liệu (thành tiền = SL × đơn giá) dùng chung với Hộp tệp AI (estimate-create-data.ts).
+  const record = await prisma.projectEstimate.create({ data: estimateCreateData(data) });
   revalidatePath(`/du-an/${data.projectId}/du-toan`);
   revalidatePath(`/du-an/${data.projectId}/dinh-muc`);
   revalidatePath(`/du-an/${data.projectId}/du-toan-dieu-chinh`);

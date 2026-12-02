@@ -1,5 +1,6 @@
 import type { RiskManifestRecord } from "./risk-manifest-types";
 import { SERVER_ACTION_RISK_MANIFEST } from "./risk-manifest-server-actions";
+import { LIB_SERVER_ACTION_RISK_MANIFEST } from "./risk-manifest-lib-server-actions";
 
 export const RISK_MANIFEST_VERSION = 1;
 
@@ -80,6 +81,30 @@ const API_RISK_MANIFEST: readonly RiskManifestRecord[] = [
     dataClassification: "confidential",
     owners: { technical: "application", business: "operations", release: "release" },
     authorization: { reference: "du-an project reader download within resource scope, audited", status: "defined" },
+    requiredTests: ["allow", "deny", "cross-scope", "audit", "recovery"],
+    recovery: standardRecovery,
+  },
+  {
+    id: "api-du-an-hoa-don-pdf",
+    kind: "api-route",
+    path: "app/api/du-an/[id]/hoa-don-pdf/[pdfId]/route.ts",
+    operation: "GET",
+    tier: "P0",
+    dataClassification: "confidential",
+    owners: { technical: "application", business: "operations", release: "release" },
+    authorization: { reference: "du-an project reader opens an input-invoice PDF within resource scope, audited", status: "defined" },
+    requiredTests: ["allow", "deny", "cross-scope", "audit", "recovery"],
+    recovery: standardRecovery,
+  },
+  {
+    id: "api-hop-tep-ai-file",
+    kind: "api-route",
+    path: "app/api/hop-tep-ai/[itemId]/file/route.ts",
+    operation: "GET",
+    tier: "P0",
+    dataClassification: "confidential",
+    owners: { technical: "application", business: "operations", release: "release" },
+    authorization: { reference: "hop-tep-ai file opened only by the business owner or its uploader (others get 404), audited", status: "defined" },
     requiredTests: ["allow", "deny", "cross-scope", "audit", "recovery"],
     recovery: standardRecovery,
   },
@@ -172,4 +197,5 @@ const API_RISK_MANIFEST: readonly RiskManifestRecord[] = [
 export const RISK_MANIFEST: readonly RiskManifestRecord[] = [
   ...API_RISK_MANIFEST,
   ...SERVER_ACTION_RISK_MANIFEST,
+  ...LIB_SERVER_ACTION_RISK_MANIFEST,
 ];

@@ -14,12 +14,11 @@ import { prisma } from "@/lib/prisma";
 import { requireReleasedModuleRequest } from "@/lib/acl/released-module-request";
 import { rowGone, runEntryAction, type ActionResult } from "./entry-action-result";
 import {
-  dayFromIso, decOrNull, entryIdSchema, INVOICE_PATCH_KEYS, invoiceLineSchema, isoDay, mergeInvoicePatch, readPatch,
-  resolveInvoiceAmounts, VAT_HINT, type InvoiceLineInput, type InvoiceLinePatch,
+  decOrNull, entryIdSchema, INVOICE_PATCH_KEYS, isoDay, mergeInvoicePatch, readPatch, VAT_HINT, type InvoiceLineInput, type InvoiceLinePatch,
 } from "./entry-schemas";
 import { assertActiveSupplier, assertProjectActive, refChanged, revalidateEntryBook } from "./entry-write-guards";
+import { lineData } from "./invoice-line-data";
 import { assertInvoiceCategories, assertNoLegacyInvoiceTransactions, syncDerivedTransactions } from "./invoice-transaction-sync";
-import { itemKeyOf } from "./keys";
 import { lockProjectDtHdTt } from "./project-lock";
 
 export interface InvoiceLineRow {
@@ -40,6 +39,8 @@ export interface InvoiceLineRow {
   note: string | null;
   /** Đã có alias `hd` cho tên|ĐVT — false hiện "chưa gán". */
   mapped: boolean;
+  /** PDF hóa đơn mà dòng được ghi từ đó (nhập từ PDF); null = nhập tay / import. */
+  sourcePdfId: number | null;
 }
 
 export type InvoiceLineResult = ActionResult<{ row: InvoiceLineRow; warning?: string }>;
@@ -51,7 +52,7 @@ function toRow(l: ProjectInvoiceLine & { supplier: { name: string } }, mapped: b
   return {
     id: l.id, supplierId: l.supplierId, supplierName: l.supplier.name, invoiceNo: l.invoiceNo, invoiceDate: isoDay(l.invoiceDate), invoiceDateText: l.invoiceDateText,
     itemName: l.itemName, unit: l.unit, qty: decOrNull(l.qty), unitPrice: decOrNull(l.unitPrice), amountVnd: l.amountVnd.toNumber(),
-    vatPct: decOrNull(l.vatPct), vatVnd: l.vatVnd.toNumber(), note: l.note, mapped,
+    vatPct: decOrNull(l.vatPct), vatVnd: l.vatVnd.toNumber(), note: l.note, mapped, sourcePdfId: l.sourcePdfId,
   };
 }
 
@@ -67,23 +68,6 @@ function inputOf(l: ProjectInvoiceLine): InvoiceLineInput {
 async function hasAlias(projectId: number, itemKey: string): Promise<boolean> {
   const alias = await prisma.projectItemAlias.findFirst({ where: { projectId, source: "hd", itemKey, deletedAt: null }, select: { id: true } });
   return alias !== null;
-}
-
-/** Cột ghi được của một dòng hóa đơn từ dữ liệu đã parse (itemKey + tiền tính phía server). */
-function lineData(input: InvoiceLineInput) {
-  const data = invoiceLineSchema.parse(input);
-  const { amountVnd, vatVnd } = resolveInvoiceAmounts(data);
-  return {
-    projectId: data.projectId,
-    supplierId: data.supplierId,
-    fields: {
-      invoiceNo: data.invoiceNo, invoiceDate: dayFromIso(data.invoiceDate),
-      // Có ngày đọc được thì bỏ chữ ngày gốc của file (chỉ giữ khi ngày còn trống).
-      ...(data.invoiceDate ? { invoiceDateText: null } : {}),
-      itemName: data.itemName, unit: data.unit, itemKey: itemKeyOf(data.itemName, data.unit), qty: data.qty, unitPrice: data.unitPrice,
-      amountVnd, vatPct: data.vatPct, vatVnd, note: data.note,
-    },
-  };
 }
 
 export async function listInvoiceLines(projectId: number): Promise<InvoiceLineRow[]> {

@@ -8,7 +8,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   "tai-chinh": "Tài chính", "thanh-toan.ke-hoach": "Thanh toán – Kế hoạch",
   "thanh-toan.tong-hop": "Thanh toán – Tổng hợp", "van-hanh.cong-viec": "Vận hành – Công việc",
   "van-hanh.phieu-phoi-hop": "Vận hành – Phiếu phối hợp", "van-hanh.hieu-suat": "Vận hành – Hiệu suất",
-  "thong-bao": "Thông báo", "admin.import": "Quản trị – Import",
+  "thong-bao": "Thông báo", "hop-tep-ai": "Hộp tệp AI", "admin.import": "Quản trị – Import",
   "admin.phong-ban": "Quản trị – Phòng ban", "admin.nguoi-dung": "Quản trị – Người dùng",
   "admin.permissions": "Quản trị – Phân quyền",
 };

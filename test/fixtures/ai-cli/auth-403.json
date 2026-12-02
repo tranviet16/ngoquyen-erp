@@ -1,0 +1,35 @@
+{
+  "description": "auth-403",
+  "input": {
+    "exitCode": 1,
+    "timedOut": false,
+    "authCheckFailed": false,
+    "stdoutJson": {
+      "type": "result",
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "num_turns": 3,
+      "duration_ms": 42000,
+      "total_cost_usd": 0.12,
+      "usage": {
+        "input_tokens": 9000,
+        "output_tokens": 1200
+      },
+      "modelUsage": {
+        "claude-opus-5-5": {
+          "inputTokens": 9000,
+          "outputTokens": 1200
+        }
+      },
+      "permission_denials": [],
+      "subtype": "success",
+      "is_error": true,
+      "api_error_status": 403,
+      "result": "API Error: 403"
+    }
+  },
+  "expected": {
+    "cls": "infra",
+    "reason": "infra_auth",
+    "infraKind": "auth"
+  }
+}

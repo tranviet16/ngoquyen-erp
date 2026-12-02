@@ -20,7 +20,7 @@ const moduleKeys = [
   "dashboard", "master-data", "du-an", "vat-tu-ncc", "sl-dt", "cong-no-vt",
   "cong-no-nc", "tai-chinh", "thanh-toan.ke-hoach", "thanh-toan.tong-hop",
   "van-hanh.cong-viec", "van-hanh.phieu-phoi-hop", "van-hanh.hieu-suat",
-  "thong-bao", "admin.import", "admin.phong-ban", "admin.nguoi-dung",
+  "thong-bao", "hop-tep-ai", "admin.import", "admin.phong-ban", "admin.nguoi-dung",
   "admin.permissions",
 ] as const;
 let availabilityRows: Array<{ moduleKey: string; status: string }> = moduleKeys.map(

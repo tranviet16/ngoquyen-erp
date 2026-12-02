@@ -73,7 +73,7 @@ export function RolesClient({ roles }: { roles: RoleListItem[] }) {
         <div>
           <h1 className="font-heading text-xl font-semibold">Vai trò</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Tạo, sửa, xóa vai trò và ma trận quyền 18 module.
+            Tạo, sửa, xóa vai trò và ma trận quyền 19 module.
           </p>
         </div>
         <Button onClick={openCreate}>

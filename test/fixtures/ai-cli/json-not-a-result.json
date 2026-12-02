@@ -1,0 +1,17 @@
+{
+  "description": "json-not-a-result",
+  "input": {
+    "exitCode": 0,
+    "timedOut": false,
+    "authCheckFailed": false,
+    "stdoutJson": {
+      "type": "assistant",
+      "is_error": true,
+      "api_error_status": 401
+    }
+  },
+  "expected": {
+    "cls": "unknown",
+    "reason": "not_result"
+  }
+}

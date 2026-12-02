@@ -1,0 +1,14 @@
+{
+  "description": "logged-out-plain-text",
+  "input": {
+    "exitCode": 1,
+    "timedOut": false,
+    "authCheckFailed": true,
+    "stdoutRaw": "Not logged in · Please run /login"
+  },
+  "expected": {
+    "cls": "infra",
+    "reason": "auth_status_failed",
+    "infraKind": "auth"
+  }
+}

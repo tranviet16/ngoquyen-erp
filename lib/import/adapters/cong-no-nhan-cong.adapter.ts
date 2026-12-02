@@ -19,8 +19,9 @@ import type {
 import { parseExcelDate } from "./excel-utils";
 import { findSheet, parseTxSheet, parseOpenSheet } from "./cong-no-vat-tu.parse";
 
-const PARTY_HEADERS = ["Đội Thi Công", "Đội thi công", "Đội", "Nhân Công", "Nhân công", "NC", "Nhà Cung Cấp", "NCC"];
-const ITEM_HEADERS = ["Tên Nhân Công", "Tên nhân công", "Hạng Mục", "Hạng mục", "Nội dung"];
+/** Tiêu đề cột đối tác / hạng mục parse nhận (Hộp tệp AI dùng cùng danh sách để nhận diện mẫu). */
+export const PARTY_HEADERS = ["Đội Thi Công", "Đội thi công", "Đội", "Nhân Công", "Nhân công", "NC", "Nhà Cung Cấp", "NCC"];
+export const ITEM_HEADERS = ["Tên Nhân Công", "Tên nhân công", "Hạng Mục", "Hạng mục", "Nội dung"];
 
 const TxSchema = z.object({
   kind: z.literal("tx"),

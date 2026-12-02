@@ -13,6 +13,7 @@ export const MODULE_KEYS = [
   "van-hanh.phieu-phoi-hop",
   "van-hanh.hieu-suat",
   "thong-bao",
+  "hop-tep-ai",
   "admin.import",
   "admin.phong-ban",
   "admin.nguoi-dung",
@@ -50,6 +51,8 @@ export const MODULE_AXIS: Record<ModuleKey, AxisType> = {
   "van-hanh.phieu-phoi-hop": "dept",
   "van-hanh.hieu-suat": "role",
   "thong-bao": "open",
+  // Hộp tệp AI: `create` = được tải tệp lên, `read` = thấy tệp mình tải. Cho AI đọc / xác nhận: chỉ chủ (AI_OWNER_USER_ID).
+  "hop-tep-ai": "open",
   "admin.import": "admin-only",
   "admin.phong-ban": "admin-only",
   "admin.nguoi-dung": "admin-only",
@@ -60,6 +63,7 @@ export const MODULE_AXIS: Record<ModuleKey, AxisType> = {
 export const MODULE_LEVELS: Record<ModuleKey, readonly AccessLevel[]> = {
   dashboard: ["read"],
   "thong-bao": ["read"],
+  "hop-tep-ai": ["read", "create"],
   "van-hanh.hieu-suat": ["read"],
   "master-data": [],
   "sl-dt": [],
