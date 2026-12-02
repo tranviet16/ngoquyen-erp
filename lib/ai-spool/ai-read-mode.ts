@@ -26,6 +26,12 @@ export async function isAiOwner(userId: string): Promise<boolean> {
   return user?.role === "admin" && user.isActive === true;
 }
 
+/** `AI_OWNER_USER_ID` có đặt và trỏ tới một admin đang hoạt động (có người cho AI đọc được). */
+export async function aiOwnerConfigured(): Promise<boolean> {
+  const ownerId = env.AI_OWNER_USER_ID;
+  return ownerId ? isAiOwner(ownerId) : false;
+}
+
 export async function requireAiOwner(userId: string): Promise<void> {
   if (!(await isAiOwner(userId))) throw new Error(NOT_OWNER_MESSAGE);
 }
