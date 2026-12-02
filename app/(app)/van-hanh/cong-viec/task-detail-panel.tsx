@@ -20,6 +20,7 @@ import {
   type TaskActivityEntry,
 } from "./actions";
 import { useAutoSave, type AutoSaveStatus } from "./use-auto-save";
+import { BUSINESS_TIME_ZONE } from "@/lib/ledger/business-date";
 
 interface MemberOpt {
   id: string;
@@ -403,7 +404,7 @@ function actionLabel(a: string): string {
 function formatVal(v: unknown): string {
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "string") {
-    if (/^\d{4}-\d{2}-\d{2}T/.test(v)) return new Date(v).toLocaleDateString("vi-VN");
+    if (/^\d{4}-\d{2}-\d{2}T/.test(v)) return new Date(v).toLocaleDateString("vi-VN", { timeZone: BUSINESS_TIME_ZONE });
     return v.length > 40 ? v.slice(0, 40) + "…" : v;
   }
   return String(v);
@@ -411,5 +412,5 @@ function formatVal(v: unknown): string {
 
 function formatTime(d: Date | string): string {
   const date = typeof d === "string" ? new Date(d) : d;
-  return date.toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
+  return date.toLocaleString("vi-VN", { timeZone: BUSINESS_TIME_ZONE, hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
 }

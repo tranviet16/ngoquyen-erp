@@ -34,8 +34,10 @@ Tệp nhận: PDF, JPG, PNG hoặc Excel (.xlsx), mỗi tệp tối đa 20 MB. T
 - Tải lại đúng tệp mình đã tải (cùng nội dung) sẽ báo **Đã có**, không tạo bản thứ hai.
 - Bảng bên dưới chỉ hiện tệp của bạn: tên tệp, thời gian, trạng thái (**Chờ xử lý**, **Đang đọc**, **Chờ chủ xác nhận**, **Đã chuyển**, **Đã bỏ**…). Bạn không thấy kết quả AI đọc.
 - Bấm tên tệp để mở tệp ở tab mới. Bấm **Bỏ** để bỏ tệp khi tệp còn **Chờ xử lý**.
+- Khi chưa ai đọc được tệp, đầu trang có dải báo màu vàng: "AI đọc tệp đang tắt…" hoặc "Chưa đặt tài khoản chủ AI…". Tệp vẫn được giữ, nhưng nằm ở **Chờ xử lý** cho tới khi AI được bật.
+- Admin không phải tài khoản chủ AI (`AI_OWNER_USER_ID`) cũng chỉ thấy tệp mình tải lên, và dải báo nói rõ điều đó.
 
-Chủ doanh nghiệp nhận một thông báo cho mỗi đợt tải (các tệp tải cách nhau không quá 10 phút tính là một đợt).
+Chủ doanh nghiệp nhận một thông báo cho mỗi đợt tải (các tệp tải cách nhau không quá 10 phút tính là một đợt). Khi chưa đặt tài khoản chủ AI thì không ai nhận thông báo này.
 
 ---
 

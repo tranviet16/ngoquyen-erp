@@ -1,4 +1,5 @@
 import type { AdapterReviewProps } from "./adapter-review-types";
+import { BUSINESS_TIME_ZONE } from "@/lib/ledger/business-date";
 
 /**
  * Phần duyệt mặc định cho adapter chưa đăng ký component riêng. Lỗi chặn và xác nhận còn thiếu đã
@@ -19,7 +20,7 @@ export function GenericReviewSection({ review }: AdapterReviewProps) {
               <span className="font-mono text-xs break-all">{code}</span>
               {ack ? (
                 <span className="text-green-700 dark:text-green-300 text-xs">
-                  đã xác nhận bởi {ack.ackedBy} lúc {new Date(ack.ackedAt).toLocaleString("vi-VN")}
+                  đã xác nhận bởi {ack.ackedBy} lúc {new Date(ack.ackedAt).toLocaleString("vi-VN", { timeZone: BUSINESS_TIME_ZONE })}
                 </span>
               ) : (
                 <span className="text-amber-700 dark:text-amber-300 text-xs">chưa xác nhận</span>
