@@ -11,6 +11,7 @@ import {
   editCommentAction,
   listCommentsAction,
 } from "@/app/(app)/van-hanh/cong-viec/comments-actions";
+import { BUSINESS_TIME_ZONE } from "@/lib/ledger/business-date";
 
 const EDIT_WINDOW_MS = 5 * 60 * 1000;
 
@@ -74,7 +75,7 @@ function detectMention(value: string, caret: number): MentionState {
 
 function fmt(d: string | Date): string {
   const dt = typeof d === "string" ? new Date(d) : d;
-  return dt.toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+  return dt.toLocaleString("vi-VN", { timeZone: BUSINESS_TIME_ZONE, hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
 }
 
 function isWithinEditWindow(createdAt: string | Date): boolean {

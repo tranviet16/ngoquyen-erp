@@ -6,6 +6,7 @@ import { importRunStatusBadge, importRunStatusLabel } from "./run-status";
 import { ServerSortableTableHead } from "@/components/server-sortable-table-head";
 import { stableSemanticSort, type SemanticKind } from "@/lib/table/semantic-compare";
 import type { SortSelection } from "@/lib/table/sort-state";
+import { BUSINESS_TIME_ZONE } from "@/lib/ledger/business-date";
 
 export default async function AdminImportPage({ searchParams }: { searchParams: Promise<{ sort?: string }> }) {
   await requireActiveAdmin();
@@ -84,7 +85,7 @@ export default async function AdminImportPage({ searchParams }: { searchParams: 
                     <td className="p-2 text-right">{r.rowsImported}</td>
                     <td className="p-2 text-right">{r.rowsSkipped}</td>
                     <td className="p-2 text-xs text-muted-foreground">
-                      {new Date(r.createdAt).toLocaleString("vi-VN")}
+                      {new Date(r.createdAt).toLocaleString("vi-VN", { timeZone: BUSINESS_TIME_ZONE })}
                     </td>
                     <td className="p-2">
                       <a href={`/admin/import/${r.id}`} className="text-blue-600 hover:underline text-xs">

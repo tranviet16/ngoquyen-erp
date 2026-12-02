@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { markAllReadAction, markReadAction } from "./actions";
+import { BUSINESS_TIME_ZONE } from "@/lib/ledger/business-date";
 
 interface Notification {
   id: number;
@@ -95,7 +96,7 @@ export function NotificationsClient({ items, unreadCount, unreadOnly }: Props) {
               <div className="flex items-start justify-between gap-2">
                 <p className="font-medium">{n.title}</p>
                 <span className="text-xs text-muted-foreground whitespace-nowrap">
-                  {new Date(n.createdAt).toLocaleString("vi-VN")}
+                  {new Date(n.createdAt).toLocaleString("vi-VN", { timeZone: BUSINESS_TIME_ZONE })}
                 </span>
               </div>
               <p className="text-sm text-muted-foreground mt-1">{n.body}</p>
