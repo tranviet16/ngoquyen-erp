@@ -266,9 +266,9 @@ Rollback: đặt `AI_READ_MODE=off` (hoặc `api`) và tắt task. Phase này kh
 
 **Xong (đã commit và push lên PR #46, nhánh `feat/nhap-hoa-don-pdf-ai` đã merge `main`):** 1.1 phía app và 1.2 phía worker; runbook `docs/operations/ai-worker.md`; compose, backup `/XJ`, docs. Kiểm: `tsc`, eslint, unit (2.268), integration hai tệp hóa đơn trên Postgres tạm 5438 (25/25) và cả bộ (39/40, tệp còn lại đỏ do máy tải nặng, chạy riêng 11/11), `risk:verify`, `next build` ngoài OneDrive. Review: `../reports/code-reviewer-261201-1917-ai-cli-worker-phase1-review.md` (H1–H3, M1–M2, M4–M5 đã sửa).
 
-**Chưa làm — cần chủ doanh nghiệp:**
-- 1.0 trên máy VIETPC: tài khoản `nq-ai-worker`, thư mục spool, cài `claude.exe` + Node kèm hash, `install-ai-worker.ps1`, `claude setup-token` + `-SetToken`, probe (runbook mục "Probe"). Ghi `reports/probe-may-vietpc.md`.
-- Nghiệm thu với worker thật (10 hóa đơn, gỡ token, câu dụ AI), rồi merge PR #46 và phát hành theo `deploy.md`.
+**Cổng máy 1.0 đạt (2026-12-02):** probe đạt mọi mục, máy đọc chạy mỗi phút, và production bật `AI_READ_MODE=cli` lúc 14:13. Chi tiết, sự cố và các điểm lệch runbook nằm trong `reports/probe-may-vietpc.md`. PR #46 đã merge và phát hành trước đó.
+
+**Chưa làm — cần chủ doanh nghiệp:** nghiệm thu với worker thật (10 hóa đơn, gỡ token, câu dụ AI).
 
 **Lệch so với kế hoạch (có chủ ý):**
 - `invoiceReadMode()` nằm ở `invoice-pdf/ai-config.ts` (cạnh khóa API) thay vì `lib/ai-spool/ai-read-mode.ts`, để `lib/ai-spool` không phụ thuộc module hóa đơn. Không tạo `canUploadInvoicePdf()` luôn-đúng: upload chỉ còn guard module.
