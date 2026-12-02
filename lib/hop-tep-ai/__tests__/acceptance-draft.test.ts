@@ -5,6 +5,7 @@ import {
 } from "../acceptance-draft";
 import { acceptanceExtractSchema, type AcceptanceExtraction } from "../extract/acceptance-extract-schema";
 import { buildAcceptancePrompt } from "../extract/acceptance-extract-prompt";
+import { numberStyleWarning } from "../number-style";
 
 const categories: ProjectCategoryLite[] = [
   { id: 1, code: "HM1", name: "Phần móng" },
@@ -66,6 +67,17 @@ describe("acceptance-draft", () => {
     });
     expect(acceptanceLineProblems(d.lines[0], ids)).toEqual(["nhập giá trị nội bộ"]);
     expect(buildAcceptanceDraft(x({ date: "31/02/2026" }), categories).date).toBeNull();
+  });
+
+  it("biên bản viết tiền kiểu Anh: ô tiền đổi sang kiểu Việt Nam, có thông báo, tổng in đọc kiểu Anh", () => {
+    const en = x({ lines: [{ ...x().lines[0], amountCdt: "125,500,000", amountInternal: "110,000,000.50" }], totalAmountCdt: "125,500,000" });
+    const d = buildAcceptanceDraft(en, categories);
+    expect(d.lines[0]).toMatchObject({ amountCdtText: "125.500.000", amountInternalText: "110.000.000,50", defectCountText: "2" });
+    expect(d.printedTotalCdt).toBe(125_500_000);
+    expect(d.warnings).toEqual([numberStyleWarning("tài liệu")]);
+    expect(acceptanceLineProblems(d.lines[0], ids)).toEqual([]);
+    expect(buildAcceptanceDraft(en, categories, "crew").lines[0]).toMatchObject({ amountCdtText: "", amountInternalText: "110.000.000,50" });
+    expect(buildAcceptanceDraft(x(), categories).warnings).toEqual([]);
   });
 
   it("điều kiện chặn ghi", () => {

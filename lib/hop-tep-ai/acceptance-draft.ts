@@ -1,7 +1,8 @@
 /**
  * Bản nháp biên bản nghiệm thu cho trang duyệt, dựng từ kết quả AI chép như in:
- *   - tiền parse kiểu Việt Nam ở chế độ nghiêm ngặt; ngày, kết luận (Đạt / Không đạt / Đạt một phần) và số lỗi parse
- *     theo quy tắc cố định, chữ không hiểu thì để người duyệt chọn;
+ *   - tiền đọc theo kiểu của tài liệu: viết kiểu Anh (`125,500,000`) thì ô tiền được đổi sang kiểu Việt Nam kèm thông
+ *     báo (`number-style.ts`); người duyệt luôn gõ kiểu Việt Nam, ô tiền ở chế độ nghiêm ngặt. Ngày, kết luận (Đạt /
+ *     Không đạt / Đạt một phần) và số lỗi parse theo quy tắc cố định, chữ không hiểu thì để người duyệt chọn;
  *   - gợi ý hạng mục của dự án khi chữ in trùng mã, hoặc trùng gần đúng tên, của đúng một hạng mục;
  *   - giá trị nội bộ không in trên giấy thì để trống — người duyệt bắt buộc gõ.
  *
@@ -12,6 +13,7 @@ import { foldVietnamese, parseNumberText } from "@/lib/du-an/dt-hd-tt/invoice-pd
 import { findSimilarNames } from "@/lib/master-data/name-match";
 import { parseSlipDate } from "./delivery-draft";
 import type { AcceptanceExtraction } from "./extract/acceptance-extract-schema";
+import { chooseNumberStyle, numberStyleWarning, toVnNumberText, unreadableCount, type NumberStyle, type NumberStyleScore } from "./number-style";
 
 export interface ProjectCategoryLite {
   id: number;
@@ -80,11 +82,38 @@ export function suggestCategory(printed: string | null, categories: readonly Pro
  */
 export type AcceptanceSide = "owner" | "crew";
 
+type AcceptanceExtractLine = AcceptanceExtraction["lines"][number];
+type AcceptanceNumberCells = Pick<AcceptanceDraftLine, "amountCdtText" | "amountInternalText" | "defectCountText">;
+
+/** Ô số của một dòng in: tiền viết kiểu Việt Nam theo kiểu số `style` của tài liệu, số lỗi giữ như in. */
+function lineCells(l: AcceptanceExtractLine, side: AcceptanceSide, style: NumberStyle): AcceptanceNumberCells {
+  return {
+    amountCdtText: side === "crew" ? "" : toVnNumberText(l.amountCdt, style, MONEY),
+    amountInternalText: toVnNumberText(side === "crew" ? l.amountInternal ?? l.amountCdt : l.amountInternal, style, MONEY),
+    defectCountText: (l.defectCount ?? "").trim(),
+  };
+}
+
+/**
+ * Điểm của kiểu số `style`: chỉ đếm ô không đọc được (giá trị CĐT, giá trị nội bộ, số lỗi) như trang duyệt sẽ hiện —
+ * biên bản không có phép kiểm số học theo dòng, và không dùng tổng in.
+ */
+function scoreLines(lines: readonly AcceptanceExtractLine[], side: AcceptanceSide, style: NumberStyle): NumberStyleScore {
+  let unreadable = 0;
+  for (const l of lines) {
+    const p = parseAcceptanceLine(lineCells(l, side, style));
+    unreadable += unreadableCount([p.amountCdt, p.amountInternal, p.defectCount]);
+  }
+  return [unreadable, 0];
+}
+
 export function buildAcceptanceDraft(x: AcceptanceExtraction, categories: readonly ProjectCategoryLite[], side: AcceptanceSide = "owner"): AcceptanceDraft {
   const date = parseSlipDate(x.date);
   const warnings = [...x.warnings];
   if (date === "invalid") warnings.push(`Không hiểu ngày in «${x.date}» — chọn ngày nghiệm thu.`);
-  const total = parseNumberText(x.totalAmountCdt, "vn", MONEY);
+  const style = chooseNumberStyle((s) => scoreLines(x.lines, side, s));
+  if (style === "en") warnings.push(numberStyleWarning("tài liệu"));
+  const total = parseNumberText(x.totalAmountCdt, style, MONEY);
   return {
     batch: (x.batch ?? "").trim(),
     date: date === "invalid" ? null : date,
@@ -97,10 +126,8 @@ export function buildAcceptanceDraft(x: AcceptanceExtraction, categories: readon
       printedResult: l.result,
       categoryId: suggestCategory(l.category, categories),
       checkItem: l.checkItem.trim(),
-      amountCdtText: side === "crew" ? "" : (l.amountCdt ?? "").trim(),
-      amountInternalText: (side === "crew" ? l.amountInternal ?? l.amountCdt ?? "" : l.amountInternal ?? "").trim(),
+      ...lineCells(l, side, style),
       result: parseAcceptanceResult(l.result) ?? "",
-      defectCountText: (l.defectCount ?? "").trim(),
       note: [l.quantity?.trim() ? `KL: ${l.quantity.trim()}` : null, l.note?.trim() || null].filter(Boolean).join(" · "),
     })),
     warnings,

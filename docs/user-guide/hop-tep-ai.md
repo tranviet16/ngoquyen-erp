@@ -122,11 +122,13 @@ Khi máy đọc xong, trang của tệp hiện **trang duyệt phiếu**. NCC v�
 
 - **Ngày của phiếu, số phiếu, người nhận hàng:** điền sẵn từ phiếu, sửa được. Người nhận hàng được ghi vào cột **CB vật tư** của phiếu ngày.
 - **Từng dòng:** bên trái là chữ **như in** (tên, ĐVT). Chọn **vật tư trong danh mục** cho mỗi dòng; hệ thống chọn sẵn khi tên in trùng đúng một vật tư. AI không tạo vật tư mới: vật tư chưa có thì thêm ở **Danh mục → Vật tư** rồi tải lại trang (bản đang sửa sẽ mất).
-- **SL, Đơn giá, Thành tiền:** gõ kiểu Việt Nam (1.250.000; 12,5). Ô tiền dạng "275,000" bị coi là không đọc được — gõ lại cho rõ. Có thành tiền thì phải có đơn giá; dòng chưa có giá được ghi và chờ giá như phiếu nhập tay.
+- **SL, Đơn giá, Thành tiền:** luôn hiện và gõ kiểu Việt Nam (1.250.000; 12,5). Phiếu in số kiểu Anh (dấu phẩy ngăn nghìn, dấu chấm thập phân: "1,234.5", "320,000", "40.0") được đổi tự động sang kiểu Việt Nam ("1.234,5", "320.000", "40"), và trang hiện thông báo **"Số trên phiếu viết kiểu 1,234.5 — đã đổi sang kiểu Việt Nam; kiểm lại với phiếu"** — so lại vài dòng với phiếu giấy. Hệ thống chọn kiểu số theo các dòng của phiếu (ô đọc được, SL × ĐG khớp thành tiền), không theo tổng in. Ô không đổi được cho đúng (ví dụ tiền in 3 chữ số thập phân) giữ nguyên chữ in và báo đỏ — gõ lại. Khi tự gõ, ô tiền dạng "275,000" vẫn bị coi là không đọc được (không rõ là 275 nghìn hay 275 đồng). Có thành tiền thì phải có đơn giá; dòng chưa có giá được ghi và chờ giá như phiếu nhập tay.
 - **ĐVT:** dòng được ghi theo **ĐVT của danh mục**, và đơn giá mới thành báo giá tự tạo của vật tư. Nếu ĐVT in khác ĐVT danh mục (ví dụ phiếu ghi "bao", danh mục là "tấn"), dòng bị chặn: đổi SL và ĐG về ĐVT danh mục rồi tick **Đã đổi SL / ĐG về …**. Cách viết khác của cùng một đơn vị ("m³", "m3", "khối") không bị chặn.
 - **NCC:** trang hiện bên giao in trên phiếu. MST in khác MST của NCC đã chọn thì phải tick xác nhận phiếu đúng của NCC đó; nếu chọn nhầm NCC, bấm **Bỏ** rồi tải tệp lên lại.
-- Dưới ô SL có số hệ thống đọc được (ví dụ "= 1.500 tấn"). SL dạng "1.500" hay "12,500" có cảnh báo riêng vì dễ lệch 1000 lần. Ngày ở tương lai hoặc cách hôm nay hơn một năm cũng được cảnh báo.
-- **Cảnh báo màu vàng** (không chặn): SL × ĐG khác thành tiền in, tổng các dòng khác tổng in. **Lỗi màu đỏ** (chặn ghi): dòng chưa gán vật tư, ĐVT khác chưa tick, số không đọc được hoặc quá số chữ số thập phân (SL 4, tiền 2).
+- Dưới ô SL có số hệ thống đọc được (ví dụ "= 1.500 tấn"). SL dạng "1.500" hay "12,500" có cảnh báo riêng vì dễ lệch 1000 lần — trừ khi dòng có đủ SL, ĐG, thành tiền và SL × ĐG khớp thành tiền (khi đó SL đã được xác nhận). Ngày ở tương lai hoặc cách hôm nay hơn một năm cũng được cảnh báo.
+- **Tổng các dòng khác tổng in:** phải tick xác nhận đã kiểm với phiếu rồi mới ghi được (vẫn ghi theo các dòng). Nếu phần chênh đúng bằng VAT 5 / 8 / 10 % của tổng các dòng, cảnh báo nói thêm "tổng in có thể gồm VAT 8% = …". Sửa số làm tổng đổi thì phải tick lại.
+- **Ghi chú dòng có ngày khác ngày phiếu** (phiếu gom nhiều ngày giao, ví dụ ghi chú "15/11/2026", "17/11"): mọi dòng vẫn được ghi vào **ngày của phiếu**. Trang liệt kê các dòng đó và chặn ghi cho tới khi tick đồng ý; muốn dòng nào ghi đúng ngày giao thì bấm **Bỏ** dòng đó ở đây và nhập tay ở trang phiếu ngày.
+- **Cảnh báo màu vàng** (không chặn): SL × ĐG khác thành tiền in. **Lỗi màu đỏ** (chặn ghi): dòng chưa gán vật tư, ĐVT khác chưa tick, số không đọc được hoặc quá số chữ số thập phân (SL 4, tiền 2).
 - Bấm **Bỏ** để bỏ một dòng AI chép thừa (dòng cộng, dòng trống).
 
 Bấm **Ghi … dòng vào sổ phiếu ngày**. Module **Vật tư – NCC** phải đã mở. Hệ thống kiểm trùng ở **mọi nguồn** (nhập tay, import, Hộp tệp AI):
@@ -145,7 +147,7 @@ Giá trị CĐT của nghiệm thu đi vào **số CĐT** ở trang chi tiết h
 - **Đối tác:** biên bản xác nhận với **đội thi công** thì giá trị in được điền vào **giá trị nội bộ** (tiền giao khoán cho đội) và giá trị CĐT để trống — gõ giá trị nghiệm thu với chủ đầu tư cho từng dòng. Biên bản với chủ đầu tư (hoặc không rõ đối tác) thì giá trị in là giá trị CĐT.
 - **Ngày nghiệm thu, đợt, người nghiệm thu:** điền sẵn từ biên bản, sửa được; ghi cho mọi dòng. Ngày trống, ở tương lai hoặc cách hôm nay hơn một năm có cảnh báo.
 - **Hạng mục:** chọn hạng mục của dự án cho mỗi dòng; hệ thống chọn sẵn khi chữ in trùng mã hoặc tên của đúng một hạng mục. Chưa chọn thì không ghi được. Hạng mục chưa có thì thêm ở **Danh mục → Dự án** rồi tải lại trang.
-- **Giá trị CĐT, giá trị nội bộ:** gõ kiểu Việt Nam (125.500.000), tối đa 2 chữ số thập phân. Ô trống phải gõ trước khi ghi.
+- **Giá trị CĐT, giá trị nội bộ:** gõ kiểu Việt Nam (125.500.000), tối đa 2 chữ số thập phân. Ô trống phải gõ trước khi ghi. Biên bản in tiền kiểu Anh ("125,500,000") được đổi tự động sang kiểu Việt Nam, kèm thông báo kiểm lại với tài liệu.
 - **Kết luận:** Đạt / Không đạt / Đạt một phần (đọc từ chữ in; "Chưa đạt", "Ko đạt" là Không đạt; không hiểu thì để trống). **Số lỗi:** số nguyên, trống là 0. Khối lượng in trên biên bản được giữ ở ghi chú ("KL: …").
 - AI bỏ sót dòng thì bấm **Thêm dòng**; dòng thừa thì bấm **Bỏ**. Cảnh báo màu vàng khi tổng giá trị CĐT các dòng khác tổng in.
 
@@ -161,7 +163,7 @@ Dòng dự toán đi vào các tab **Dự toán**, **Định mức**, **Dự to�
 
 - **Hạng mục:** chọn cho mỗi dòng; hệ thống chọn sẵn khi nhóm in phía trên dòng trùng mã hoặc tên của đúng một hạng mục. Bảng tách đơn giá **Vật liệu / Nhân công / Máy thi công** thì mỗi phần là một dòng riêng (ghi "phần VL / NC / MTC"); hệ thống chọn sẵn hạng mục của phần đó khi dự án chỉ có đúng một hạng mục như vậy (vd. "HM1-NC").
 - **Mã:** điền sẵn mã hiệu in trên giấy; dòng không có mã thì gõ mã. **Tên, ĐVT** điền sẵn, sửa được.
-- **Khối lượng, đơn giá:** gõ kiểu Việt Nam (12,345; 1.234.567); khối lượng tối đa 4, đơn giá tối đa 2 chữ số thập phân. Dưới ô khối lượng có số hệ thống đọc được; dạng "1.500" có cảnh báo vì dễ lệch 1000 lần. Thành tiền ghi vào dự toán **luôn là KL × ĐG** do hệ thống tính (hiện dưới ô "Thành tiền in").
+- **Khối lượng, đơn giá:** gõ kiểu Việt Nam (12,345; 1.234.567); khối lượng tối đa 4, đơn giá tối đa 2 chữ số thập phân. Dự toán in số kiểu Anh ("1,234,567.00") được đổi tự động sang kiểu Việt Nam ("1.234.567,00", giữ nguyên số chữ số thập phân in), kèm thông báo kiểm lại với tài liệu. Dưới ô khối lượng có số hệ thống đọc được; dạng "1.500" có cảnh báo vì dễ lệch 1000 lần. Thành tiền ghi vào dự toán **luôn là KL × ĐG** do hệ thống tính (hiện dưới ô "Thành tiền in").
 - **Thành tiền in** chỉ để kiểm: lệch KL × ĐG quá mức làm tròn của số in thì dòng bị chặn — sửa số, hoặc xóa ô thành tiền in.
 - Bấm **Thêm dòng** / **Bỏ** để thêm dòng AI bỏ sót hoặc bỏ dòng thừa. Cảnh báo màu vàng khi tổng các dòng khác tổng in.
 - Dự toán dài hơn 300 dòng (AI chỉ chép phần đầu), PDF quá 10 trang, hoặc lần đọc quá lâu / quá trần chi phí: **không ghi được** ở đây — nhập bằng workbook DT-HĐ-TT của đội ở **Quản trị → Import**.
