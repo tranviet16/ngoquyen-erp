@@ -1,5 +1,6 @@
 import type { RiskManifestRecord } from "./risk-manifest-types";
 import { SERVER_ACTION_RISK_MANIFEST } from "./risk-manifest-server-actions";
+import { LIB_SERVER_ACTION_RISK_MANIFEST } from "./risk-manifest-lib-server-actions";
 
 export const RISK_MANIFEST_VERSION = 1;
 
@@ -196,4 +197,5 @@ const API_RISK_MANIFEST: readonly RiskManifestRecord[] = [
 export const RISK_MANIFEST: readonly RiskManifestRecord[] = [
   ...API_RISK_MANIFEST,
   ...SERVER_ACTION_RISK_MANIFEST,
+  ...LIB_SERVER_ACTION_RISK_MANIFEST,
 ];
