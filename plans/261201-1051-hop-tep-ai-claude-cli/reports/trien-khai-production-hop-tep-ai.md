@@ -1,6 +1,6 @@
 # Triển khai Hộp tệp AI và nhập hóa đơn PDF lên production — 02/12/2026
 
-Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59.
+Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59. Từ 10:12 chạy `9f2efd2`, gồm thêm hai bản sửa #62 và #63 (xem "Đợt 2").
 
 - Hai migration chỉ-thêm đã áp: `20261201100000_du_an_hoa_don_pdf` và `20261201120000_hop_tep_ai`.
 - AI vẫn tắt. Env không có `AI_READ_MODE`, nên compose dùng mặc định `off`.
@@ -81,15 +81,53 @@ Chưa kiểm khi đã đăng nhập. Smoke test theo `docs/operations/deploy.md`
   - Docker Desktop tự khởi động lại lúc 08:45:08, container `unless-stopped` lên lại với `ff3faa4`, `/api/health` ok lúc 08:45:51.
   - Production ngừng khoảng 1,5 phút. Dữ liệu không đổi: dấu vân tay lúc 08:48 trùng lúc 08:29.
   - Lần build thử song song lúc đó bị đứt kết nối BuildKit.
+  - Lúc 08:44:04, 13 giây trước lần thoát, tệp `C:\Users\tranv\.wslconfig` được tạo. Tệp giới hạn máy ảo ở `memory=6GB`, kèm `autoMemoryReclaim=dropCache`, và không do phiên triển khai tạo. Rất có thể lần thoát này là bước áp cấu hình đó.
+
+## Đợt 2 — 10:12, `9f2efd2`
+
+Từ 10:12:13, production chạy `ngoquyen-erp-vietpc:9f2efd2` (image `16428a66d7df`). Đợt này có hai bản sửa phát hiện khi chủ thử Hộp tệp AI:
+
+- **#62:** khung nhìn người tải có dải báo khi AI chưa đọc được tệp: AI tắt, hoặc chưa đặt tài khoản chủ AI. Admin không phải chủ AI được giải thích vì sao chỉ thấy tệp của mình.
+- **#63:** ngày giờ hiện theo giờ Việt Nam ở mọi trang. Trước đó, trang render ở server hiện giờ UTC: tệp tải lúc 09:09 hiện "02:09".
+
+Không có migration và không đổi env. Các bước:
+
+1. Backup `erp-prod-20261202-1003.dump`, 7 MB, SHA-256 bắt đầu bằng `2A7A19857584916B`; uploads 2 tệp.
+2. Lấy dấu vân tay 9 bảng. Từ 08:53, nhân viên đã nhập thêm 17 dòng `ledger_transactions` và 17 dòng `supplier_delivery_daily`.
+3. Build từ worktree sạch.
+4. `migrate status` báo "Database schema is up to date".
+5. Thay container.
+
+Kiểm sau triển khai:
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Container | `9f2efd2`, đang chạy, 0 lần khởi động lại; đủ hai mount |
+| CSDL | 65/65 migration, 0 lỗi; 19 module; dấu vân tay 9 bảng giống hệt lúc 10:03 |
+| Múi giờ trong image | `Intl` của Node trong container định dạng `2026-12-02T02:09:00Z` thành "09:09 02/12/2026" |
+| HTTP | `/api/health` ok; `/login` 200 trên loopback và qua tailnet; `/hop-tep-ai`, `/dashboard` 307 khi chưa đăng nhập |
+| Log app | Không có lỗi |
+
+### Sự cố: production ngừng 09:33–10:02
+
+- **Nguyên nhân trực tiếp:** máy ảo WSL tắt lúc 09:33; log Hyper-V ghi lúc 09:35 card mạng ảo bị gỡ. Distro `docker-desktop` nằm ở trạng thái Stopped, và Docker Desktop không tự dựng lại engine.
+- **Ảnh hưởng:** production ngừng khoảng 30 phút. Dữ liệu không mất.
+- **Phát hiện và khôi phục:**
+  - Lúc 09:56, backup trước đợt 2 không kết nối được Docker.
+  - `docker desktop start` báo "already running" nhưng không làm gì.
+  - Lúc 10:02, `docker desktop restart` dựng lại engine. Container lên lại với `c954258`, `/api/health` ok lúc 10:03.
+- **Nguyên nhân gốc (suy luận):** áp dụng `.wslconfig` mới cần tắt WSL. Phiên triển khai không chạy lệnh tắt WSL nào.
 
 ## Rollback (chưa cần dùng)
 
-- **App:** chạy từ worktree build `docker compose -p ngoquyen-prod -f docker/docker-compose.erp-vietpc.yml --env-file <prod env> up -d --no-build` với `RELEASE_TAG=ff3faa4`. Image `ff3faa4` vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
+- **App:** chạy từ worktree build `docker compose -p ngoquyen-prod -f docker/docker-compose.erp-vietpc.yml --env-file <prod env> up -d --no-build` với `RELEASE_TAG=c954258` (bỏ đợt 2) hoặc `RELEASE_TAG=ff3faa4` (bỏ cả hai đợt). Cả hai image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
 - **CSDL:** giữ schema. Code cũ bỏ qua hai bảng và cột mới. Chỉ khôi phục bản dump 08:48 khi chính migration làm hỏng schema (`docs/operations/deploy.md`).
 
 ## Việc còn lại
 
 - **Cổng máy 1.0** trên VIETPC: tài khoản `nq-ai-worker`, `icacls` cho thư mục spool, cài worker, `setup-token`, probe. Sau đó mới đặt `AI_READ_MODE=cli` và `AI_OWNER_USER_ID`.
 - **Nghiệm thu với tài liệu thật** cho từng phase. Đo một lần đọc dự toán 300 dòng.
-- **Docker Desktop:** cân nhắc tắt Resource Saver trên máy production; xem nguyên nhân lần thoát lúc 08:44.
-- **Thêm bước build image Docker vào CI**, để lỗi kiểu `.dockerignore` lộ ra trước khi phát hành.
+- **Docker Desktop / WSL trên máy production:**
+  - Mọi thay đổi `.wslconfig`, cài đặt Docker Desktop hay tắt WSL đều làm production ngừng, nên làm ngoài giờ làm việc.
+  - Cân nhắc tắt Resource Saver.
+- **Build image Docker trong CI:** PR #61 thêm job `image-build` không bắt buộc, chưa merge.
