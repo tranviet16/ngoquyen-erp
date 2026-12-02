@@ -39,6 +39,7 @@ export const LIB_SERVER_ACTION_RISK_MANIFEST: readonly RiskManifestRecord[] = [
   action("lib-dt-hd-tt-counterparty", "lib/du-an/dt-hd-tt/counterparty-service.ts", "P1", "operations", defined("du-an module access by level scoped to the record's project")),
   action("lib-dt-hd-tt-group-code", "lib/du-an/dt-hd-tt/group-code-service.ts", "P1", "operations", defined("du-an module access by level scoped to the record's project")),
   action("lib-dt-hd-tt-invoice", "lib/du-an/dt-hd-tt/invoice-service.ts", "P1", "operations", defined("du-an module access by level scoped to the record's project")),
+  action("lib-dt-hd-tt-invoice-pdf", "lib/du-an/dt-hd-tt/invoice-pdf-service.ts", "P1", "operations", defined("du-an module access by level scoped to the PDF row's project: read to list, review and sync, create to upload, read with AI, commit and discard, edit to undo a committed invoice")),
   action("lib-dt-hd-tt-payment", "lib/du-an/dt-hd-tt/payment-service.ts", "P1", "operations", defined("du-an module access by level scoped to the record's project")),
   action("lib-dt-hd-tt-receipt", "lib/du-an/dt-hd-tt/receipt-service.ts", "P1", "operations", defined("du-an module access by level scoped to the record's project")),
   action("lib-dt-hd-tt-report", "lib/du-an/dt-hd-tt/report-service.ts", "P1", "operations", defined("du-an module read access scoped to the requested project")),
