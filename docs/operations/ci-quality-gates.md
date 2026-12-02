@@ -14,7 +14,7 @@ The `image-build` job builds the production image from `docker/Dockerfile` on ev
 
 It exists because on 2026-12-02 `main` passed CI but the release image failed `next build`. `next build` type-checks every file `tsconfig` includes, and `.dockerignore` had left a new `test/risk-manifest-*` file out of the build context. This job builds from the same `.dockerignore`-filtered context, so it fails on that kind of change before merge.
 
-It runs on every pull request rather than behind path filters. Most pull requests run `next build` nowhere else: `e2e-security` builds only when the classifier selects it, and CI has no separate type-check step. Any application file can break `next build`, so a filter on the Docker files would miss a type error in a UI-only change.
+It runs on every pull request rather than behind path filters. Most pull requests run `next build` nowhere else: `e2e-security` builds only when the classifier selects it, and CI has no separate type-check step. Any application file can break `next build`, so a filter on the Docker files would miss a type error in a UI-only change. It runs in parallel with `baseline` and finishes first: its first run, with no cache, took about three minutes. Rerun on `a3df9e8` (before the `.dockerignore` fix), it failed in the same time with the release's error, `Cannot find module './risk-manifest-lib-server-actions'`.
 
 Pushes to `main` also run it and write the GitHub Actions layer cache (scope `erp-image`). Pull request runs read that cache and never write it, so a pull request that leaves `package.json`, `package-lock.json`, `prisma/` and `prisma.config.ts` unchanged reuses the cached `npm ci` layer. `next build` itself reruns on every change.
 
