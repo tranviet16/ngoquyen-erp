@@ -22,9 +22,8 @@ e2e
 test
 !test/
 test/*
-!test/risk-manifest.ts
-!test/risk-manifest-server-actions.ts
-!test/risk-manifest-types.ts
+# `next build` type-checks every file tsconfig includes, and the risk manifest files import each other.
+!test/risk-manifest*.ts
 tests
 
 *.log
