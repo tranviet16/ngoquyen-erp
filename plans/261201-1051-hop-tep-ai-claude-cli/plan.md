@@ -39,7 +39,7 @@ ERP có một trang "Hộp tệp AI" để tải tệp lên. Chủ doanh nghiệ
 
 | # | Phase | Status |
 |---|-------|--------|
-| 1 | [Worker CLI và làm lại PR #46](./phase-01-worker-cli-va-pr46.md) | In progress — PR #46 đã merge và phát hành (AI tắt); chờ bước máy 1.0 và nghiệm thu |
+| 1 | [Worker CLI và làm lại PR #46](./phase-01-worker-cli-va-pr46.md) | In progress — đã phát hành; cổng máy 1.0 đạt, AI bật (`cli`) từ 2026-12-02 14:13; chờ nghiệm thu |
 | 2 | [Hộp tệp AI và định tuyến](./phase-02-hop-tep-ai-va-dinh-tuyen.md) | In progress — #52 đã merge và phát hành (AI tắt); chờ nghiệm thu với máy đọc thật |
 | 3 | [Excel theo mẫu import](./phase-03-excel-theo-mau-import.md) | In progress — #53 đã merge và phát hành (AI tắt); chờ nghiệm thu với workbook thật |
 | 4 | [Hợp đồng](./phase-04-hop-dong-va-ho-so-du-an.md) | In progress — #54 đã merge và phát hành (AI tắt); chờ nghiệm thu với bản scan thật |
@@ -62,9 +62,11 @@ Code của cả 7 phase xong, mỗi phase một PR **xếp chồng** (không ph�
 - AI tắt; module `hop-tep-ai` ở `development`; nút "Nhập từ PDF" hiện với nhân viên có quyền `create` ở Dự án.
 - Chi tiết: [báo cáo triển khai](./reports/trien-khai-production-hop-tep-ai.md).
 
-Còn lại — việc của chủ, cần máy VIETPC:
+**Cổng máy 1.0 đạt, AI bật (2026-12-02 14:13).** Máy đọc chạy mỗi phút dưới `nq-ai-worker`, và production đặt `AI_READ_MODE=cli` cùng `AI_OWNER_USER_ID`. Chi tiết: [probe máy VIETPC](./reports/probe-may-vietpc.md).
 
-- bước máy 1.0 (tài khoản worker, thư mục spool, ghim bản `claude.exe`, cài đặt, `setup-token`, probe);
+Còn lại — việc của chủ:
+
+- đọc thử một PDF thật (smoke test);
 - nghiệm thu với tài liệu thật của từng phase (hóa đơn, Excel, hợp đồng, phiếu giao hàng, biên bản nghiệm thu, dự toán), đo một lần đọc dự toán 300 dòng (trần 1 USD / 300 giây của máy đọc) rồi quyết giữ hay hạ giới hạn 300 dòng;
 - các câu hỏi mở ghi trong từng file phase (giới hạn bộ nhớ container, chính sách lưu tệp, dòng "Không đạt" có tính vào tổng CĐT, số in trước hay sau VAT, dung sai số học của dự toán).
 

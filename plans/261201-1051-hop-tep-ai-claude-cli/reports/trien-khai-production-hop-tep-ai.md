@@ -125,9 +125,9 @@ Kiểm sau triển khai:
 
 ## Việc còn lại
 
-- **Cổng máy 1.0** trên VIETPC: tài khoản `nq-ai-worker`, `icacls` cho thư mục spool, cài worker, `setup-token`, probe. Sau đó mới đặt `AI_READ_MODE=cli` và `AI_OWNER_USER_ID`.
+- ~~**Cổng máy 1.0**~~: đạt. AI bật lúc 14:13 (`AI_READ_MODE=cli`, cùng image `9f2efd2`, không build lại). Xem [probe máy VIETPC](./probe-may-vietpc.md).
 - **Nghiệm thu với tài liệu thật** cho từng phase. Đo một lần đọc dự toán 300 dòng.
 - **Docker Desktop / WSL trên máy production:**
   - Mọi thay đổi `.wslconfig`, cài đặt Docker Desktop hay tắt WSL đều làm production ngừng, nên làm ngoài giờ làm việc.
   - Cân nhắc tắt Resource Saver.
-- **Build image Docker trong CI:** PR #61 thêm job `image-build` không bắt buộc, chưa merge.
+- ~~**Build image Docker trong CI**~~: PR #61 đã merge. `image-build` là check bắt buộc trên `main` từ 2026-12-02 (#65).

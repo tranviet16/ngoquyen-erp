@@ -25,20 +25,22 @@ A job name is `<kind>-<rowId>-<claimedAtMs>`. The ERP only accepts a result whos
 
 Do these on VIETPC as an administrator. Nothing here is automated by the ERP.
 
-1. **Worker account.** Create a standard local user `nq-ai-worker` (not an administrator).
+1. **Worker account.** Create a standard local user `nq-ai-worker` (not an administrator). Grant it **"Log on as a batch job"** (Local Security Policy → User Rights Assignment), which a task set to "run whether the user is logged on or not" needs. Without it the task never starts: Last Run Result stays `0x41303`, and the Security log shows event 4625 with status `0xC000015B` (VIETPC, 2026-12-02).
 2. **Spool folder.** Create `AI_SPOOL_HOST_DIR`, for example `C:\Users\tranv\.ngoquyen-prod\ai-spool`. It must be **outside** `UPLOAD_HOST_DIR` and outside OneDrive. Give the worker Modify on that folder only, inherited:
    ```powershell
    icacls C:\Users\tranv\.ngoquyen-prod\ai-spool /grant "nq-ai-worker:(OI)(CI)M"
    ```
-3. **Binaries for the worker account** (download as `nq-ai-worker`, then check SHA-256 against the vendor's published value and record it below):
-   - Claude Code native binary, a pinned version **≥ 2.1.323** (`install.ps1 <version>` places `%USERPROFILE%\.local\bin\claude.exe`). Older builds can leave large tool results on disk.
-   - Node.js LTS, portable zip, unpacked to `%LOCALAPPDATA%\nq-ai\node\`.
+3. **Binaries for the worker account.** Download them, check SHA-256 against the vendor's published value, and record it below:
+   - Claude Code native binary, a pinned version **≥ 2.1.323**. Older builds can leave large tool results on disk.
+   - Node.js LTS, portable zip.
    - Do **not** install poppler: the ERP only sends PDFs of 10 pages or fewer, which Claude Code reads whole.
+
+   On VIETPC both binaries live in `C:\nq-ai-worker\bin`, which is read-only for the worker account, so the worker cannot replace its own binaries. Point `claudeExe` in `worker-config.json`, and the task's `-NodeExe`, at that folder.
 
    | Binary | Version | SHA-256 (fill in at install) |
    |---|---|---|
-   | `claude.exe` | | |
-   | `node.exe` | | |
+   | `claude.exe` | 2.1.334 | `2D475C75332DFEB351A5B3596AFDEF2D9C9A221364B8C975C52BF350A3F62886` (release manifest checksum) |
+   | Node.js | `node-v22.23.5-win-x64` | `247E9693D316DA9857E44990E5E11709F596F18112251B8026EC6EED80BDF38A` (`SHASUMS256.txt`) |
 
 4. **Install the worker** (elevated PowerShell, from a checkout of the release commit):
    ```powershell
@@ -51,6 +53,8 @@ Do these on VIETPC as an administrator. Nothing here is automated by the ERP.
    C:\nq-ai-worker\run-ai-worker.ps1 -SetToken
    ```
    `setup-token` prints a one-year token for the owner's Team/Enterprise seat. `-SetToken` asks for it as a SecureString and stores it with DPAPI, readable only by `nq-ai-worker` on this machine. Never pass the token on a command line, in a file, or in an env file.
+
+   The token is longer than one console line. When you select it in the console, the console inserts a line break at each wrap. Pasted into `-SetToken`, that stores a cut token, and every call then fails with 401. Join it into a single line before pasting. If the probe shows 401 everywhere, set the token again.
 
 ## Probe (gate before enabling `cli`)
 
@@ -68,7 +72,8 @@ The probe answers the questions the design depends on, with a synthetic PDF, and
    (copy `probe-ai-worker.mjs` next to the worker for the probe, delete it afterwards). It checks: the job arrived intact through the mount; the worker can write, rename and delete in the spool; CLI version and `claude auth status`; `--json-schema` with `--tools Read`, `--safe-mode` and `--restricted` (falling back flag by flag); that a read outside the job folder is blocked; the JSON of a bad token; that `taskkill /T` removes the whole process tree. It writes `probe-report.json` and redacted fixtures under `%LOCALAPPDATA%\nq-ai\probe\`.
 3. Back in a throwaway container: `... probe-ai-worker.mjs container-read /data/ai-spool <job>`.
 4. Re-enable the task, run it once by hand (`schtasks /Run /TN "NgoQuyen AI Worker"`) with an empty queue, and check that `status.json` appears in the spool within a minute — this proves the "run whether logged on or not" environment can decrypt the token. Then check over a few minutes that "Last Run Time" keeps advancing (the trigger repeats every minute) and that `status.json` keeps a recent `at`. Keep `maxRunMinutes` (50) below the task's 1-hour execution limit, so Task Scheduler never has to kill a run.
-5. Record the results in `plans/261201-1051-hop-tep-ai-claude-cli/reports/probe-may-vietpc.md`.
+   If `status.json` never appears and Last Run Result stays `0x41303`, the task could not log on. Check the Security log for event 4625: status `0xC000015B` means the "Log on as a batch job" right is missing (setup step 1), and a bad-password status means you should re-enter the password on the task.
+5. Record the results in `plans/261201-1051-hop-tep-ai-claude-cli/reports/probe-may-vietpc.md` (VIETPC, 2026-12-02: passed).
 
 Acting on the results:
 
