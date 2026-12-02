@@ -2,26 +2,24 @@
  * Đọc hóa đơn PDF qua máy đọc Claude Code CLI (chế độ `cli`): xếp việc vào spool, nhận kết quả, hoàn lượt.
  * Quyền (chủ, module) do server action kiểm. Không phải file "use server"; chỉ chạy ở server.
  *
- * Xếp việc theo thứ tự `.tmp` → giành quyền (compare-and-set trên dòng, +1 lượt) → rename; giành quyền hỏng thì
- * xóa `.tmp`, rename hỏng thì hoàn lượt. Tên việc mang mốc giành quyền, nên kết quả chỉ được ghi khi dòng vẫn
- * đang ở đúng lần giành quyền đó (`finishExtraction`). Nhận kết quả chỉ chạy trong action do chủ gọi, dưới
- * khóa advisory; mỗi lần nhận / hoàn lượt / xếp việc có một dòng audit, người thực hiện là chủ.
+ * Xếp việc theo giao thức chung `queueSpoolJob` (`.tmp` → giành quyền +1 lượt → audit → rename, có hoàn lượt).
+ * Tên việc mang mốc giành quyền, nên kết quả chỉ được ghi khi dòng vẫn đang ở đúng lần giành quyền đó
+ * (`finishExtraction`). Nhận kết quả chỉ chạy trong action do chủ gọi, dưới khóa advisory (`ingestDoneJobs`);
+ * mỗi lần nhận / hoàn lượt / xếp việc có một dòng audit, người thực hiện là chủ.
  */
 
 import "server-only";
-import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { bypassAudit } from "@/lib/async-context";
 import { writeAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { cliCallMeta, failureMessage, interpretWorkerResult } from "@/lib/ai-spool/cli-result";
-import { INGEST_LOCK_KEYS, withIngestLock } from "@/lib/ai-spool/ingest-lock";
+import { cliCallMeta, failureMessage } from "@/lib/ai-spool/cli-result";
+import { ingestDoneJobs, readJobResult, sha256Text, stripNul } from "@/lib/ai-spool/ingest-loop";
 import { countPdfPages } from "@/lib/ai-spool/pdf-pages";
+import { queueSpoolJob } from "@/lib/ai-spool/queue-job";
 import { jobName, SPOOL_ROOT, type ParsedJob } from "@/lib/ai-spool/spool-paths";
-import {
-  isJobAlive, listDoneJobs, listStaleTmpJobs, publishTmpJob, readDoneResult, removeDoneJob, removeQueuedJob, removeTmpJob, writeTmpJob,
-} from "@/lib/ai-spool/spool-store";
+import { isJobAlive, removeDoneJob, removeQueuedJob } from "@/lib/ai-spool/spool-store";
 import { AI_MESSAGES } from "./ai-messages";
 import { CLI_DOCUMENT_FILE, CLI_PROMPT, CLI_PROMPT_VERSION } from "./extraction-prompt";
 import { invoiceExtractionSchema } from "./extraction-schema";
@@ -100,32 +98,17 @@ export async function queueInvoiceRead(row: { id: number; storedPath: string; ex
     version: 1, kind: "invoice", job, model: "opus", promptVersion: CLI_PROMPT_VERSION,
     prompt: CLI_PROMPT, schema: INVOICE_JSON_SCHEMA, document: CLI_DOCUMENT_FILE, maxBudgetUsd: MAX_BUDGET_USD,
   };
-  await writeTmpJob(job, [{ name: "job.json", data: JSON.stringify(jobJson) }, { name: CLI_DOCUMENT_FILE, data: pdf }]);
-
-  let claimed: boolean;
-  try {
-    claimed = await claimExtraction(row.id, now);
-  } catch (err) {
-    await removeTmpJob(job).catch(logErr(`dọn .tmp ${job}`));
-    throw err;
-  }
-  if (!claimed) {
-    await removeTmpJob(job).catch(logErr(`dọn .tmp ${job}`));
-    throw new Error("PDF vừa đổi trạng thái — tải lại danh sách");
-  }
-  // Audit trước khi đưa việc ra: không có việc nào máy đọc nhận mà thiếu dòng audit (rename hỏng → thêm `ai_refund`).
-  try {
-    await writeAuditLog({
+  await queueSpoolJob({
+    job, logTag: LOG_TAG,
+    files: [{ name: "job.json", data: JSON.stringify(jobJson) }, { name: CLI_DOCUMENT_FILE, data: pdf }],
+    claim: () => claimExtraction(row.id, now),
+    changedMessage: "PDF vừa đổi trạng thái — tải lại danh sách",
+    audit: () => writeAuditLog({
       tableName: TABLE, recordId: String(row.id), action: "extract", userId: ownerId,
       after: { job, attemptsBefore: row.extractAttempts, attemptsAfter: row.extractAttempts + 1 },
-    });
-    await publishTmpJob(job);
-  } catch (err) {
-    logErr(`xếp việc ${job}`)(err);
-    await refundExtraction(row.id, now, { userId: ownerId, job, reason: "queue_failed" }).catch(logErr(`hoàn lượt ${job}`));
-    await removeTmpJob(job).catch(logErr(`dọn .tmp ${job}`));
-    throw new Error("Không xếp được việc cho máy đọc — thử lại");
-  }
+    }),
+    refund: () => refundExtraction(row.id, now, { userId: ownerId, job, reason: "queue_failed" }),
+  });
   return { job };
 }
 
@@ -141,28 +124,7 @@ export async function releaseExtractingForDiscard(pdfId: number, claimedAt: Date
   return claimedAt;
 }
 
-const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const asJson = (v: unknown) => (v == null ? Prisma.DbNull : (v as Prisma.InputJsonValue));
-const isMissing = (err: unknown) => (err as NodeJS.ErrnoException)?.code === "ENOENT";
-
-/** PostgreSQL jsonb không nhận ký tự NUL, mà chữ chép từ PDF hay có: bỏ đi trước khi kiểm và ghi. */
-function stripNul(value: unknown): unknown {
-  if (typeof value === "string") return value.includes("\u0000") ? value.replaceAll("\u0000", "") : value;
-  if (Array.isArray(value)) return value.map(stripNul);
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, stripNul(v)]));
-  return value;
-}
-
-/** Đọc `result.json`. Chưa có → `null` (máy đọc chưa publish xong). Có mà không đọc được (quá cỡ, liên kết, sai loại) → `undefined`. */
-async function readResultText(job: string): Promise<string | null | undefined> {
-  try {
-    return await readDoneResult(job);
-  } catch (err) {
-    if (isMissing(err)) return null;
-    logErr(`đọc kết quả ${job}`)(err);
-    return undefined;
-  }
-}
 
 /**
  * Nhận một kết quả. Trả công trình của dòng khi kết quả được ghi; `null` khi chưa đủ tệp hoặc dòng đã đổi.
@@ -170,11 +132,9 @@ async function readResultText(job: string): Promise<string | null | undefined> {
  * được dọn, để dòng không bị giữ mãi ở "Đang chờ máy đọc". Lỗi DB thoáng qua thì để lại cho lượt sau.
  */
 async function ingestOne(job: ParsedJob, ownerId: string): Promise<number | null> {
-  const rawText = await readResultText(job.name);
-  if (rawText === null) return null;
-  const { verdict, result } = rawText === undefined
-    ? { verdict: { cls: "unknown" as const, reason: "bad_result_file", json: null }, result: null }
-    : interpretWorkerResult(rawText);
+  const read = await readJobResult(job.name, LOG_TAG);
+  if (read === null) return null;
+  const { rawText, verdict, result } = read;
   const claimedAt = new Date(job.claimedAtMs);
   const meta = cliCallMeta(verdict.json);
   const metaData = {
@@ -214,7 +174,7 @@ async function ingestOne(job: ParsedJob, ownerId: string): Promise<number | null
   if (applied) {
     await writeAuditLog({
       tableName: TABLE, recordId: String(job.rowId), action: "ai_result", userId: ownerId,
-      after: { job: job.name, class: cls, reason, resultSha256: rawText === undefined ? null : sha256(rawText) },
+      after: { job: job.name, class: cls, reason, resultSha256: rawText === undefined ? null : sha256Text(rawText) },
     });
     projectId = (await prisma.projectInvoicePdf.findUnique({ where: { id: job.rowId }, select: { projectId: true } }))?.projectId ?? null;
   } else {
@@ -224,47 +184,14 @@ async function ingestOne(job: ParsedJob, ownerId: string): Promise<number | null
   return projectId;
 }
 
-/** `.tmp` của lần xếp việc bị ngắt quá một giờ trước thì dọn (giữ bản sao PDF trong spool). */
-const STALE_TMP_MS = 60 * 60 * 1000;
-
-async function cleanStaleTmpJobs(now: Date): Promise<void> {
-  try {
-    for (const job of await listStaleTmpJobs("invoice", new Date(now.getTime() - STALE_TMP_MS))) await removeTmpJob(job);
-  } catch (err) {
-    logErr("dọn .tmp cũ")(err);
-  }
-}
-
 export interface IngestSummary {
   processed: number;
   /** Công trình có dòng vừa đổi (để làm mới trang). */
   projectIds: number[];
 }
 
-/**
- * Nhận mọi kết quả hóa đơn trong `done/`, cũ nhất trước. Mỗi việc chạy riêng: một việc lỗi không chặn việc
- * khác; việc biến mất giữa chừng (lượt nhận khác đã xử lý) bỏ qua. Lượt nhận khác đang giữ khóa → bỏ qua.
- */
+/** Nhận mọi kết quả hóa đơn trong `done/` (xem `ingestDoneJobs`). */
 export async function ingestInvoiceResults(ownerId: string): Promise<IngestSummary> {
-  if (!SPOOL_ROOT) return { processed: 0, projectIds: [] };
-  await cleanStaleTmpJobs(new Date());
-  // Trang tự gọi 5 giây một lần: không mở transaction giữ khóa khi chưa có kết quả nào.
-  if ((await listDoneJobs("invoice")).length === 0) return { processed: 0, projectIds: [] };
-  const res = await withIngestLock(INGEST_LOCK_KEYS.invoice, async () => {
-    const projectIds = new Set<number>();
-    let processed = 0;
-    for (const job of await listDoneJobs("invoice")) {
-      try {
-        const projectId = await ingestOne(job, ownerId);
-        if (projectId !== null) {
-          processed++;
-          projectIds.add(projectId);
-        }
-      } catch (err) {
-        if (!isMissing(err)) logErr(`nhận ${job.name} thất bại`)(err);
-      }
-    }
-    return { processed, projectIds: [...projectIds] };
-  });
-  return res.ran ? res.value : { processed: 0, projectIds: [] };
+  const projectIds = await ingestDoneJobs("invoice", LOG_TAG, (job) => ingestOne(job, ownerId));
+  return { processed: projectIds.length, projectIds: [...new Set(projectIds)] };
 }

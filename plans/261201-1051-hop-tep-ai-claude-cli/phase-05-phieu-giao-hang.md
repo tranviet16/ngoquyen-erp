@@ -1,7 +1,7 @@
 ---
 phase: 5
 title: "Phiếu giao hàng"
-status: pending
+status: in-progress
 priority: P2
 effort: "2.5d"
 dependencies: [2]
@@ -109,3 +109,23 @@ Phiếu giao hàng hoặc phiếu nhập vật tư (PDF ≤ 10 trang, hoặc ả
 | Tách hàm không đổi hành vi nhập tay | Test `vat-tu-ncc` đỏ | Sửa phần tách trước khi đi tiếp |
 
 Rollback: gỡ code của phase. Phiếu đã ghi xóa bằng màn phiếu ngày hiện có; dòng nào đến từ hộp tệp thì nhận ra qua `note`.
+
+## Implementation notes (2026-12-02)
+
+Code xong trên nhánh `feat/hop-tep-ai-phieu-giao` (xếp chồng lên phase 4), PR #55. Nghiệm thu 10 phiếu thật chờ máy đọc thật (phase 1).
+
+Lệch so với kế hoạch:
+
+- **`delivery-lines-tx.ts`** nhận cả `syncDeliveryLedger`, `pricingData`, `anyLocked`, `revalidateDeliveryViews` (không chỉ `assertProjectActive`); `createDeliveryLineInTx(tx, data, date, {adminUserId})` không nhận `guard` vì `assertPeriodOpen` vẫn ở caller. `delivery-service.ts` tái xuất kiểu `DeliveryLedgerStatus`, nên nơi import cũ không đổi.
+- **Thêm** `delivery-review-data.ts` (dữ liệu trang duyệt). Hàm lõi là `commitDeliveryItem`; `commitDeliverySlip` là tên server action.
+- **Schema đọc chi tiết** thêm `receiverName` (ghi vào cột CB vật tư), `totalAmount` (so tổng) và `warnings`; ≤ 100 dòng.
+- **ĐVT** ghi theo danh mục (đọc trong transaction), không theo client. ĐVT in khác ĐVT danh mục (sau khi coi các cách viết tương đương là một: m³ = m3 = khối…) **chặn** dòng cho tới khi người duyệt tick đã đổi SL / ĐG — vì đơn giá còn thành báo giá tự tạo (review H1).
+- **Thêm kiểm tra trên trang duyệt** (review): hiện SL đã đọc, cảnh báo SL dễ lệch 1000 lần, ngày tương lai / quá một năm; MST in khác MST của NCC phải tick; SL tối đa 4, tiền tối đa 2 chữ số thập phân.
+- **Cảnh báo trùng** tính trước ngoài transaction (có trùng chưa tick thì trả danh sách, không mở khung bàn giao), rồi tính lại dưới khóa NCC; khác thì báo "Cảnh báo trùng vừa thay đổi". Khóa: `row:<id phiếu ngày>`, `slip:<id mục hộp tệp>`; số phiếu so sau khi gọn khoảng trắng, không phân biệt hoa thường (`handoff.slipKey`). **Phiếu cùng số so ở mọi ngày** (kế hoạch ghi cùng ngày): hai ảnh của cùng một phiếu có thể bị đọc ra hai ngày khác nhau.
+- **Ghi phiếu cần module `vat-tu-ncc` đã mở** (như bàn giao import kiểm màn import).
+- **Xác nhận** loại phiếu giao hàng bắt buộc NCC trong danh mục (server và thẻ); nút xác nhận lấy danh sách loại có bước đọc chi tiết từ server (`detailReadTypes`).
+- **Sửa lỗi gặp khi test:** action của hộp tệp coi `MaterialScopeError` (có `code`) là lỗi hệ thống nên ẩn câu "kỳ đã ký"; nay trả nguyên văn.
+
+Kiểm tra: `tsc`, eslint, unit (gồm `delivery-draft.test.ts`), integration toàn bộ 45/46 tệp (326 test, 1 bỏ qua theo môi trường) trên Postgres tạm (5438); sau sửa review, `hop-tep-ai-delivery` 11/11 (gồm tình huống trùng chen dưới khóa NCC, 100 dòng) và các tệp hộp tệp, `vat-tu*` chạy lại; `risk:verify`; `next build` ngoài OneDrive. Review độc lập: `plans/reports/code-reviewer-261202-0125-hop-tep-ai-phase5-delivery-review.md` — 0 Critical, 1 High, 4 Medium đã sửa (mục Resolution).
+
+Còn lại: nghiệm thu 10 phiếu thật (có ảnh chụp điện thoại).

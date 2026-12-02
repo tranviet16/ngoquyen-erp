@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: "Hộp tệp AI và định tuyến"
-status: pending
+status: in-progress
 priority: P1
 effort: "4d"
 dependencies: [1]
@@ -231,3 +231,27 @@ Lỗi sau lần ghi đầu thì ghi audit bù `commit_failed`. Các bước có 
 - Đề xuất của AI không bao giờ thành truy vấn, đường dẫn hay HTML; trích dẫn hiện dạng chữ thường.
 - Chỉ `requireAiOwner` mới cho kích hoạt AI và xác nhận. Quyền `read` / `create` của module không đủ.
 - Nhân viên không thấy đầu ra của AI, nên không dùng câu dụ AI để đọc được danh sách dự án.
+
+## Implementation notes (2026-12-01)
+
+Code xong trên nhánh `feat/hop-tep-ai` (xếp chồng lên `feat/nhap-hoa-don-pdf-ai`), PR #52. Nghiệm thu với máy đọc thật chờ cổng máy 1.0 của phase 1.
+
+Lệch so với kế hoạch (có lý do):
+
+- **Thông báo theo đợt:** "đợt" = các lần tải của cùng một người cách nhau không quá 10 phút; tệp đầu của đợt gửi thông báo. Không thêm cột đợt tải, không cần client báo kết thúc đợt.
+- **Banner:** dùng `components/ai/ai-status-banner.tsx` (phase 1 đã đưa ra dùng chung), không tạo bản riêng trong `app/(app)/hop-tep-ai/`.
+- **Module thêm:** `inbox-types.ts` (hằng số và nhãn cho cả UI), `inbox-upload.ts` (tải lên, mở tệp), `classify-queue.ts`, `inbox-confirm.ts`, `inbox-notify.ts`, `inbox-action-support.ts`; bước xếp việc và vòng nhận kết quả dùng chung chuyển về `lib/ai-spool/queue-job.ts` và `ingest-loop.ts`, hàng đợi hóa đơn của phase 1 dùng lại hai module này (test hóa đơn 25/25 vẫn xanh).
+- **`withInboxHandoff`** nhận một object `{itemId, ownerId, expect, kind, confirmed}` cùng `fn`; `confirmed` của chủ ghi trong lệnh ghi đầu tiên.
+- **Loại có đọc chi tiết (phase 5–7):** xác nhận chỉ lưu `confirmed` (audit `confirm`) rồi xếp việc đọc chi tiết; bàn giao sang module từ `extracted` thuộc về phase 5–7. Phase 2 chưa đăng ký loại nào trong `DETAIL_READERS`; test dùng một loại đăng ký thử.
+- **Hóa đơn:** PDF ở Sổ hóa đơn giữ người tải là nhân viên đã gửi tệp. Ở chế độ khác `cli`, tệp vẫn chuyển được nhưng không xếp việc đọc (chủ bấm Đọc ở trang Nhập từ PDF).
+- **Tab "Chưa rõ":** AI báo `unreadable`, hoặc tệp đã hết 3 lượt đọc.
+- **`stored-file.ts`** kiểm `lstat` qua phương thức mới `store.statPlain`.
+- **Đề xuất** chỉ lưu id; tên dự án / NCC / đội lấy lúc dựng thẻ.
+- **Vai trò đối tác** do chủ chọn trên thẻ (mặc định theo AI, sửa được); `confirmed.counterparty` giữ cả `aiRole`.
+- **Nhận kết quả:** `syncInboxJobs` nhận cả kết quả hóa đơn, để hóa đơn vừa chuyển từ hộp tệp được nhận ngay ở trang của chủ (chỉ tra spool, không tra trạng thái trên bảng đích).
+
+Kiểm tra: `tsc`, eslint, unit 2.299, integration hộp tệp 32/32 + hóa đơn / hợp đồng 31/31 trên Postgres tạm (5438, `migrate deploy` gồm migration mới), toàn bộ integration 42/43 (một tệp bỏ qua theo môi trường), `risk:verify` (15 route), `next build` ngoài OneDrive. Review độc lập: `plans/reports/code-reviewer-261201-2235-hop-tep-ai-phase2-review.md` — 0 Critical, 1 High, 4 Medium, đã sửa hết kèm test (xem mục Resolution).
+
+Câu hỏi mở cho chủ: ảnh lớn (đến 20 MB) gửi nguyên cho máy đọc — cần thử một ảnh JPEG lớn khi nghiệm thu; chính sách giữ / dọn tệp đã chuyển và đã bỏ (hiện giữ trên đĩa như PDF hóa đơn).
+
+Còn lại: nghiệm thu 10 tệp lẫn loại với máy đọc thật (sau cổng máy của phase 1).

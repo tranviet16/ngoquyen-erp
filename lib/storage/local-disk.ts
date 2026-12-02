@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { mkdir, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, normalize, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 
@@ -8,6 +8,11 @@ export interface FileStore {
   getStream(rel: string): Readable;
   deleteFile(rel: string): Promise<void>;
   exists(rel: string): Promise<boolean>;
+  /**
+   * Cỡ tệp theo `lstat` (không đi theo liên kết). `null` khi không có; ném khi là liên kết, thư mục hay loại
+   * khác — tệp sắp được đọc lại để gửi đi nơi khác phải là tệp thường nằm đúng chỗ.
+   */
+  statPlain(rel: string): Promise<{ size: number } | null>;
 }
 
 function sanitizeRel(rel: string): string {
@@ -72,6 +77,19 @@ export class LocalDiskStore implements FileStore {
     } catch {
       return false;
     }
+  }
+
+  async statPlain(rel: string): Promise<{ size: number } | null> {
+    const full = this.resolveSafe(rel);
+    let st;
+    try {
+      st = await lstat(full);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw err;
+    }
+    if (!st.isFile()) throw new Error("Stored path is not a regular file");
+    return { size: st.size };
   }
 }
 

@@ -109,6 +109,11 @@ async function listJobs(area: "queue" | "done", kind?: ParsedJob["kind"]): Promi
 
 export const listDoneJobs = (kind?: ParsedJob["kind"]) => listJobs("done", kind);
 
+/** Còn việc `kind` nào chờ máy đọc hoặc chờ nhận kết quả (để trang của chủ biết còn phải tự làm mới). */
+export async function hasPendingJobs(kind: ParsedJob["kind"]): Promise<boolean> {
+  return (await listJobs("queue", kind)).length > 0 || (await listJobs("done", kind)).length > 0;
+}
+
 /**
  * `queue/.tmp-<job>` của một loại việc đã giành quyền trước `before` — sót lại khi app sập giữa lúc xếp việc.
  * Chúng giữ bản sao tài liệu trong spool; nơi gọi xóa đi (máy đọc không bao giờ đọc tên `.tmp-`).

@@ -27,7 +27,8 @@ import type {
   ImportSummary,
 } from "./adapter-types";
 
-const PROJECT_CODE = "MNTC-GD1";
+/** Công trình cố định của mẫu này (Hộp tệp AI dùng để chặn chọn dự án khác). */
+export const PROJECT_CODE = "MNTC-GD1";
 const SHEET_HINT = "tong hop vt";
 const GATE_TOLERANCE = 0.02;
 

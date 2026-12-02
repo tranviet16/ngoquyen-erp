@@ -23,7 +23,7 @@ export default function PermissionsPage() {
             <CardHeader>
               <CardTitle>Vai trò</CardTitle>
               <CardDescription>
-                Tạo, sửa, xóa vai trò và ma trận quyền 18 module cho từng vai
+                Tạo, sửa, xóa vai trò và ma trận quyền 19 module cho từng vai
                 trò.
               </CardDescription>
             </CardHeader>

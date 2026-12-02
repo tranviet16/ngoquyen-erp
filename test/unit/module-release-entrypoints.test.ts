@@ -33,6 +33,7 @@ const API_MODULES = {
   "app/api/tasks/[id]/attachments/[attId]/route.ts": "van-hanh.cong-viec",
   "app/api/du-an/[id]/hop-dong/[contractId]/scan/[scanId]/route.ts": "du-an",
   "app/api/du-an/[id]/hoa-don-pdf/[pdfId]/route.ts": "du-an",
+  "app/api/hop-tep-ai/[itemId]/file/route.ts": "hop-tep-ai",
 } as const;
 
 const PAYMENT_LAYOUT_MODULES = {
@@ -73,6 +74,7 @@ const LIB_MODULE_PREFIXES = {
   "lib/cong-no-nc/": "cong-no-nc",
   "lib/cong-no-vt/": "cong-no-vt",
   "lib/du-an/": "du-an",
+  "lib/hop-tep-ai/": "hop-tep-ai",
   "lib/master-data/": "master-data",
   "lib/tai-chinh/": "tai-chinh",
   "lib/vat-tu-ncc/": "vat-tu-ncc",
@@ -212,6 +214,61 @@ describe("module release entrypoint contract", () => {
       "lib/ai-spool/spool-paths.ts",
       "lib/ai-spool/spool-store.ts",
       "lib/ai-spool/worker-status.ts",
+      "lib/ai-spool/queue-job.ts",
+      "lib/ai-spool/ingest-loop.ts",
+      // Hộp tệp AI: chỉ server action trong inbox-service.ts được lộ ra client (mỗi hàm một guard).
+      "lib/du-an/contract-fields.ts",
+      "lib/hop-tep-ai/inbox-types.ts",
+      "lib/hop-tep-ai/inbox-action-support.ts",
+      "lib/hop-tep-ai/inbox-upload.ts",
+      "lib/hop-tep-ai/inbox-store.ts",
+      "lib/hop-tep-ai/inbox-ingest.ts",
+      "lib/hop-tep-ai/inbox-confirm.ts",
+      "lib/hop-tep-ai/inbox-notify.ts",
+      "lib/hop-tep-ai/inbox-queries.ts",
+      "lib/hop-tep-ai/candidates.ts",
+      "lib/hop-tep-ai/classify-schema.ts",
+      "lib/hop-tep-ai/classify-prompt.ts",
+      "lib/hop-tep-ai/classify-queue.ts",
+      "lib/hop-tep-ai/proposal-resolve.ts",
+      "lib/hop-tep-ai/detail-read.ts",
+      "lib/hop-tep-ai/stored-file.ts",
+      "lib/hop-tep-ai/handoff-tx.ts",
+      "lib/hop-tep-ai/handoff-invoice.ts",
+      "lib/hop-tep-ai/handoff-record.ts",
+      // Excel theo mẫu import: nhận diện, kiểm zip, tóm tắt CSV, bàn giao sang màn import.
+      "lib/hop-tep-ai/zip-guard.ts",
+      "lib/hop-tep-ai/excel-signature.ts",
+      "lib/hop-tep-ai/excel-to-csv.ts",
+      "lib/hop-tep-ai/excel-proposal.ts",
+      "lib/hop-tep-ai/excel-detect.ts",
+      "lib/hop-tep-ai/handoff-import.ts",
+      // Bản scan hợp đồng: xếp hạng hồ sơ, bàn giao, gắn tệp (dùng chung với "Lưu vào hồ sơ dự án").
+      "lib/hop-tep-ai/contract-rank.ts",
+      "lib/hop-tep-ai/handoff-contract.ts",
+      "lib/hop-tep-ai/inbox-scan-attach.ts",
+      // Phiếu giao hàng: đọc chi tiết, bản nháp, kiểm trùng, ghi cả phiếu; phần ghi dòng dùng chung với nhập tay.
+      "lib/vat-tu-ncc/delivery-lines-tx.ts",
+      "lib/hop-tep-ai/extract/delivery-extract-schema.ts",
+      "lib/hop-tep-ai/extract/delivery-extract-prompt.ts",
+      "lib/hop-tep-ai/delivery-draft.ts",
+      "lib/hop-tep-ai/delivery-duplicates.ts",
+      "lib/hop-tep-ai/delivery-commit.ts",
+      "lib/hop-tep-ai/delivery-review-data.ts",
+      // Biên bản nghiệm thu: phần dựng dòng dùng chung với nhập tay.
+      "lib/du-an/acceptance-create-data.ts",
+      "lib/hop-tep-ai/extract/acceptance-extract-schema.ts",
+      "lib/hop-tep-ai/extract/acceptance-extract-prompt.ts",
+      "lib/hop-tep-ai/acceptance-draft.ts",
+      "lib/hop-tep-ai/acceptance-commit.ts",
+      "lib/hop-tep-ai/acceptance-review-data.ts",
+      // Dự toán: phần dựng dòng dùng chung với nhập tay.
+      "lib/du-an/estimate-create-data.ts",
+      "lib/hop-tep-ai/extract/estimate-extract-schema.ts",
+      "lib/hop-tep-ai/extract/estimate-extract-prompt.ts",
+      "lib/hop-tep-ai/estimate-draft.ts",
+      "lib/hop-tep-ai/estimate-commit.ts",
+      "lib/hop-tep-ai/estimate-review-data.ts",
     ]) {
       expect(source(path), path).not.toMatch(/^\s*["']use server["'];/);
     }
