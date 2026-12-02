@@ -9,7 +9,7 @@
 
 import { MAX_NOTE_CHARS } from "./inbox-types";
 
-export const CLASSIFY_PROMPT_VERSION = "hop-tep-ai-classify-v1";
+export const CLASSIFY_PROMPT_VERSION = "hop-tep-ai-classify-v2";
 export const CLASSIFY_MODEL = "sonnet";
 /** Phân loại chỉ cần 5 trang đầu của PDF (cắt bằng pdf-lib trước khi xếp việc). */
 export const CLASSIFY_PDF_PAGES = 5;
@@ -55,8 +55,8 @@ const DOC_TYPE_GUIDE = [
   "- delivery_slip: phiếu giao hàng, phiếu xuất kho, biên bản giao nhận vật tư;",
   "- contract: hợp đồng, phụ lục hợp đồng;",
   "- acceptance: biên bản nghiệm thu khối lượng / công việc;",
-  "- estimate: dự toán, bảng khối lượng dự toán, báo giá theo hạng mục;",
-  "- other: văn bản khác (công văn, quyết định, giấy phép, bảo hiểm…);",
+  "- estimate: dự toán, bảng khối lượng dự toán của công trình (không gồm báo giá của nhà cung cấp hay đội);",
+  "- other: văn bản khác (công văn, quyết định, giấy phép, bảo hiểm, báo giá của nhà cung cấp hay đội…);",
   "- unreadable: không đọc được nội dung (trắng, mờ, hỏng).",
 ].join("\n");
 

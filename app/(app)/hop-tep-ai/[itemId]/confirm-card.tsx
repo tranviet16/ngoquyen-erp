@@ -15,6 +15,8 @@ import { confirmInboxItem } from "@/lib/hop-tep-ai/inbox-service";
 import { DOC_TYPE_LABELS, DOC_TYPES, XLSX_MIME, type DocType } from "@/lib/hop-tep-ai/inbox-types";
 import { answerValue, ChoiceQuestion, type ChoiceAnswer } from "./choice-question";
 import { ExcelTemplateChoice } from "./excel-template-choice";
+import { ContractPicker } from "./contract-picker";
+import type { ContractChoice } from "@/lib/hop-tep-ai/handoff-contract";
 import { ProposalFacts } from "./proposal-facts";
 
 type ConfirmableType = Exclude<DocType, "unreadable">;
@@ -23,6 +25,13 @@ const CONFIRMABLE = DOC_TYPES.filter((t): t is ConfirmableType => t !== "unreada
 type Role = Proposal["counterparty"]["role"];
 const ROLES: Role[] = ["supplier", "contractor", "owner", "none"];
 const ROLE_LABELS: Record<Role, string> = { supplier: "Nhà cung cấp", contractor: "Đội thi công", owner: "Chủ đầu tư", none: "Không có đối tác" };
+
+/** Ngày AI đọc được, chỉ khi là ngày có thật dạng YYYY-MM-DD (vd. 2026-02-30 bị bỏ). */
+function realIsoDate(s: string | null): string | null {
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : null;
+}
 
 const initialAnswer = (p: { question: boolean; suggestedId: number | null }): ChoiceAnswer =>
   !p.question && p.suggestedId !== null ? { mode: "option", id: p.suggestedId } : undefined;
@@ -43,7 +52,10 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
   );
   const [adapter, setAdapter] = useState(matches.length === 1 ? matches[0].adapter : "");
   const [fixedConfirmed, setFixedConfirmed] = useState(false);
+  // Lựa chọn hồ sơ gắn với dự án lúc chọn: đổi dự án thì lựa chọn cũ không còn hiệu lực (không gửi nhầm dự án).
+  const [contractPick, setContractPick] = useState<{ projectId: number; choice: ContractChoice } | null>(null);
   const isImport = docType === "import_excel";
+  const isContract = docType === "contract";
   const fixedProject = matches.find((m) => m.adapter === adapter)?.fixedProjectCode ?? null;
   const [project, setProject] = useState<ChoiceAnswer>(initialAnswer(proposal.project));
   const aiRole = proposal.counterparty.role;
@@ -56,6 +68,7 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
 
   const projectOptions = useMemo(() => card.projects.map((p) => ({ id: p.id, label: `${p.code} — ${p.name}` })), [card.projects]);
   const projectId = answerValue(project);
+  const contractChoice = contractPick && contractPick.projectId === projectId ? contractPick.choice : undefined;
   const chosen = card.projects.find((p) => p.id === projectId) ?? null;
   const aiEntity = proposal.entity.aiId;
   const entityWarning = chosen && aiEntity !== null && chosen.entityId !== null && chosen.entityId !== aiEntity
@@ -72,14 +85,24 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
     if (projectId === undefined) problems.push("trả lời câu hỏi dự án");
     if (hasParty && counterpartyId === undefined) problems.push("trả lời câu hỏi đối tác");
   }
+  if (isContract && projectId === null) problems.push("bản scan hợp đồng cần một dự án");
+  if (isContract && typeof projectId === "number" && (!contractChoice || (contractChoice.mode === "new" && !contractChoice.docName.trim()))) {
+    problems.push("chọn hồ sơ hợp đồng");
+  }
+  if (isContract && !["application/pdf", "image/jpeg", "image/png"].includes(card.mimeType)) problems.push("hồ sơ hợp đồng chỉ nhận PDF, JPG, PNG");
   if (docType === "invoice" && projectId === null) problems.push("hóa đơn cần một dự án");
   if (docType === "invoice" && card.mimeType !== "application/pdf") problems.push("chỉ hóa đơn PDF mới chuyển được sang Sổ hóa đơn");
+  // Loại có bước đọc chi tiết (phiếu giao hàng…): cần dự án; phiếu giao hàng ghi vào sổ của một NCC.
+  const detailRead = docType !== "" && card.detailReadTypes.includes(docType);
+  if (detailRead && projectId === null) problems.push(`${DOC_TYPE_LABELS[docType as DocType].toLowerCase()} cần một dự án`);
+  if (docType === "delivery_slip" && (role !== "supplier" || counterpartyId === null)) problems.push("phiếu giao hàng cần chọn một NCC trong danh mục");
 
   function submit() {
     if (problems.length > 0 || !docType) return;
     const payload = isImport
       ? { docType, projectId: null, counterpartyRole: "none" as const, counterpartyId: null, adapter, fixedProjectConfirmed: fixedProject ? fixedConfirmed : undefined }
-      : projectId === undefined || counterpartyId === undefined ? null : { docType, projectId, counterpartyRole: role, counterpartyId };
+      : projectId === undefined || counterpartyId === undefined ? null
+        : { docType, projectId, counterpartyRole: role, counterpartyId, ...(isContract ? { contract: contractChoice } : {}) };
     if (!payload) return;
     start(async () => {
       const res = await confirmInboxItem(card.id, payload);
@@ -93,6 +116,10 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
         text: o.kind === "invoice"
           ? (o.queued ? "Đã chuyển sang Sổ hóa đơn và xếp cho máy đọc chi tiết." : o.message ?? "Đã chuyển sang Sổ hóa đơn.")
           : o.kind === "import" ? `Đã tạo bản xem trước #${o.importRunId} ở màn import — duyệt và ghi ở đó.`
+            : o.kind === "contract"
+              ? (o.attachError
+                ? `Đã chuyển vào hồ sơ hợp đồng nhưng chưa gắn được tệp: ${o.attachError} — bấm "Gắn tệp lại".`
+                : o.created ? "Đã tạo hồ sơ hợp đồng mới và gắn tệp." : "Đã gắn tệp vào hồ sơ hợp đồng.")
             : o.kind === "detail_read" ? "Đã xác nhận và xếp cho máy đọc chi tiết." : "Đã xác nhận — tệp giữ bản tóm tắt.",
       });
       router.refresh();
@@ -146,10 +173,25 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
           onChange={setParty}
         />
       )}
+      {isContract && typeof projectId === "number" && (
+        <ContractPicker
+          key={projectId}
+          itemId={card.id} projectId={projectId} counterpartyRole={role} counterpartyId={hasParty ? counterpartyId ?? null : null}
+          defaults={{
+            docName: proposal.documentNumber ? `Hợp đồng ${proposal.documentNumber}`.slice(0, 200) : card.filename.replace(/\.[^.]{1,10}$/, "").slice(0, 200),
+            signedDate: realIsoDate(proposal.documentDate),
+            partyName: proposal.counterparty.printedName,
+          }}
+          value={contractChoice}
+          onChange={(choice) => setContractPick(choice ? { projectId, choice } : null)}
+        />
+      )}
       </>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" onClick={submit} disabled={pending || problems.length > 0}>
-          {docType === "invoice" ? "Xác nhận và cho AI đọc chi tiết" : isImport ? "Xác nhận và tạo bản xem trước import" : "Xác nhận"}
+          {docType === "invoice" || detailRead ? "Xác nhận và cho AI đọc chi tiết"
+            : isImport ? "Xác nhận và tạo bản xem trước import"
+              : isContract ? "Xác nhận và gắn vào hồ sơ hợp đồng" : "Xác nhận"}
         </Button>
         {problems.length > 0 && <span className="text-sm text-muted-foreground">Cần {problems.join(", ")}.</span>}
       </div>

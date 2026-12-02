@@ -3,7 +3,7 @@
  * lời trên thẻ (kể cả "Không có trong danh sách" = null). Server kiểm lại mọi id với ERP rồi định tuyến:
  *
  *   - hóa đơn → `handOffInvoice` (sang luồng duyệt PR #46, cần dự án và PDF);
- *   - loại có bước đọc chi tiết (phase 5–7) → lưu `confirmed`, xếp việc đọc chi tiết;
+ *   - loại có bước đọc chi tiết (phiếu giao hàng cần thêm NCC) → lưu `confirmed`, xếp việc đọc chi tiết;
  *   - loại khác → bàn giao "chỉ tóm tắt" (`summary_only`); "Lưu vào hồ sơ dự án" là bước riêng.
  *
  * Không phải file "use server"; quyền (chủ) do server action kiểm.
@@ -22,6 +22,7 @@ import { DOC_TYPES, XLSX_MIME, type DocType } from "./inbox-types";
 import type { Proposal } from "./proposal-resolve";
 import { EXCEL_DOC_TYPES } from "./excel-proposal";
 import { handOffImport } from "./handoff-import";
+import { handOffContract, type ContractHandoffResult } from "./handoff-contract";
 
 const CONFIRMABLE = DOC_TYPES.filter((t) => t !== "unreadable") as [Exclude<DocType, "unreadable">, ...Exclude<DocType, "unreadable">[]];
 
@@ -38,12 +39,23 @@ export const confirmPayloadSchema = z.object({
   adapter: z.string().min(1).max(64).nullable().optional(),
   /** Chủ đã xác nhận tệp thuộc đúng công trình cố định của mẫu (bắt buộc với mẫu cố định công trình). */
   fixedProjectConfirmed: z.boolean().optional(),
+  /** Bản scan hợp đồng: gắn vào hồ sơ có sẵn, hoặc tạo hồ sơ mới (giá trị tiền không lấy từ AI). */
+  contract: z.discriminatedUnion("mode", [
+    z.object({ mode: z.literal("existing"), contractId: z.number().int().positive() }).strict(),
+    z.object({
+      mode: z.literal("new"),
+      docName: z.string().trim().min(1, "Tên hồ sơ không được để trống").max(200),
+      signedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+      partyName: z.string().trim().max(200).nullable(),
+    }).strict(),
+  ]).optional(),
 }).strict();
 export type ConfirmPayload = z.infer<typeof confirmPayloadSchema>;
 
 export type ConfirmOutcome =
   | { kind: "invoice"; invoicePdfId: number; projectId: number; queued: boolean; message: string | null }
   | { kind: "import"; importRunId: number }
+  | ({ kind: "contract" } & ContractHandoffResult)
   | { kind: "detail_read" }
   | { kind: "summary_only" };
 
@@ -123,6 +135,16 @@ export async function confirmItem(itemId: number, ownerId: string, payload: Conf
   }
   const confirmed = await checkedConfirmation(proposal, payload);
 
+  if (payload.docType === "contract") {
+    if (payload.projectId === null) throw new Error("Bản scan hợp đồng cần chọn dự án");
+    if (!payload.contract) throw new Error("Chọn hợp đồng có sẵn hoặc tạo hồ sơ mới");
+    const res = await handOffContract({
+      itemId, ownerId, projectId: payload.projectId, choice: payload.contract, confirmed,
+      counterparty: { role: payload.counterpartyRole, id: payload.counterpartyId },
+    });
+    return { kind: "contract", ...res };
+  }
+  if (payload.contract) throw new Error("Chỉ bản scan hợp đồng mới gắn vào hồ sơ hợp đồng");
   if (payload.docType === "invoice") {
     if (payload.projectId === null) throw new Error("Hóa đơn cần chọn dự án");
     const res = await handOffInvoice({ itemId, ownerId, projectId: payload.projectId, confirmed });
@@ -130,10 +152,28 @@ export async function confirmItem(itemId: number, ownerId: string, payload: Conf
   }
   if (detailReaderFor(payload.docType)) {
     if (payload.projectId === null) throw new Error("Cần chọn dự án trước khi cho AI đọc chi tiết");
+    // Phiếu giao hàng ghi vào sổ phiếu ngày của một NCC: phải chọn NCC trong danh mục trước khi đọc chi tiết.
+    if (payload.docType === "delivery_slip" && (payload.counterpartyRole !== "supplier" || payload.counterpartyId === null)) {
+      throw new Error("Phiếu giao hàng cần chọn nhà cung cấp trong danh mục");
+    }
     await recordConfirmation(itemId, ownerId, confirmed);
     await queueDetailRead(itemId, ownerId);
     return { kind: "detail_read" };
   }
   await withInboxHandoff({ itemId, ownerId, expect: ["proposed"], kind: "summary_only", confirmed }, async () => ({}));
   return { kind: "summary_only" };
+}
+
+/**
+ * Tệp đã đọc chi tiết mà chủ không ghi dòng nào (biên bản không có số tiền, AI đọc sai cả tài liệu…): chuyển thành
+ * "chỉ tóm tắt" để sau đó bấm "Lưu vào hồ sơ dự án" được. Không ghi dòng nghiệp vụ nào.
+ */
+export async function keepExtractedAsSummary(itemId: number, ownerId: string): Promise<void> {
+  const item = await prisma.aiInboxFile.findUnique({ where: { id: itemId }, select: { status: true, handoff: true, confirmed: true } });
+  if (!item || item.status === "discarded") throw new Error(ITEM_GONE);
+  if (item.status !== "extracted" || item.handoff !== null || item.confirmed === null) throw new Error(HANDOFF_STALE);
+  await withInboxHandoff(
+    { itemId, ownerId, expect: ["extracted"], kind: "summary_only", confirmed: item.confirmed as Prisma.InputJsonValue },
+    async () => ({}),
+  );
 }

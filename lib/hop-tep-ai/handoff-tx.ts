@@ -43,6 +43,7 @@ export interface LockedInboxRow {
   filename: string;
   mimeType: string;
   sizeBytes: number;
+  confirmedAt: Date | null;
 }
 
 /**
@@ -53,7 +54,7 @@ export const HANDOFF_AUDIT_SELECT = { id: true, status: true, handoffKind: true,
 
 export async function lockInboxRow(tx: Pick<InboxTx, "$queryRaw">, itemId: number): Promise<LockedInboxRow | null> {
   const rows = await tx.$queryRaw<LockedInboxRow[]>`
-    SELECT id, status, handoff, "handoffKind", confirmed, "uploaderId", "storedPath", filename, "mimeType", "sizeBytes"
+    SELECT id, status, handoff, "handoffKind", confirmed, "uploaderId", "storedPath", filename, "mimeType", "sizeBytes", "confirmedAt"
     FROM ai_inbox_files WHERE id = ${itemId} FOR UPDATE`;
   return rows[0] ?? null;
 }
