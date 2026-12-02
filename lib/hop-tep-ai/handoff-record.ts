@@ -1,10 +1,11 @@
 /**
- * "Lưu vào hồ sơ dự án" cho tệp đã chuyển dạng "chỉ tóm tắt" — bước riêng, chủ chủ động bấm:
+ * "Lưu vào hồ sơ dự án" cho tệp đã chuyển dạng "chỉ tóm tắt", hoặc biên bản nghiệm thu / dự toán đã ghi dòng — bước
+ * riêng, chủ chủ động bấm:
  *
- *   1. một transaction (khóa dòng hộp tệp `FOR UPDATE`): tạo `ProjectContract` loại `other` ở dự án đã xác nhận và
- *      ghi `handoff.contractId`. Đã có `contractId` thì không tạo lại;
+ *   1. một transaction (khóa dòng hộp tệp `FOR UPDATE`): tạo `ProjectContract` (loại `acceptance` với nghiệm thu,
+ *      `other` với loại khác) ở dự án đã xác nhận và ghi `handoff.contractId`. Đã có `contractId` thì không tạo lại;
  *   2. gắn tệp làm bản scan bằng `attachInboxScan` (dùng chung với bàn giao hợp đồng; thử lại được). Xong thì
- *      `handoffKind = project_record`.
+ *      "chỉ tóm tắt" thành `handoffKind = project_record`; nghiệm thu / dự toán giữ loại của mình.
  *
  * Không phải file "use server"; quyền (chủ) do server action kiểm.
  */
@@ -20,6 +21,12 @@ import { asObject, attachInboxScan, isScannable, NOT_SCANNABLE, positiveInt, typ
 export { NOT_SCANNABLE };
 export type RecordHandoffResult = AttachResult;
 
+/**
+ * Loại bàn giao lưu thêm được vào hồ sơ dự án: văn bản khác (chỉ tóm tắt), và biên bản nghiệm thu / dự toán đã ghi
+ * dòng (chủ chủ động bấm; không tự tạo hồ sơ khi ghi dòng). Nghiệm thu thành hồ sơ loại `acceptance`, còn lại `other`.
+ */
+const RECORDABLE_KINDS = new Set(["summary_only", "project_record", "acceptances", "estimates"]);
+
 /** Tên hồ sơ: tên tệp bỏ đuôi (tối đa 200 ký tự). */
 export const docNameOf = (filename: string) => [...filename.replace(/\.[^.]{1,10}$/, "")].slice(0, 200).join("") || "Tài liệu";
 
@@ -30,8 +37,8 @@ async function ensureContract(itemId: number, ownerId: string): Promise<void> {
     await prisma.$transaction(async (tx) => {
       const row = await lockInboxRow(tx, itemId);
       if (!row) throw new Error(ITEM_GONE);
-      if (row.status !== "handed_off" || (row.handoffKind !== "summary_only" && row.handoffKind !== "project_record")) {
-        throw new Error("Chỉ lưu vào hồ sơ được tệp đã xác nhận là văn bản khác");
+      if (row.status !== "handed_off" || !RECORDABLE_KINDS.has(row.handoffKind ?? "")) {
+        throw new Error("Chỉ lưu vào hồ sơ được văn bản khác, biên bản nghiệm thu hoặc dự toán đã ghi");
       }
       // Kiểm trước khi tạo hồ sơ: bản scan chỉ nhận PDF / JPG / PNG — tệp Excel không lưu được, chỉ giữ tóm tắt.
       if (!isScannable(row.mimeType)) throw new Error(NOT_SCANNABLE);
@@ -43,7 +50,8 @@ async function ensureContract(itemId: number, ownerId: string): Promise<void> {
         throw new Error("Dự án đã chọn không còn — không lưu vào hồ sơ dự án được");
       }
 
-      const data = contractSchema.parse({ projectId, docName: docNameOf(row.filename), docType: "other", status: "active", note: `Từ Hộp tệp AI #${itemId}` });
+      const docType = row.handoffKind === "acceptances" ? "acceptance" : "other";
+      const data = contractSchema.parse({ projectId, docName: docNameOf(row.filename), docType, status: "active", note: `Từ Hộp tệp AI #${itemId}` });
       const fields = await contractFields(tx, data, null);
       // Không `select`: dòng audit "create" giữ đủ cột như tạo tay ở tab Hợp đồng.
       const contract = await tx.projectContract.create({ data: { projectId, ...fields } });

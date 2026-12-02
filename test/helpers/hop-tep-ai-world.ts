@@ -126,3 +126,18 @@ export function workerPublishes(spool: string, job: string, stdout: string | nul
 export const inboxRow = (id: number) => prisma.aiInboxFile.findUniqueOrThrow({ where: { id } });
 export const inboxAudits = (id: number, action: string) =>
   prisma.auditLog.findMany({ where: { tableName: "AiInboxFile", recordId: String(id), action }, orderBy: { id: "asc" } });
+
+/**
+ * Chờ tới khi có một phiên đang đợi khóa advisory (lần ghi đang thử đã tới bước khóa và bị chặn) — thay cho ngủ một
+ * khoảng cố định trong test tranh chấp. Hết `timeoutMs` thì ném lỗi.
+ */
+export async function waitForAdvisoryWaiter(timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
+      SELECT count(*)::int AS waiting FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`;
+    if (waiting > 0) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error("Không thấy phiên nào đợi khóa advisory");
+}

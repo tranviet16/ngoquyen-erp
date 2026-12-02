@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireReleasedModuleRequest } from "@/lib/acl/released-module-request";
 import { requireActiveAdmin } from "@/lib/admin/require-active-admin";
 import { acceptanceSchema, type AcceptanceInput } from "./schemas";
+import { acceptanceCreateData } from "./acceptance-create-data";
 
 export async function listAcceptances(projectId: number) {
   await requireReleasedModuleRequest("du-an", {
@@ -23,24 +24,8 @@ export async function createAcceptance(input: AcceptanceInput) {
     scope: { kind: "project", projectId: input.projectId },
   });
   const data = acceptanceSchema.parse(input);
-  const record = await prisma.projectAcceptance.create({
-    data: {
-      projectId: data.projectId,
-      categoryId: data.categoryId,
-      checkItem: data.checkItem,
-      planEnd: data.planEnd ? new Date(data.planEnd) : null,
-      actualEnd: data.actualEnd ? new Date(data.actualEnd) : null,
-      inspector: data.inspector,
-      result: data.result,
-      defectCount: data.defectCount,
-      fixRequest: data.fixRequest,
-      acceptedAt: data.acceptedAt ? new Date(data.acceptedAt) : null,
-      amountCdtVnd: data.amountCdtVnd,
-      amountInternalVnd: data.amountInternalVnd,
-      acceptanceBatch: data.acceptanceBatch,
-      note: data.note,
-    },
-  });
+  // Dựng dữ liệu dùng chung với Hộp tệp AI (acceptance-create-data.ts).
+  const record = await prisma.projectAcceptance.create({ data: acceptanceCreateData(data) });
   revalidatePath(`/du-an/${data.projectId}/nghiem-thu`);
   return record;
 }

@@ -88,7 +88,7 @@ Tệp `.xlsx` trong hộp tệp được nhận diện theo chữ ký sheet, kh�
 
 ## Implementation notes (2026-12-02)
 
-Code xong trên nhánh `feat/hop-tep-ai-excel` (xếp chồng lên `feat/hop-tep-ai`, chưa commit). Nghiệm thu 10 workbook thật qua hộp tệp chờ máy đọc thật (phase 1).
+Code xong trên nhánh `feat/hop-tep-ai-excel` (xếp chồng lên `feat/hop-tep-ai`), PR #53. Nghiệm thu 10 workbook thật qua hộp tệp chờ máy đọc thật (phase 1).
 
 Lệch so với kế hoạch (có lý do):
 
@@ -104,4 +104,4 @@ Kiểm tra: `tsc`, eslint, unit 2.336, integration hộp tệp 40/40 + import en
 
 Câu hỏi mở cho chủ: đặt `mem_limit` cho container (deploy.md); mẫu "Bảng cân đối vật tư" có dùng cho công trình khác MNTC-GD1 không (hiện bắt tick xác nhận).
 
-Còn lại: nghiệm thu 10 workbook thật, commit và mở PR.
+Còn lại: nghiệm thu 10 workbook thật.

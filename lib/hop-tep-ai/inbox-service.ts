@@ -6,7 +6,7 @@
  * mọi thao tác dính tới AI kiểm thêm `requireAiOwner` — quyền `read` / `create` của module không đủ.
  *
  *   - tải lên: `create` (mọi chế độ AI, kể cả `off`); danh sách: nhân viên thấy tệp của mình, chủ thấy tất cả;
- *   - cho AI đọc (≤ 20 tệp), xác nhận, đọc chi tiết, lưu vào hồ sơ dự án, nhận kết quả: chỉ chủ;
+ *   - cho AI đọc (≤ 20 tệp), xác nhận, đọc chi tiết, ghi phiếu giao hàng / nghiệm thu / dự toán, lưu vào hồ sơ dự án, nhận kết quả: chỉ chủ;
  *   - bỏ: chủ (mọi trạng thái), người tải (khi tệp chưa được xử lý).
  *
  * Action ghi trả `ActionResult` (không ném) để lý do từ chối hiện được ở production.
@@ -21,9 +21,9 @@ import { canUserViewProject, loadActiveProjects, loadEntities } from "./candidat
 import { queueClassifyRead } from "./classify-queue";
 import { detailReaderFor, queueDetailRead } from "./detail-read";
 import { saveItemToProjectRecords, type RecordHandoffResult } from "./handoff-record";
-import { confirmItem, confirmPayloadSchema, type ConfirmOutcome } from "./inbox-confirm";
+import { confirmItem, confirmPayloadSchema, keepExtractedAsSummary, type ConfirmOutcome } from "./inbox-confirm";
 import { ingestInboxResults } from "./inbox-ingest";
-import { inboxReadDisabledReason, itemErrorMessage, runInboxAction, toItemId, type ActionResult } from "./inbox-action-support";
+import { inboxReadDisabledReason, itemErrorMessage, payloadErrorMessage, runInboxAction, toItemId, type ActionResult } from "./inbox-action-support";
 import { notifyOwnerOfUpload } from "./inbox-notify";
 import { listOwnerItems, listUploaderItems, type OwnerItemView, type UploaderItemView } from "./inbox-queries";
 import { discardInboxItem as discardItem } from "./inbox-store";
@@ -35,6 +35,10 @@ import type { Proposal } from "./proposal-resolve";
 import { prisma } from "@/lib/prisma";
 import { MAX_READ_BATCH } from "./inbox-types";
 import { saveInboxFile } from "./inbox-upload";
+import { commitDeliveryItem, deliveryCommitSchema, type DeliveryCommitResult } from "./delivery-commit";
+import { revalidateDeliveryViews } from "@/lib/vat-tu-ncc/delivery-lines-tx";
+import { acceptanceCommitSchema, commitAcceptanceItem, type AcceptanceCommitResult } from "./acceptance-commit";
+import { commitEstimateItem, estimateCommitSchema, type EstimateCommitResult } from "./estimate-commit";
 
 const LOG_TAG = "hop-tep-ai";
 
@@ -209,6 +213,80 @@ export async function requestDetailRead(itemId: number): Promise<ActionResult> {
     await requireAiOwner(userId);
     assertCanRead();
     await queueDetailRead(id, userId);
+    revalidateInbox(id);
+    return {};
+  });
+}
+
+/**
+ * Ghi phiếu giao hàng đã duyệt vào sổ phiếu ngày của NCC (cả phiếu một transaction). Có dòng trùng chưa tick xác
+ * nhận thì không ghi gì và trả danh sách trùng. Chỉ chủ.
+ */
+export async function commitDeliverySlip(itemId: number, payload: unknown): Promise<ActionResult<DeliveryCommitResult>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const parsed = deliveryCommitSchema.safeParse(payload);
+    if (!parsed.success) throw new Error(payloadErrorMessage(parsed.error, "Dữ liệu phiếu không hợp lệ — tải lại trang"));
+    const result = await commitDeliveryItem(id, userId, parsed.data);
+    if (result.committed) {
+      revalidateInbox(id);
+      revalidateDeliveryViews(result.supplierId);
+    }
+    return result;
+  });
+}
+
+/**
+ * Ghi biên bản nghiệm thu đã duyệt thành các dòng nghiệm thu của dự án (cả biên bản một transaction). Có dòng trùng
+ * chưa tick xác nhận thì không ghi gì và trả danh sách trùng. Không tự tạo hồ sơ dự án. Chỉ chủ.
+ */
+export async function commitAcceptances(itemId: number, payload: unknown): Promise<ActionResult<AcceptanceCommitResult>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const parsed = acceptanceCommitSchema.safeParse(payload);
+    if (!parsed.success) throw new Error(payloadErrorMessage(parsed.error, "Dữ liệu biên bản không hợp lệ — tải lại trang"));
+    const result = await commitAcceptanceItem(id, userId, parsed.data);
+    if (result.committed) {
+      revalidateInbox(id);
+      // Tab Nghiệm thu và số CĐT ở trang chi tiết hợp đồng của dự án.
+      revalidatePath(`/du-an/${result.projectId}`, "layout");
+    }
+    return result;
+  });
+}
+
+/**
+ * Ghi dự toán đã duyệt thành các dòng dự toán của dự án (cả dự toán một transaction). Dự án đã có dòng dự toán mà
+ * chưa tick "thêm, không thay thế" thì không ghi gì và trả số dòng đang có. Không tự tạo hồ sơ dự án. Chỉ chủ.
+ */
+export async function commitEstimates(itemId: number, payload: unknown): Promise<ActionResult<EstimateCommitResult>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const parsed = estimateCommitSchema.safeParse(payload);
+    if (!parsed.success) throw new Error(payloadErrorMessage(parsed.error, "Dữ liệu dự toán không hợp lệ — tải lại trang"));
+    const result = await commitEstimateItem(id, userId, parsed.data);
+    if (result.committed) {
+      revalidateInbox(id);
+      // Tab Dự toán, Định mức, Dự toán điều chỉnh và Cân đối VT của dự án.
+      revalidatePath(`/du-an/${result.projectId}`, "layout");
+    }
+    return result;
+  });
+}
+
+/** Tệp đã đọc chi tiết mà không ghi dòng nào: giữ dạng "chỉ tóm tắt" (sau đó lưu vào hồ sơ dự án được). Chỉ chủ. */
+export async function keepAsSummary(itemId: number): Promise<ActionResult> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    await keepExtractedAsSummary(id, userId);
     revalidateInbox(id);
     return {};
   });
