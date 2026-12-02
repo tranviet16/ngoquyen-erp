@@ -18,7 +18,7 @@ It runs on every pull request rather than behind path filters. Most pull request
 
 Pushes to `main` also run it and write the GitHub Actions layer cache (scope `erp-image`). Pull request runs read that cache and never write it, so a pull request that leaves `package.json`, `package-lock.json`, `prisma/` and `prisma.config.ts` unchanged reuses the cached `npm ci` layer. `next build` itself reruns on every change.
 
-`image-build` is not a required check. Making it one is a branch-protection change on `main` for the owner to decide: add `image-build` to the required contexts and record it in `branch-protection-evidence.md`. Until then, treat a red `image-build` as blocking the merge.
+Since 2026-12-02, `image-build` is a required check on `main`, alongside `baseline`, `security-contract` and `e2e-security` (see `branch-protection-evidence.md`). A pull request whose image does not build cannot merge.
 
 ## Informational lanes
 
