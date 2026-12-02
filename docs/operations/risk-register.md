@@ -2,6 +2,8 @@
 
 `test/risk-manifest.ts` is the versioned source of truth for API routes and Server Actions. Its schema version is `1`; update the version only with a compatibility decision and migration note.
 
+Server Actions are every git-tracked `.ts`/`.tsx` file that declares `"use server"`, wherever it lives. `app/` actions are listed in `test/risk-manifest-server-actions.ts`; `lib/` modules such as `lib/**/*-service.ts` are listed in `test/risk-manifest-lib-server-actions.ts`, together with the rule used to tier them. Adding a `"use server"` module anywhere requires a record in one of these files.
+
 ## P0 classification
 
 Classify as P0 when a surface authenticates or authorizes, exposes/downloads/streams confidential data, changes money or payment approval, bulk-imports data, removes audit evidence, or can cause unauthorized access, data exposure, financial misstatement, or system-wide outage.

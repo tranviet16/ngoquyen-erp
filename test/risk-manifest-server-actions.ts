@@ -5,7 +5,7 @@ const recovery = {
   runbook: "docs/operations/risk-register.md",
 } as const;
 
-function action(
+export function action(
   id: string,
   path: string,
   tier: RiskTier,
@@ -28,8 +28,9 @@ function action(
   };
 }
 
-const defined = (reference: string) => ({ reference, status: "defined" as const });
+export const defined = (reference: string) => ({ reference, status: "defined" as const });
 
+/** Server actions under `app/`; `lib/` modules that declare `"use server"` are in `risk-manifest-lib-server-actions.ts`. */
 export const SERVER_ACTION_RISK_MANIFEST: readonly RiskManifestRecord[] = [
   action("action-payment", "app/(app)/thanh-toan/actions.ts", "P0", "finance", defined("payment role, approval separation, and resource scope")),
   action("action-import", "app/(app)/admin/import/import-actions.ts", "P0", "administration", defined("authorized administrator import, rollback, and audit policy")),
