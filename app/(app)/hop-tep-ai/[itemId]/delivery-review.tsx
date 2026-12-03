@@ -4,7 +4,9 @@
  * Trang duyệt phiếu giao hàng AI đã đọc chi tiết. NCC và dự án chỉ đọc (theo lựa chọn chủ đã xác nhận); người
  * duyệt sửa ngày, số phiếu, người nhận và từng dòng: gán vật tư trong danh mục, SL, ĐG, thành tiền (gõ kiểu Việt
  * Nam). Dòng chưa gán vật tư, hay có ĐVT in khác ĐVT danh mục mà chưa tick đã đổi số, chặn việc ghi — AI không tạo
- * vật tư mới. MST in khác MST của NCC đã chọn cũng phải tick. Bản đang sửa chỉ nằm ở trình duyệt.
+ * vật tư mới. MST in khác MST của NCC đã chọn, tổng các dòng khác tổng in, và ghi chú dòng mang ngày khác ngày phiếu
+ * cũng phải tick; dấu tick gắn với đúng câu cảnh báo đang hiện, sửa số làm câu đổi thì phải tick lại. Bản đang sửa chỉ
+ * nằm ở trình duyệt.
  *
  * Bấm ghi: server kiểm trùng ở mọi nguồn; có trường hợp chưa tick thì không ghi gì và trả danh sách để tick
  * xác nhận từng trường hợp, rồi ghi lại.
@@ -18,7 +20,8 @@ import { Input } from "@/components/ui/input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { commitDeliverySlip } from "@/lib/hop-tep-ai/inbox-service";
 import {
-  formatPlain, lineProblems, lineWarnings, parseLine, slipDateWarning, taxCodeMismatch, totalWarning, unitMismatch, type DraftLine,
+  formatPlain, lineProblems, lineWarnings, noteDateWarning, parseLine, slipDateWarning, taxCodeMismatch, totalWarning, unitMismatch,
+  type DraftLine,
 } from "@/lib/hop-tep-ai/delivery-draft";
 import { todayInVietnam } from "@/lib/du-an/dt-hd-tt/invoice-pdf/parse-vn-number";
 import type { DeliveryDuplicate } from "@/lib/hop-tep-ai/delivery-duplicates";
@@ -37,6 +40,9 @@ export function DeliveryReview({ model }: { model: DeliveryReviewModel }) {
   const [receiver, setReceiver] = useState(model.draft.receiverName);
   const [lines, setLines] = useState<DraftLine[]>(model.draft.lines);
   const [supplierChecked, setSupplierChecked] = useState(false);
+  // Câu cảnh báo đã tick (tổng khác tổng in; dòng ghi ngày khác ngày phiếu): chỉ có hiệu lực khi câu đang hiện y hệt.
+  const [totalAck, setTotalAck] = useState<string | null>(null);
+  const [noteDateAck, setNoteDateAck] = useState<string | null>(null);
   // Danh sách trùng gắn với bản đã gửi: đổi ngày, số phiếu, vật tư hay SL thì danh sách cũ (và dấu tick) hết hiệu lực.
   const [duplicates, setDuplicates] = useState<DeliveryDuplicate[] | null>(null);
   const [acks, setAcks] = useState<ReadonlySet<string>>(new Set());
@@ -73,9 +79,12 @@ export function DeliveryReview({ model }: { model: DeliveryReviewModel }) {
     const p = lineProblems(l, itemById);
     if (p.length > 0) problems.push(`dòng ${i + 1}: ${p.join(", ")}`);
   });
+  const sumWarning = totalWarning(lines, model.draft.printedTotal);
+  if (sumWarning && totalAck !== sumWarning) problems.push("tick xác nhận tổng các dòng khác tổng in");
+  const noteDates = noteDateWarning(lines, date || null);
+  if (noteDates && noteDateAck !== noteDates) problems.push("tick đồng ý ghi mọi dòng vào ngày của phiếu");
   const unacked = (duplicates ?? []).filter((d) => !acks.has(d.key));
   if (unacked.length > 0) problems.push("tick xác nhận từng trường hợp trùng");
-  const sumWarning = totalWarning(lines, model.draft.printedTotal);
   const duplicateLines = new Set((duplicates ?? []).flatMap((d) => d.lineIndexes));
 
   function submit() {
@@ -143,11 +152,22 @@ export function DeliveryReview({ model }: { model: DeliveryReviewModel }) {
         </label>
       </div>
 
-      {(model.draft.warnings.length > 0 || sumWarning) && (
+      {model.draft.warnings.length > 0 && (
         <ul className="list-disc space-y-0.5 pl-5 text-sm text-amber-800">
           {model.draft.warnings.map((w, i) => <li key={i}>{w}</li>)}
-          {sumWarning && <li>{sumWarning}</li>}
         </ul>
+      )}
+      {sumWarning && (
+        <label className="flex items-start gap-2 text-sm text-amber-800">
+          <input type="checkbox" className="mt-0.5" checked={totalAck === sumWarning} onChange={(e) => setTotalAck(e.target.checked ? sumWarning : null)} />
+          <span>{sumWarning}. Tôi đã kiểm với phiếu: ghi theo các dòng như trên.</span>
+        </label>
+      )}
+      {noteDates && (
+        <label className="flex items-start gap-2 text-sm text-amber-800">
+          <input type="checkbox" className="mt-0.5" checked={noteDateAck === noteDates} onChange={(e) => setNoteDateAck(e.target.checked ? noteDates : null)} />
+          <span>{noteDates}.</span>
+        </label>
       )}
 
       <div className="overflow-x-auto">

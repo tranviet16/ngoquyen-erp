@@ -1,9 +1,12 @@
 /**
  * Bản nháp phiếu giao hàng cho trang duyệt, dựng từ kết quả AI chép như in:
- *   - parse số kiểu Việt Nam (ô tiền ở chế độ nghiêm ngặt) và ngày; chữ không đọc được thì để trống và báo;
+ *   - số đọc theo kiểu của phiếu: phiếu viết kiểu Anh (`12,800,000`) thì ô số được đổi sang kiểu Việt Nam kèm thông
+ *     báo (`number-style.ts`); người duyệt luôn gõ kiểu Việt Nam (ô tiền ở chế độ nghiêm ngặt). Ngày và chữ không đọc
+ *     được thì để trống và báo;
  *   - gợi ý vật tư trong danh mục khi tên in trùng gần đúng đúng một vật tư (`findSimilarNames`); AI không
  *     tạo vật tư mới;
- *   - kiểm số học (SL × ĐG ≈ thành tiền, tổng các dòng ≈ tổng in) và SL dễ đọc lệch 1000 lần — chỉ cảnh báo;
+ *   - kiểm số học (SL × ĐG ≈ thành tiền, tổng các dòng ≈ tổng in, gợi ý khi tổng in gồm VAT) và SL dễ đọc lệch 1000
+ *     lần khi không có thành tiền để đối chiếu — chỉ cảnh báo;
  *   - ĐVT in khác ĐVT danh mục (sau khi coi "m³" = "m3" = "khối"…) thì chặn cho tới khi người duyệt tick đã đổi số.
  *
  * `lineProblems` là điều kiện chặn ghi, dùng chung cho trang duyệt và để kiểm bản sửa của người duyệt.
@@ -12,7 +15,8 @@
 
 import { parseDateText, parseNumberText } from "@/lib/du-an/dt-hd-tt/invoice-pdf/parse-vn-number";
 import { findSimilarNames, normalizeRecordName } from "@/lib/master-data/name-match";
-import type { DeliveryExtraction } from "./extract/delivery-extract-schema";
+import type { DeliveryExtractLine, DeliveryExtraction } from "./extract/delivery-extract-schema";
+import { chooseNumberStyle, numberStyleWarning, toVnNumberText, unreadableCount, type NumberStyle, type NumberStyleScore } from "./number-style";
 
 export interface CatalogItem {
   id: number;
@@ -51,6 +55,13 @@ export interface DeliveryDraft {
 const MONEY = { money: true } as const;
 /** Lệch tối đa giữa SL × ĐG và thành tiền in (làm tròn tới đồng). */
 const ROUNDING_TOLERANCE = 1;
+/**
+ * Thành tiền nhỏ nhất để SL × ĐG khớp thành tiền xác nhận được SL: dưới mức này (hàng tặng ĐG 0, vài đồng) SL đọc lệch
+ * 1000 lần vẫn có thể khớp trong dung sai làm tròn.
+ */
+const MIN_CONFIRMING_AMOUNT = 1000;
+/** Thuế suất VAT thường gặp (%) để gợi ý khi tổng in lớn hơn tổng các dòng. */
+const VAT_PERCENTS = [5, 8, 10] as const;
 /** Số chữ số thập phân cột lưu được: SL Decimal(18, 4), tiền Decimal(18, 2). */
 const QTY_DECIMALS = 4;
 const MONEY_DECIMALS = 2;
@@ -138,11 +149,36 @@ export function suggestItem(printedName: string, items: readonly CatalogItem[]):
   return matches.length === 1 ? matches[0].id : null;
 }
 
+type LineNumberCells = Pick<DraftLine, "qtyText" | "unitPriceText" | "amountText">;
+
+/** Ô số của một dòng in, viết kiểu Việt Nam theo kiểu số `style` của phiếu. */
+function lineCells(l: DeliveryExtractLine, style: NumberStyle): LineNumberCells {
+  return {
+    qtyText: toVnNumberText(l.qty, style),
+    unitPriceText: toVnNumberText(l.unitPrice, style, MONEY),
+    amountText: toVnNumberText(l.amount, style, MONEY),
+  };
+}
+
+/** Điểm của kiểu số `style` trên các dòng, chấm đúng như trang duyệt sẽ hiện (không dùng tổng in). */
+function scoreLines(lines: readonly DeliveryExtractLine[], style: NumberStyle): NumberStyleScore {
+  let unreadable = 0;
+  let mismatched = 0;
+  for (const l of lines) {
+    const p = parseLine(lineCells(l, style));
+    unreadable += unreadableCount([p.qty, p.unitPrice, p.amount]);
+    if (arithmeticCheck(p)?.matches === false) mismatched++;
+  }
+  return [unreadable, mismatched];
+}
+
 export function buildDeliveryDraft(x: DeliveryExtraction, items: readonly CatalogItem[]): DeliveryDraft {
   const date = parseSlipDate(x.date);
   const warnings = [...x.warnings];
   if (date === "invalid") warnings.push(`Không hiểu ngày in «${x.date}» — chọn ngày của phiếu.`);
-  const total = parseNumberText(x.totalAmount, "vn", MONEY);
+  const style = chooseNumberStyle((s) => scoreLines(x.lines, s));
+  if (style === "en") warnings.push(numberStyleWarning("phiếu"));
+  const total = parseNumberText(x.totalAmount, style, MONEY);
   return {
     slipNumber: (x.slipNumber ?? "").trim(),
     date: date === "invalid" ? null : date,
@@ -155,9 +191,7 @@ export function buildDeliveryDraft(x: DeliveryExtraction, items: readonly Catalo
       printedName: l.name,
       printedUnit: l.unit,
       itemId: suggestItem(l.name, items),
-      qtyText: (l.qty ?? "").trim(),
-      unitPriceText: (l.unitPrice ?? "").trim(),
-      amountText: (l.amount ?? "").trim(),
+      ...lineCells(l, style),
       note: (l.note ?? "").trim(),
       unitConfirmed: false,
     })),
@@ -171,13 +205,22 @@ export interface ParsedLine {
   amount: number | null;
 }
 
-/** Số của một dòng; `NaN` khi có chữ mà không đọc được. */
-export function parseLine(l: Pick<DraftLine, "qtyText" | "unitPriceText" | "amountText">): ParsedLine {
+/** Số của một dòng (chữ kiểu Việt Nam); `NaN` khi có chữ mà không đọc được. */
+export function parseLine(l: LineNumberCells): ParsedLine {
   return {
     qty: parseNumberText(l.qtyText, "vn"),
     unitPrice: parseNumberText(l.unitPriceText, "vn", MONEY),
     amount: parseNumberText(l.amountText, "vn", MONEY),
   };
+}
+
+const ok = (n: number | null): n is number => n !== null && !Number.isNaN(n);
+
+/** Đối chiếu SL × ĐG với thành tiền in; null khi dòng thiếu một trong ba số. */
+function arithmeticCheck(p: ParsedLine): { product: number; amount: number; matches: boolean } | null {
+  if (!ok(p.qty) || !ok(p.unitPrice) || !ok(p.amount)) return null;
+  const product = p.qty * p.unitPrice;
+  return { product, amount: p.amount, matches: Math.abs(product - p.amount) <= ROUNDING_TOLERANCE };
 }
 
 /**
@@ -207,15 +250,18 @@ export function lineProblems(l: DraftLine, items: ReadonlyMap<number, CatalogIte
   return problems;
 }
 
-/** Cảnh báo không chặn của một dòng: sai lệch số học, số lượng dễ đọc lệch 1000 lần. */
+/**
+ * Cảnh báo không chặn của một dòng: sai lệch số học, số lượng dễ đọc lệch 1000 lần. Dòng có đủ SL, ĐG, thành tiền
+ * mà SL × ĐG khớp thành tiền thì SL đã được xác nhận (đọc lệch 1000 lần không thể còn khớp), nên bỏ cảnh báo mơ hồ.
+ */
 export function lineWarnings(l: DraftLine): string[] {
-  const p = parseLine(l);
+  const check = arithmeticCheck(parseLine(l));
   const warnings: string[] = [];
-  const ok = (n: number | null): n is number => n !== null && !Number.isNaN(n);
-  if (ok(p.qty) && ok(p.unitPrice) && ok(p.amount) && Math.abs(p.qty * p.unitPrice - p.amount) > ROUNDING_TOLERANCE) {
-    warnings.push(`SL × ĐG = ${formatPlain(p.qty * p.unitPrice)}, khác thành tiền in ${formatPlain(p.amount)}`);
+  if (check && !check.matches) {
+    warnings.push(`SL × ĐG = ${formatPlain(check.product)}, khác thành tiền in ${formatPlain(check.amount)}`);
   }
-  const ambiguity = qtyAmbiguity(l.qtyText);
+  const qtyConfirmed = check !== null && check.matches && Math.abs(check.amount) >= MIN_CONFIRMING_AMOUNT;
+  const ambiguity = qtyConfirmed ? null : qtyAmbiguity(l.qtyText);
   if (ambiguity) warnings.push(ambiguity);
   return warnings;
 }
@@ -223,19 +269,64 @@ export function lineWarnings(l: DraftLine): string[] {
 /** Thành tiền của dòng như sẽ ghi (thành tiền in nếu có, không thì SL × ĐG). */
 export function lineTotal(l: DraftLine): number | null {
   const p = parseLine(l);
-  if (p.unitPrice === null || Number.isNaN(p.unitPrice) || p.qty === null || Number.isNaN(p.qty)) return null;
-  return p.amount !== null && !Number.isNaN(p.amount) ? p.amount : p.qty * p.unitPrice;
+  if (!ok(p.unitPrice) || !ok(p.qty)) return null;
+  return ok(p.amount) ? p.amount : p.qty * p.unitPrice;
 }
 
-/** Cảnh báo tổng: tổng các dòng khác tổng in ở cuối phiếu. */
+/**
+ * Cảnh báo tổng: tổng các dòng khác tổng in ở cuối phiếu. Tổng in bằng tổng các dòng cộng VAT 5 / 8 / 10 % (trong dung
+ * sai làm tròn) thì nói thêm phần chênh có thể là VAT.
+ */
 export function totalWarning(lines: readonly DraftLine[], printedTotal: number | null): string | null {
   if (printedTotal === null) return null;
   const totals = lines.map(lineTotal);
   if (totals.some((t) => t === null)) return null;
   const sum = totals.reduce<number>((a, t) => a + (t ?? 0), 0);
-  return Math.abs(sum - printedTotal) > ROUNDING_TOLERANCE * Math.max(1, lines.length)
-    ? `Tổng các dòng ${formatPlain(sum)} khác tổng in ${formatPlain(printedTotal)}`
-    : null;
+  const tolerance = ROUNDING_TOLERANCE * Math.max(1, lines.length);
+  if (Math.abs(sum - printedTotal) <= tolerance) return null;
+  const mismatch = `Tổng các dòng ${formatPlain(sum)} khác tổng in ${formatPlain(printedTotal)}`;
+  const vat = VAT_PERCENTS.find((pct) => Math.abs(sum * (1 + pct / 100) - printedTotal) <= tolerance);
+  return vat === undefined ? mismatch : `${mismatch} — tổng in có thể gồm VAT ${vat}% = ${formatPlain(printedTotal - sum)}`;
+}
+
+/** Ngày trong ghi chú dòng: dd/mm/yyyy, hoặc dd/mm (lấy năm của phiếu). */
+const NOTE_DATE = /(?<!\d)(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?![\d/])/g;
+
+/**
+ * Số thứ tự (từ 1) các dòng có ghi chú chứa ngày khác ngày phiếu `slipDate` (ISO). Mọi dòng được ghi vào ngày của
+ * phiếu, nên phiếu gom nhiều ngày giao cần người duyệt đồng ý trước khi ghi. Không có ngày phiếu thì không so.
+ */
+export function noteDateMismatchLines(lines: readonly Pick<DraftLine, "note">[], slipDate: string | null): number[] {
+  if (!slipDate) return [];
+  const year = slipDate.slice(0, 4);
+  const lineNumbers: number[] = [];
+  lines.forEach((l, i) => {
+    const differs = [...l.note.matchAll(NOTE_DATE)].some((m) => {
+      const parsed = parseDateText(`${m[1]}/${m[2]}/${m[3] ?? year}`);
+      return parsed !== null && parsed !== "invalid" && parsed.iso !== slipDate;
+    });
+    if (differs) lineNumbers.push(i + 1);
+  });
+  return lineNumbers;
+}
+
+/** Câu cần tick đồng ý khi có dòng ghi ngày khác ngày phiếu (`noteDateMismatchLines`); null khi không có. */
+export function noteDateWarning(lines: readonly Pick<DraftLine, "note">[], slipDate: string | null): string | null {
+  const lineNumbers = noteDateMismatchLines(lines, slipDate);
+  if (lineNumbers.length === 0 || !slipDate) return null;
+  const [year, month, day] = slipDate.split("-");
+  return `Dòng ${formatLineRanges(lineNumbers)} ghi ngày khác ngày phiếu; mọi dòng sẽ được ghi vào ngày ${day}/${month}/${year} — tick để đồng ý`;
+}
+
+/** Số dòng tăng dần → khoảng liên tiếp: [1, 2, 3, 5] → "1–3, 5". */
+function formatLineRanges(lineNumbers: readonly number[]): string {
+  const parts: string[] = [];
+  for (let i = 0; i < lineNumbers.length; i++) {
+    const start = lineNumbers[i];
+    while (i + 1 < lineNumbers.length && lineNumbers[i + 1] === lineNumbers[i] + 1) i++;
+    parts.push(lineNumbers[i] === start ? String(start) : `${start}–${lineNumbers[i]}`);
+  }
+  return parts.join(", ");
 }
 
 export function formatPlain(n: number): string {

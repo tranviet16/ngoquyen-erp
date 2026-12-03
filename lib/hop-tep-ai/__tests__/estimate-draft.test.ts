@@ -5,6 +5,7 @@ import {
 } from "../estimate-draft";
 import { estimateExtractSchema, MAX_ESTIMATE_LINES, type EstimateExtraction, type EstimateExtractLine } from "../extract/estimate-extract-schema";
 import { buildEstimatePrompt } from "../extract/estimate-extract-prompt";
+import { numberStyleWarning } from "../number-style";
 
 const categories = [
   { id: 1, code: "HM1-VL", name: "Vật liệu" },
@@ -81,6 +82,19 @@ describe("estimate-draft", () => {
     expect(estimateLineProblems(rounded, ids)).toEqual([]);
     // KL in số nguyên coi là đúng: dung sai chỉ còn 1 đồng + nửa đồng × KL (đơn giá làm tròn tới đồng).
     expect(estimateLineProblems(line({ qtyText: "850", unitPriceText: "18.500", amountText: "15.730.000" }), ids)[0]).toMatch(/khác thành tiền in/);
+  });
+
+  it("dự toán viết số kiểu Anh: đổi sang kiểu Việt Nam, giữ số chữ số thập phân in để dung sai vẫn đúng", () => {
+    // KL thật 850,004 in "850.00": 850,004 × 200.000 = 170.000.800 (in); KL × ĐG tính lại = 170.000.000 → lệch 800 đ.
+    const en: EstimateExtractLine = { ...row, qty: "850.00", unitPrice: "200,000.00", amount: "170,000,800.00" };
+    const d = buildEstimateDraft(x({ groups: [{ name: "VẬT LIỆU", lines: [en] }], totalAmount: "170,000,800.00" }), categories);
+    expect(d.lines[0]).toMatchObject({ qtyText: "850,00", unitPriceText: "200.000,00", amountText: "170.000.800,00" });
+    expect(d.printedTotal).toBe(170_000_800);
+    expect(d.warnings).toEqual([numberStyleWarning("tài liệu")]);
+    expect(estimateLineProblems(d.lines[0], ids)).toEqual([]);
+    // Bỏ phần thập phân ",00" thì dung sai coi KL là chính xác và dòng bị chặn oan.
+    expect(estimateLineProblems({ ...d.lines[0], qtyText: "850", unitPriceText: "200.000" }, ids)[0]).toMatch(/khác thành tiền in/);
+    expect(buildEstimateDraft(x(), categories).warnings).toEqual([]);
   });
 
   it("tổng in khác tổng các dòng: chỉ cảnh báo", () => {
