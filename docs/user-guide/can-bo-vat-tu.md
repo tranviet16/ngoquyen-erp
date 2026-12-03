@@ -125,7 +125,7 @@ Mỗi báo giá NCC ghi từ **Hộp tệp AI** là một **đơn đặt hàng c
 | Cột | Ý nghĩa |
 |-----|---------|
 | Vật tư | Mã + tên vật tư đã gán; dòng "In: …" khi tên in trên báo giá khác tên danh mục |
-| ĐVT | ĐVT in trên báo giá (không in thì ĐVT danh mục) |
+| ĐVT | ĐVT in trên báo giá (không in thì ĐVT danh mục). Khác ĐVT danh mục thì có dòng "ĐVT báo giá «kg» khác danh mục «tấn»": phiếu ghi theo ĐVT danh mục nên nằm ở cột Khác ĐVT |
 | SL báo giá | Số lượng đặt in trên báo giá |
 | Đã nhập | Tổng SL phiếu **Vật tư ngày** của **công trình này**, **cùng vật tư**, **cùng ĐVT** ("m³" = "m3" = "khối"), có **ngày ≥ ngày báo giá**; phiếu đã xóa không tính |
 | Còn thiếu | SL báo giá − Đã nhập (không âm) |
@@ -141,7 +141,13 @@ Mỗi báo giá NCC ghi từ **Hộp tệp AI** là một **đơn đặt hàng c
 
 > **Quan trọng:** phiếu phải gán **đúng vật tư của báo giá** thì mới được so. Báo giá tạo vật tư mới có mã **VTBG-0001, VTBG-0002…** — khi nhập phiếu (tay hoặc duyệt ở Hộp tệp AI) cho hàng của báo giá đó, chọn đúng mã VTBG-… thay vì một vật tư cũ trùng tên; ĐVT của phiếu cũng phải cùng ĐVT báo giá.
 
-**Đổi ngày báo giá** (người có quyền sửa Vật tư – NCC, nút ở tab này): nút **Đổi ngày báo giá** ở đầu mỗi báo giá → chọn ngày mới → **Xem trước** (bao nhiêu dòng giá ở tab Báo giá đổi ngày hiệu lực; bao nhiêu phiếu Vật tư ngày của công trình này sẽ tra ra giá báo khác sau khi đổi) → **Xác nhận đổi ngày**. Ngày báo giá và ngày hiệu lực của mọi dòng giá thuộc báo giá đó cùng đổi (không thêm dòng giá mới, có lưu lịch sử sửa từng dòng). **Giá đã ghi trên phiếu không đổi** — ví dụ phiếu 21/11 chưa có giá, báo giá đổi từ 23/11 về 20/11 thì từ đó phiếu 21/11 mới tra ra giá báo; điền giá cho phiếu đó bằng nút ở mục 3.7.
+**Đổi ngày báo giá** (người có quyền sửa Vật tư – NCC, nút ở tab này): nút **Đổi ngày báo giá** ở đầu mỗi báo giá → chọn ngày mới → **Xem trước** → **Xác nhận đổi ngày**. Bản xem trước cho biết:
+
+- bao nhiêu dòng giá ở tab Báo giá đổi ngày hiệu lực;
+- phiếu Vật tư ngày ở **mọi công trình của NCC** (báo giá áp cho cả NCC): bao nhiêu phiếu sẽ tra ra **giá của báo giá này** (điều muốn đổi), và bao nhiêu phiếu sẽ tra ra **giá của một báo giá khác** hoặc không còn giá báo (tác dụng phụ), kèm số phiếu ở công trình khác;
+- **báo giá xen giữa**: báo giá khác của cùng NCC, cùng vật tư, có ngày hiệu lực nằm giữa ngày cũ và ngày mới (gồm cả hai ngày — cùng ngày thì báo giá ghi sau thắng), ghi rõ báo giá tự tạo từ phiếu nào, ngày và giá. Ví dụ báo giá dời từ 23/11 về 20/11 mà có giá gõ ở một phiếu 21/11 (báo giá tự tạo 21/11), thì sau khi đổi, phiếu từ 21/11 trở đi lấy giá 21/11 đó chứ không lấy giá của báo giá này. Phải **tick từng báo giá xen giữa** mới xác nhận được; nếu lúc bấm có báo giá xen giữa mới, hệ thống không đổi gì và hiện danh sách mới để tick lại. Muốn phiếu lấy giá báo giá này thì sửa / xóa báo giá xen giữa ở tab Báo giá trước.
+
+Ngày báo giá và ngày hiệu lực của mọi dòng giá thuộc báo giá đó cùng đổi (không thêm dòng giá mới, có lưu lịch sử sửa từng dòng). **Giá đã ghi trên phiếu không đổi** — ví dụ phiếu 21/11 chưa có giá, báo giá đổi từ 23/11 về 20/11 thì từ đó phiếu 21/11 mới tra ra giá báo; điền giá cho phiếu đó bằng nút ở mục 3.7.
 
 ### 3.7 Điền giá theo báo giá — Phiếu chưa có đơn giá
 
@@ -152,7 +158,7 @@ Phiếu ghi từ phiếu giao hàng viết tay (không in giá) hoặc nhập ta
    - kỳ đã được NCC ký (hoặc trước mốc chuyển đổi) — như sửa tay, không điền được;
    - ĐVT của phiếu khác ĐVT danh mục của vật tư (giá báo giá theo ĐVT danh mục);
    - không có báo giá hiệu lực ở ngày phiếu (kiểm vật tư đã gán, hoặc ngày báo giá — xem §3.6 "Đổi ngày báo giá").
-3. Bấm **Điền giá cho … phiếu**. Mỗi phiếu nhận **đúng giá của báo giá hiệu lực tại ngày phiếu**, thành tiền = SL × giá, rồi vào công nợ **như khi nhập giá bằng tay** (kỳ tháng chưa ký thì dòng lấy hàng được ghi / cập nhật ngay; tháng chưa có kỳ thì kỳ được tự tạo). Không sinh báo giá tự tạo (giá bằng báo giá đang hiệu lực). Lịch sử sửa của từng phiếu được ghi lại.
+3. Bấm **Điền giá cho … phiếu**. Hệ thống chỉ điền **đúng các phiếu và giá đã hiện ở bản xem trước**: nếu từ lúc xem có phiếu chưa giá mới, phiếu vừa được nhập giá, kỳ vừa được ký hay báo giá vừa đổi giá, thì **không điền gì** và hiện bản xem trước mới — xem lại rồi bấm điền lần nữa. Mỗi phiếu nhận giá của báo giá hiệu lực tại ngày phiếu, thành tiền = SL × giá, rồi vào công nợ **như khi nhập giá bằng tay** (kỳ tháng chưa ký thì dòng lấy hàng được ghi / cập nhật ngay; tháng chưa có kỳ thì kỳ được tự tạo). Không sinh báo giá tự tạo (giá bằng báo giá đang hiệu lực). Lịch sử sửa của từng phiếu được ghi lại. Xong thì khung hiện **danh sách phiếu đã điền** (số phiếu, tổng tiền, từng phiếu) cùng các phiếu bỏ qua.
 
 - **Không bao giờ đổi phiếu đã có giá.** Bấm lại lần nữa thì không còn phiếu nào để điền.
 - Phiếu bị bỏ qua giữ nguyên, chưa có giá — xử lý tay ở lưới phiếu.

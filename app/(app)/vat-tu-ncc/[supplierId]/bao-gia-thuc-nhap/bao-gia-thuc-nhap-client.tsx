@@ -83,7 +83,14 @@ function DocumentTable({ doc, supplierId, canEdit }: { doc: QuoteDocumentView; s
                   {l.printedName && l.printedName !== l.itemName && <div className="text-xs text-muted-foreground">In: {l.printedName}</div>}
                   {l.inOtherQuote && <div className="text-xs text-amber-800">vật tư có ở báo giá khác (không chia — mỗi báo giá tính đủ số đã nhập)</div>}
                 </td>
-                <td className={td}>{l.unit}</td>
+                <td className={td}>
+                  {l.unit}
+                  {l.catalogUnitDiffers !== null && (
+                    <div className="text-xs text-amber-800">
+                      ĐVT báo giá «{l.unit}» khác danh mục «{l.catalogUnitDiffers}» — phiếu theo «{l.catalogUnitDiffers}» nằm ở cột Khác ĐVT (không quy đổi)
+                    </div>
+                  )}
+                </td>
                 <td className={`${td} text-right tabular-nums`}>{qty(l.quoted)}</td>
                 <td className={`${td} text-right tabular-nums`}>{qty(l.delivered)}</td>
                 <td className={`${td} text-right tabular-nums`}>{l.remaining === null || Number(l.remaining) === 0 ? "—" : qty(l.remaining)}</td>

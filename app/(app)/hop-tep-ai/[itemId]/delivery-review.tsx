@@ -7,8 +7,9 @@
  * ĐVT in khác ĐVT danh mục mà chưa tick đã đổi số, chặn việc ghi — AI không tạo vật tư mới. MST in khác MST của NCC đã
  * chọn, và tổng các dòng khác tổng in cũng phải tick; dấu tick gắn với đúng câu cảnh báo đang hiện, sửa số làm câu đổi
  * thì phải tick lại. Thuế GTGT in trên tài liệu (hoặc chủ tự thêm) có thể ghi thành một dòng Thuế HĐ của công nợ NCC
- * (`delivery-vat-section.tsx`). Dòng không in đơn giá được điền sẵn giá theo báo giá của NCC tại ngày của dòng (nhãn
- * "giá theo báo giá", sửa được; đổi vật tư / ngày thì tra lại, gõ giá thì thôi theo báo giá) — ghi đúng giá đang hiện.
+ * (`delivery-vat-section.tsx`). Dòng không in đơn giá lẫn thành tiền được điền sẵn giá theo báo giá của NCC tại ngày
+ * của dòng (nhãn "giá theo báo giá", sửa được; đổi vật tư / ngày thì tra lại, gõ giá thì thôi theo báo giá, có thành
+ * tiền thì không điền) — ghi đúng giá đang hiện.
  * Bản đang sửa chỉ nằm ở trình duyệt.
  *
  * Bấm ghi: server kiểm trùng ở mọi nguồn; có trường hợp chưa tick thì không ghi gì và trả danh sách để tick
@@ -71,13 +72,14 @@ export function DeliveryReview({ model }: { model: DeliveryReviewModel }) {
     setAcks(new Set());
   };
   const updateLine = (index: number, patch: Partial<DraftLine>) => {
-    // Đổi vật tư thì phải xác nhận lại ĐVT. Gõ đơn giá thì thôi theo báo giá; đổi vật tư / ngày thì tra lại giá báo giá.
+    // Đổi vật tư thì phải xác nhận lại ĐVT. Gõ đơn giá thì thôi theo báo giá; đổi vật tư / ngày / thành tiền thì tra
+    // lại giá báo giá (dòng có thành tiền không được điền giá báo giá — người duyệt tự gõ đơn giá).
     const next = {
       ...patch,
       ...("itemId" in patch ? { unitConfirmed: false } : {}),
       ...("unitPriceText" in patch ? { quotePrice: null } : {}),
     };
-    const requote = "itemId" in patch || "date" in patch;
+    const requote = "itemId" in patch || "date" in patch || "amountText" in patch;
     setLines((all) => all.map((l, i) => (i !== index ? l : requote ? applyQuotePrice({ ...l, ...next }, model.quotes) : { ...l, ...next })));
     if (DUPLICATE_FIELDS.some((f) => f in patch)) invalidateDuplicates();
   };
@@ -284,8 +286,8 @@ export function DeliveryReview({ model }: { model: DeliveryReviewModel }) {
       <p className="text-xs text-muted-foreground">
         Mỗi dòng được ghi vào ngày ở cột Ngày: ô ngày in để trống thì lấy ngày của dòng trên, rồi ngày của phiếu. Số gõ kiểu
         Việt Nam: dấu chấm ngăn nghìn, dấu phẩy thập phân (1.250.000; 12,5). Dòng được ghi theo ĐVT của danh mục, và đơn giá
-        mới thành báo giá tự tạo — ĐVT in khác thì đổi SL / ĐG cho khớp trước khi tick. Ô đơn giá phiếu không in được điền
-        sẵn giá theo báo giá của NCC ở ngày của dòng (sửa được; xóa trống nếu muốn để phiếu chờ giá). Vật tư chưa có trong danh mục: thêm
+        mới thành báo giá tự tạo — ĐVT in khác thì đổi SL / ĐG cho khớp trước khi tick. Dòng không in đơn giá lẫn thành
+        tiền được điền sẵn đơn giá theo báo giá của NCC ở ngày của dòng (sửa được; xóa trống nếu muốn để phiếu chờ giá). Vật tư chưa có trong danh mục: thêm
         ở <Link href="/master-data/items" className="underline" target="_blank">danh mục vật tư</Link> rồi tải lại trang (bản
         đang sửa sẽ mất).
       </p>

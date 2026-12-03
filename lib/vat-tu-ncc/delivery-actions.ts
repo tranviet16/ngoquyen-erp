@@ -21,7 +21,9 @@ import { runAction, type ActionResult } from "./action-result";
 import type { DeliveryInput } from "./schemas";
 import type { AutoQuoteChange } from "./auto-quote-sync";
 import { revalidateDeliveryViews } from "./delivery-lines-tx";
-import { applyQuoteFill, previewQuoteFill, type QuoteFillPlan, type QuoteFillRange, type QuoteFillResult } from "./delivery-quote-fill";
+import {
+  applyQuoteFill, previewQuoteFill, type QuoteFillExpectedRow, type QuoteFillOutcome, type QuoteFillPlan, type QuoteFillRange,
+} from "./delivery-quote-fill";
 
 export type DeliveryActionResult = ActionResult;
 /**
@@ -85,16 +87,20 @@ export async function previewQuoteFillAction(
   }, GENERIC_MESSAGE);
 }
 
-/** Điền giá theo báo giá cho phiếu chưa có giá của cặp; phiếu bỏ qua được trả kèm lý do. */
+/**
+ * Điền giá theo báo giá cho phiếu chưa có giá của cặp — đúng các cặp (phiếu, đơn giá) `expected` của bản xem trước;
+ * danh sách tính lại dưới khóa khác đi thì không ghi gì và trả bản xem trước mới. Phiếu bỏ qua được trả kèm lý do.
+ */
 export async function applyQuoteFillAction(
   supplierId: number,
   projectId: number,
-  range?: QuoteFillRange,
-): Promise<ActionResult<{ result: QuoteFillResult }>> {
+  range: QuoteFillRange | undefined,
+  expected: QuoteFillExpectedRow[],
+): Promise<ActionResult<{ result: QuoteFillOutcome }>> {
   return runAction(LOG_TAG, async () => {
     await requireReleasedModuleRequest("vat-tu-ncc", { minLevel: "edit", scope: "module" });
-    const result = await applyQuoteFill(supplierId, projectId, range);
-    if (result.filled > 0) {
+    const result = await applyQuoteFill(supplierId, projectId, range, expected);
+    if (result.applied && result.filled > 0) {
       revalidateDeliveryViews(supplierId);
       revalidatePath(`/vat-tu-ncc/${supplierId}/chot-ky`);
     }

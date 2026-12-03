@@ -168,6 +168,50 @@ describe("vat-tu-ncc báo giá ↔ thực nhập (integration)", () => {
   });
 
   describe("đổi ngày báo giá", () => {
+    it("báo giá xen giữa phải tick (kiểm lại dưới khóa); phiếu đếm ở mọi công trình, tách tác động mong muốn và tác dụng phụ", async () => {
+      const seeded = await seedPriceQuoteHandoff(w, { tag: "xen", lineCount: 3 });
+      await backfillQuoteDocuments(raw, { apply: true });
+      const [doc] = await documents();
+      const [a, b, c] = seeded.itemIds;
+      // Báo giá tự tạo từ giá gõ ở phiếu 21/11 — nằm giữa ngày mới (20/11) và ngày cũ (23/11).
+      const typed = await slip(w, a, "2026-11-21", 1, { unit: "Cái" });
+      const auto = await prisma.supplierPriceQuote.create({
+        data: { supplierId: w.supplierId, itemId: a, unitPrice: 80_000, effectiveFrom: day("2026-11-21"), sourceDeliveryId: typed.id },
+      });
+      await prisma.supplierPriceQuote.create({ data: { supplierId: w.otherSupplierId, itemId: a, unitPrice: 1, effectiveFrom: day("2026-11-22") } });
+      await slip(w, a, "2026-11-20", 2, { unit: "Cái", projectId: w.otherProjectId }); // → giá báo giá này, công trình khác
+      await slip(w, a, "2026-11-25", 3, { unit: "Cái" }); // 72.242 → 80.000 (báo giá tự tạo 21/11 thắng)
+      await slip(w, b, "2026-11-22", 4); // chưa có giá báo → giá báo giá này
+
+      const preview = await previewQuoteDateChangeAction(w.supplierId, doc.id, "2026-11-20");
+      expect(preview).toEqual({
+        ok: true,
+        preview: {
+          documentId: doc.id, currentDate: "2026-11-23", newDate: "2026-11-20", quoteRows: 3,
+          slipsToDocument: 2, slipsToOther: 1, slipsOtherProjects: 1,
+          conflicts: [{
+            key: `quote:${auto.id}`, quoteId: auto.id, itemId: a, itemCode: "VTBG-0001", itemName: "Vật tư báo giá số 1",
+            effectiveFrom: "2026-11-21", unitPrice: "80000", sourceDeliveryId: typed.id,
+          }],
+        },
+      });
+
+      // Chưa tick: không đổi gì, trả bản xem trước.
+      expect(await changeQuoteDateAction(w.supplierId, doc.id, "2026-11-20")).toMatchObject({ ok: true, applied: false, preview: { conflicts: [{ quoteId: auto.id }] } });
+      // Tick danh sách cũ nhưng dưới khóa có thêm báo giá xen giữa → trả danh sách mới, không đổi gì.
+      const manual = await prisma.supplierPriceQuote.create({ data: { supplierId: w.supplierId, itemId: c, unitPrice: 9, effectiveFrom: day("2026-11-22") } });
+      const stale = await changeQuoteDateAction(w.supplierId, doc.id, "2026-11-20", [`quote:${auto.id}`]);
+      expect(stale).toMatchObject({ ok: true, applied: false });
+      if (stale.ok && !stale.applied) expect(stale.preview.conflicts.map((k) => [k.quoteId, k.sourceDeliveryId])).toEqual([[auto.id, typed.id], [manual.id, null]]);
+      expect((await prisma.supplierQuoteDocument.findUniqueOrThrow({ where: { id: doc.id } })).quoteDate.toISOString().slice(0, 10)).toBe("2026-11-23");
+      expect(await prisma.auditLog.count({ where: { tableName: "SupplierPriceQuote", action: "update" } })).toBe(0);
+
+      expect(await changeQuoteDateAction(w.supplierId, doc.id, "2026-11-20", [`quote:${auto.id}`, `quote:${manual.id}`]))
+        .toEqual({ ok: true, applied: true, documentId: doc.id, changedQuotes: 3 });
+      // Báo giá xen giữa giữ nguyên ngày.
+      expect((await prisma.supplierPriceQuote.findUniqueOrThrow({ where: { id: auto.id } })).effectiveFrom.toISOString().slice(0, 10)).toBe("2026-11-21");
+    }, 60_000);
+
     it("chứng từ và dòng giá gắn với nó cùng đổi; audit từng dòng; không thêm dòng giá; NCC khác và giá tự tạo không bị đụng", async () => {
       const seeded = await seedPriceQuoteHandoff(w, { tag: "doi", lineCount: 3 });
       await backfillQuoteDocuments(raw, { apply: true });
@@ -184,10 +228,18 @@ describe("vat-tu-ncc báo giá ↔ thực nhập (integration)", () => {
       const countBefore = await prisma.supplierPriceQuote.count();
 
       const preview = await previewQuoteDateChangeAction(w.supplierId, doc.id, "2026-11-20");
-      expect(preview).toEqual({ ok: true, preview: { documentId: doc.id, currentDate: "2026-11-23", newDate: "2026-11-20", quoteRows: 3, affectedSlips: 1 } });
+      // Báo giá tự tạo cùng ngày cũ (23/11) của vật tư thứ hai là báo giá xen giữa (cùng ngày: id lớn hơn thắng).
+      expect(preview).toMatchObject({
+        ok: true,
+        preview: {
+          documentId: doc.id, currentDate: "2026-11-23", newDate: "2026-11-20", quoteRows: 3, slipsToDocument: 1, slipsToOther: 0,
+          slipsOtherProjects: 0, conflicts: [{ quoteId: fromSlip.id, sourceDeliveryId: 999, effectiveFrom: "2026-11-23", unitPrice: "2" }],
+        },
+      });
       expect(requireReleasedModuleRequest).toHaveBeenLastCalledWith("vat-tu-ncc");
 
-      expect(await changeQuoteDateAction(w.supplierId, doc.id, "2026-11-20")).toEqual({ ok: true, documentId: doc.id, changedQuotes: 3 });
+      expect(await changeQuoteDateAction(w.supplierId, doc.id, "2026-11-20", [`quote:${fromSlip.id}`]))
+        .toEqual({ ok: true, applied: true, documentId: doc.id, changedQuotes: 3 });
       expect(requireReleasedModuleRequest).toHaveBeenLastCalledWith("vat-tu-ncc", { minLevel: "edit", scope: "module" });
       const after = await prisma.supplierQuoteDocument.findUniqueOrThrow({ where: { id: doc.id } });
       expect(after.quoteDate.toISOString().slice(0, 10)).toBe("2026-11-20");

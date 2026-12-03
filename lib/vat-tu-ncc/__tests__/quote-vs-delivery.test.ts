@@ -7,8 +7,13 @@ const dec = (n: string | number) => new Prisma.Decimal(n);
 const P = 23;
 const OTHER = 24;
 
-function doc(id: number, date: string, lines: { id: number; itemId: number; unit: string; quantity: string | null }[]): CompareQuoteDocument {
-  return { id, quoteDate: D(date), lines: lines.map((l, i) => ({ ...l, lineIndex: i, quantity: l.quantity === null ? null : dec(l.quantity) })) };
+type LineIn = { id: number; itemId: number; unit: string; catalogUnit?: string; quantity: string | null };
+
+function doc(id: number, date: string, lines: LineIn[]): CompareQuoteDocument {
+  return {
+    id, quoteDate: D(date),
+    lines: lines.map((l, i) => ({ ...l, catalogUnit: l.catalogUnit ?? l.unit, lineIndex: i, quantity: l.quantity === null ? null : dec(l.quantity) })),
+  };
 }
 
 const slip = (itemId: number, date: string, qty: string, unit = "m", projectId: number | null = P): CompareDelivery => ({
@@ -65,6 +70,17 @@ describe("compareQuotesWithDeliveries", () => {
       otherUnits: [{ unit: "cây", qty: "7" }],
       otherProjects: [{ unit: "m", qty: "40" }, { unit: "cây", qty: "1" }],
     });
+  });
+
+  it("ĐVT báo giá khác ĐVT danh mục: ghi rõ ĐVT danh mục, phiếu theo ĐVT danh mục ở cột khác ĐVT (không quy đổi)", () => {
+    const docs = [doc(1, "2026-11-20", [
+      { id: 11, itemId: 100, unit: "kg", catalogUnit: "tấn", quantity: "500" },
+      { id: 12, itemId: 101, unit: "m3", catalogUnit: "khối", quantity: "5" },
+    ])];
+    const deliveries = [slip(100, "2026-11-21", "0.3", "tấn"), slip(101, "2026-11-21", "2", "khối")];
+    const [kg, m3] = compareQuotesWithDeliveries(P, docs, deliveries).documents[0].lines;
+    expect(kg).toMatchObject({ catalogUnitDiffers: "tấn", delivered: "0", otherUnits: [{ unit: "tấn", qty: "0.3" }] });
+    expect(m3).toMatchObject({ catalogUnitDiffers: null, delivered: "2" });
   });
 
   it("SL không đọc được: không so, vẫn hiện đã nhập", () => {

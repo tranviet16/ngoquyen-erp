@@ -83,7 +83,9 @@ export async function getQuoteVsDelivery(supplierId: number, projectId: number):
     pid,
     docs.map((d) => ({
       id: d.id, quoteDate: d.quoteDate,
-      lines: d.lines.map((l) => ({ id: l.id, lineIndex: l.lineIndex, itemId: l.itemId, unit: unitOf(l), quantity: l.quantity })),
+      lines: d.lines.map((l) => ({
+        id: l.id, lineIndex: l.lineIndex, itemId: l.itemId, unit: unitOf(l), catalogUnit: l.item.unit, quantity: l.quantity,
+      })),
     })),
     deliveries,
   );

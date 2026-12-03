@@ -42,6 +42,14 @@ describe("giá theo báo giá của dòng", () => {
     expect(applyQuotePrice(typed, QUOTES)).toBe(typed);
   });
 
+  it("dòng có thành tiền (in hoặc gõ) không được điền; giá hệ thống đã điền được gỡ khi có thành tiền", () => {
+    const withAmount = line({ amountText: "26.007.120" });
+    expect(applyQuotePrice(withAmount, QUOTES)).toBe(withAmount);
+    const filled = applyQuotePrice(line(), QUOTES);
+    expect(applyQuotePrice({ ...filled, amountText: "26.000.000" }, QUOTES)).toMatchObject({ unitPriceText: "", quotePrice: null });
+    expect(applyQuotePrice({ ...filled, amountText: "" }, QUOTES)).toMatchObject({ unitPriceText: "72.242", quotePrice: { quoteId: 2 } });
+  });
+
   it("đổi vật tư / ngày: giá đã điền tra lại; không còn báo giá thì ô về trống", () => {
     const filled = applyQuotePrice(line(), QUOTES);
     expect(applyQuotePrice({ ...filled, date: "2026-11-26" }, QUOTES)).toMatchObject({ unitPriceText: "75.000,5", quotePrice: { quoteId: 3 } });

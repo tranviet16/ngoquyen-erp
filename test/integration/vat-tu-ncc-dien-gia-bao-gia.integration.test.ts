@@ -4,7 +4,9 @@
  *  - phiếu chưa giá nhận đúng giá báo giá hiệu lực tại ngày phiếu và thành tiền SL × giá; mỗi phiếu có một dòng
  *    `lay_hang` đúng số tiền; audit từng phiếu; không sinh báo giá tự tạo;
  *  - phiếu đã có giá không bị đụng; phiếu trong kỳ đã ký, khác ĐVT danh mục, chưa có báo giá ở ngày đó bị bỏ qua và báo;
- *  - chạy lại không điền thêm; khoảng ngày giới hạn phiếu được điền.
+ *  - chạy lại không điền thêm; khoảng ngày giới hạn phiếu được điền;
+ *  - chỉ điền đúng bản xem trước: thêm phiếu chưa giá hoặc đổi giá báo giá giữa lúc xem và lúc điền thì không ghi gì và
+ *    trả bản xem trước mới; bản xem trước trùng thì điền và trả các phiếu đã điền.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
 
@@ -29,6 +31,7 @@ import { requireReleasedModuleRequest } from "@/lib/acl/released-module-request"
 import { truncateAll, closeTestDb } from "@/test/helpers/test-db";
 import { createDelivery } from "@/lib/vat-tu-ncc/delivery-service";
 import { applyQuoteFillAction, previewQuoteFillAction } from "@/lib/vat-tu-ncc/delivery-actions";
+import { QUOTE_FILL_PLAN_CHANGED, type QuoteFillExpectedRow, type QuoteFillRange } from "@/lib/vat-tu-ncc/delivery-quote-fill";
 import { QUOTE_USER, day, seedQuoteWorld, type QuoteWorld } from "@/test/helpers/quote-document-world";
 
 interface Seeded {
@@ -70,6 +73,13 @@ async function seed(): Promise<Seeded> {
 
 const row = (id: number) => prisma.supplierDeliveryDaily.findUniqueOrThrow({ where: { id } });
 
+/** Xem trước rồi trả các cặp (phiếu, đơn giá) như nút "Điền giá" gửi lại. */
+async function previewed(w: QuoteWorld, range?: QuoteFillRange): Promise<QuoteFillExpectedRow[]> {
+  const res = await previewQuoteFillAction(w.supplierId, w.projectId, range);
+  if (!res.ok) throw new Error(res.message);
+  return res.plan.rows.map((r) => ({ deliveryId: r.deliveryId, unitPrice: r.unitPrice }));
+}
+
 describe("vat-tu-ncc điền giá theo báo giá (integration)", () => {
   let s: Seeded;
   beforeEach(async () => {
@@ -100,9 +110,11 @@ describe("vat-tu-ncc điền giá theo báo giá (integration)", () => {
     ]);
     expect(await prisma.supplierDeliveryDaily.count({ where: { unitPrice: { not: null } } })).toBe(1); // xem trước không ghi
 
-    const applied = await applyQuoteFillAction(w.supplierId, w.projectId);
+    const expected = preview.plan.rows.map((r) => ({ deliveryId: r.deliveryId, unitPrice: r.unitPrice }));
+    const applied = await applyQuoteFillAction(w.supplierId, w.projectId, undefined, expected);
     expect(requireReleasedModuleRequest).toHaveBeenLastCalledWith("vat-tu-ncc", { minLevel: "edit", scope: "module" });
-    expect(applied).toMatchObject({ ok: true, result: { filled: 3, totalAmount: "8343951" } });
+    // Trả các phiếu đã điền (không chỉ phiếu bỏ qua).
+    expect(applied).toMatchObject({ ok: true, result: { applied: true, filled: 3, totalAmount: "8343951", rows: preview.plan.rows } });
 
     for (const [id, total] of [[slips.d21, "903025"], [slips.d26, "7224200"], [slips.d30, "216726"]] as const) {
       const r = await row(id);
@@ -118,21 +130,57 @@ describe("vat-tu-ncc điền giá theo báo giá (integration)", () => {
     expect([pricedAfter.unitPrice?.toString(), pricedAfter.updatedAt.getTime()]).toEqual(["80000", pricedBefore.updatedAt.getTime()]);
     for (const id of [slips.signed, slips.noQuote, slips.otherUnit]) expect((await row(id)).unitPrice).toBeNull();
 
-    const again = await applyQuoteFillAction(w.supplierId, w.projectId);
-    expect(again).toMatchObject({ ok: true, result: { filled: 0, rows: [], totalAmount: "0" } });
-    if (again.ok) expect(again.result.skipped).toHaveLength(3);
+    // Chạy lại: bản xem trước mới rỗng → không điền thêm; gửi lại bản xem trước cũ → danh sách đã đổi, không ghi gì.
+    const again = await applyQuoteFillAction(w.supplierId, w.projectId, undefined, await previewed(w));
+    expect(again).toMatchObject({ ok: true, result: { applied: true, filled: 0, rows: [], totalAmount: "0" } });
+    if (again.ok && again.result.applied) expect(again.result.skipped).toHaveLength(3);
+    expect(await applyQuoteFillAction(w.supplierId, w.projectId, undefined, expected))
+      .toMatchObject({ ok: true, result: { applied: false, message: QUOTE_FILL_PLAN_CHANGED, plan: { rows: [] } } });
     expect(await prisma.ledgerTransaction.count({ where: { transactionType: "lay_hang", deletedAt: null } })).toBe(4); // 3 phiếu điền + phiếu đã có giá
+  }, 60_000);
+
+  it("bản xem trước đã cũ: thêm phiếu chưa giá, hoặc đổi giá báo giá → không ghi gì, trả bản mới; điền lại theo bản mới", async () => {
+    const { w, pipe, slips } = s;
+    const nullPriced = () => prisma.supplierDeliveryDaily.count({ where: { unitPrice: null, deletedAt: null } });
+    const before = await nullPriced();
+
+    // Phiếu chưa giá mới giữa lúc xem và lúc điền.
+    const stale = await previewed(w);
+    const extra = (await createDelivery({ supplierId: w.supplierId, projectId: w.projectId, itemId: pipe, date: "2026-11-27", qty: 1, unit: "m" })).id;
+    const added = await applyQuoteFillAction(w.supplierId, w.projectId, undefined, stale);
+    expect(added).toMatchObject({ ok: true, result: { applied: false, message: QUOTE_FILL_PLAN_CHANGED } });
+    if (added.ok && !added.result.applied) expect(added.result.plan.rows.map((r) => r.deliveryId)).toEqual([slips.d21, slips.d26, extra, slips.d30]);
+    expect(await nullPriced()).toBe(before + 1);
+
+    // Giá báo giá đổi giữa lúc xem và lúc điền (cùng phiếu, khác giá).
+    const stale2 = await previewed(w);
+    const quote = await prisma.supplierPriceQuote.findFirstOrThrow({ where: { supplierId: w.supplierId, itemId: pipe, effectiveFrom: day("2026-11-20") } });
+    await prisma.supplierPriceQuote.update({ where: { id: quote.id }, data: { unitPrice: 73_000 } });
+    expect(await applyQuoteFillAction(w.supplierId, w.projectId, undefined, stale2))
+      .toMatchObject({ ok: true, result: { applied: false, plan: { rows: [{ unitPrice: "73000" }, { unitPrice: "73000" }, { unitPrice: "73000" }, { unitPrice: "73000" }] } } });
+    expect(await nullPriced()).toBe(before + 1);
+    expect(await prisma.auditLog.count({ where: { tableName: "SupplierDeliveryDaily", action: "update" } })).toBe(0);
+
+    // Bản xem trước trùng → điền đúng các phiếu và giá đó.
+    const fresh = await previewed(w);
+    expect(await applyQuoteFillAction(w.supplierId, w.projectId, undefined, fresh)).toMatchObject({ ok: true, result: { applied: true, filled: 4 } });
+    expect((await row(slips.d21)).unitPrice?.toString()).toBe("73000");
+    // Bản xem trước không hợp lệ bị từ chối.
+    expect(await applyQuoteFillAction(w.supplierId, w.projectId, undefined, [{ deliveryId: 1, unitPrice: "abc" }]))
+      .toEqual({ ok: false, message: "Bản xem trước không hợp lệ — bấm Xem trước lại" });
   }, 60_000);
 
   it("khoảng ngày giới hạn phiếu được điền; ngày sai bị từ chối; cặp khác không bị đụng", async () => {
     const { w, slips } = s;
-    const res = await applyQuoteFillAction(w.supplierId, w.projectId, { from: "2026-11-26", to: "2026-11-26" });
-    expect(res).toMatchObject({ ok: true, result: { filled: 1, rows: [{ deliveryId: slips.d26 }] } });
+    const range = { from: "2026-11-26", to: "2026-11-26" };
+    const res = await applyQuoteFillAction(w.supplierId, w.projectId, range, await previewed(w, range));
+    expect(res).toMatchObject({ ok: true, result: { applied: true, filled: 1, rows: [{ deliveryId: slips.d26 }] } });
     expect((await row(slips.d21)).unitPrice).toBeNull();
     expect(await previewQuoteFillAction(w.supplierId, w.projectId, { from: "2026-11-30", to: "2026-11-01" }))
       .toEqual({ ok: false, message: "Từ ngày phải ≤ đến ngày" });
     expect(await previewQuoteFillAction(w.supplierId, w.projectId, { from: "30/11/2026" }))
       .toEqual({ ok: false, message: "Từ ngày không hợp lệ" });
-    expect(await applyQuoteFillAction(w.supplierId, w.otherProjectId)).toMatchObject({ ok: true, result: { filled: 0, skipped: [] } });
+    expect(await applyQuoteFillAction(w.supplierId, w.otherProjectId, undefined, []))
+      .toMatchObject({ ok: true, result: { applied: true, filled: 0, skipped: [] } });
   }, 60_000);
 });

@@ -27,6 +27,8 @@ export interface CompareQuoteLine {
   itemId: number;
   /** ĐVT so với phiếu: ĐVT in của dòng, không in thì ĐVT danh mục của vật tư. */
   unit: string;
+  /** ĐVT danh mục của vật tư (phiếu ghi theo ĐVT này). */
+  catalogUnit: string;
   /** Số lượng đặt; null = không đọc được số in. */
   quantity: Prisma.Decimal | null;
 }
@@ -64,6 +66,11 @@ export interface QuoteLineComparison {
   status: QuoteLineStatus;
   /** Vật tư cũng có ở chứng từ báo giá khác của cùng cặp (không phân bổ). */
   inOtherQuote: boolean;
+  /**
+   * ĐVT danh mục khi khác ĐVT báo giá (theo `unitKey`): phiếu ghi theo ĐVT danh mục nên nằm ở cột khác ĐVT, không quy
+   * đổi; null khi cùng ĐVT.
+   */
+  catalogUnitDiffers: string | null;
 }
 
 export type QuoteStatusTotals = Record<QuoteLineStatus, number>;
@@ -135,6 +142,7 @@ function compareLine(
     otherProjects: byUnit(since.filter((d) => d.projectId !== projectId)),
     status: lineStatus(quoted, delivered),
     inOtherQuote,
+    catalogUnitDiffers: unitKey(line.catalogUnit) === key ? null : line.catalogUnit,
   };
 }
 

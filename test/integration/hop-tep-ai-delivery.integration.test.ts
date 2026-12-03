@@ -186,13 +186,18 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
     const sandQuote = await quote(c.sand, "250000.5", "2026-11-18");
     await quote(c.sand, "260000", "2026-11-25"); // sau ngày dòng — không áp
     await quote(c.cement, "1400000", "2026-11-01"); // dòng xi măng có giá in — giữ giá in
-    const id = await extractedSlip(w);
+    await quote(c.brick, "1150", "2026-11-01"); // dòng gạch in thành tiền mà không in đơn giá — không điền
+    const base = extraction();
+    const id = await extractedSlip(w, extraction({
+      lines: [...base.lines, { name: "Gạch đặc", unit: "viên", qty: "1000", unitPrice: null, amount: "1.200.000", note: null }],
+    }));
     const review = await getDeliveryReview(id);
     expect(review!.draft.lines.map((l) => [l.unitPriceText, l.quotePrice ?? null])).toEqual([
       ["1.450.000", null],
       ["250.000,5", { quoteId: sandQuote.id, effectiveFrom: "2026-11-18" }],
+      ["", null],
     ]);
-    expect(review!.quotes).toHaveLength(3);
+    expect(review!.quotes).toHaveLength(4);
 
     const sandQuotes = () => prisma.supplierPriceQuote.count({ where: { itemId: c.sand, deletedAt: null } });
     const sandQuotesBefore = await sandQuotes();

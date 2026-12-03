@@ -12,12 +12,15 @@
  *     mục), không có báo giá hiệu lực tại ngày phiếu;
  *   - từng phiếu đi đúng đường sửa giá bằng tay (`updateDelivery`): `update` một dòng (có audit) → báo giá tự tạo →
  *     `syncDeliveryLedger` (tự tạo kỳ tháng chưa ký, ghi / cập nhật dòng `lay_hang` của phiếu).
- * Điền chạy trong một transaction dưới khóa NCC, tính lại danh sách dưới khóa.
+ * Điền chạy trong một transaction dưới khóa NCC, tính lại danh sách dưới khóa và chỉ ghi khi danh sách đó trùng đúng
+ * các cặp (phiếu, đơn giá) người dùng đã xem trước; khác (phiếu mới chưa giá, báo giá đổi…) thì không ghi gì và trả
+ * bản xem trước mới.
  *
  * Không "use server": server action ở `delivery-actions.ts` (quyền như sửa phiếu bằng tay).
  */
 
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { parseIsoDateUtc } from "@/lib/ledger/business-date";
 import { isIsoDate, unitKey } from "@/lib/hop-tep-ai/delivery-draft";
@@ -65,9 +68,24 @@ export interface QuoteFillPlan {
   totalAmount: string;
 }
 
-export interface QuoteFillResult extends QuoteFillPlan {
-  filled: number;
+/** Một dòng người dùng đã thấy ở bản xem trước: phiếu và đơn giá sẽ điền. */
+export interface QuoteFillExpectedRow {
+  deliveryId: number;
+  unitPrice: string;
 }
+
+/** Kết quả điền: đã điền đúng bản xem trước, hoặc không ghi gì vì danh sách / giá đã đổi (kèm bản xem trước mới). */
+export type QuoteFillOutcome =
+  | ({ applied: true; filled: number } & QuoteFillPlan)
+  | { applied: false; message: string; plan: QuoteFillPlan };
+
+export const QUOTE_FILL_PLAN_CHANGED =
+  "Danh sách phiếu hoặc đơn giá vừa thay đổi so với lúc xem trước — chưa điền gì; xem danh sách mới rồi bấm điền lại.";
+
+const expectedSchema = z.array(z.object({
+  deliveryId: z.number().int().positive(),
+  unitPrice: z.string().regex(/^\d{1,16}(\.\d{1,2})?$/),
+}).strict()).max(20_000);
 
 type FillClient = LockedEditTx & Pick<typeof prisma, "item" | "supplierPriceQuote">;
 
@@ -178,14 +196,35 @@ export async function previewQuoteFill(supplierId: number, projectId: number, ra
   return (await planFill(prisma, supplierId, pid, range)).plan;
 }
 
-/** Điền giá theo báo giá cho phiếu chưa có giá của cặp, trong một transaction dưới khóa NCC. */
-export async function applyQuoteFill(supplierId: number, projectId: number, range?: QuoteFillRange): Promise<QuoteFillResult> {
+/** Danh sách tính dưới khóa trùng đúng các cặp (phiếu, đơn giá) của bản xem trước. */
+function samePlan(planned: readonly PlannedRow[], expected: readonly QuoteFillExpectedRow[]): boolean {
+  const priceOf = new Map(expected.map((e) => [e.deliveryId, e.unitPrice]));
+  if (priceOf.size !== expected.length || planned.length !== expected.length) return false;
+  return planned.every((p) => {
+    const price = priceOf.get(p.id);
+    return price !== undefined && p.price.equals(new Prisma.Decimal(price));
+  });
+}
+
+/**
+ * Điền giá theo báo giá cho phiếu chưa có giá của cặp, trong một transaction dưới khóa NCC — chỉ khi danh sách tính
+ * dưới khóa trùng `expected` (các dòng của bản xem trước người dùng đã thấy); không thì không ghi gì.
+ */
+export async function applyQuoteFill(
+  supplierId: number,
+  projectId: number,
+  range: QuoteFillRange | undefined,
+  expected: readonly QuoteFillExpectedRow[],
+): Promise<QuoteFillOutcome> {
   assertSupplierId(supplierId);
   const pid = requireProjectId(projectId);
-  return prisma.$transaction(async (tx) => {
+  const seen = expectedSchema.safeParse(expected);
+  if (!seen.success) throw new Error("Bản xem trước không hợp lệ — bấm Xem trước lại");
+  return prisma.$transaction(async (tx): Promise<QuoteFillOutcome> => {
     await lockSuppliers(tx, [supplierId]);
-    // Tính lại dưới khóa: phiếu vừa được nhập giá / xóa / kỳ vừa được ký không còn trong danh sách.
+    // Tính lại dưới khóa: phiếu vừa được nhập giá / xóa / thêm, kỳ vừa được ký, báo giá vừa đổi → khác bản xem trước.
     const { plan, planned } = await planFill(tx, supplierId, pid, range);
+    if (!samePlan(planned, seen.data)) return { applied: false, message: QUOTE_FILL_PLAN_CHANGED, plan };
     for (const row of planned) {
       const updated = await tx.supplierDeliveryDaily.update({
         where: { id: row.id, supplierId, unitPrice: null },
@@ -194,6 +233,6 @@ export async function applyQuoteFill(supplierId: number, projectId: number, rang
       await syncAutoQuote(tx, updated.id, updated);
       await syncDeliveryLedger(tx, updated);
     }
-    return { ...plan, filled: planned.length };
+    return { applied: true, ...plan, filled: planned.length };
   }, { timeout: 120_000, maxWait: 10_000 }); // ~15 round trip/phiếu (ghi + audit + sổ công nợ)
 }
