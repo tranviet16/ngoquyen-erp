@@ -87,7 +87,7 @@ export function QuoteDateChange({ supplierId, documentId, currentDate }: Props) 
             Đổi từ <strong>{isoToDmy(preview.currentDate)}</strong> sang <strong>{isoToDmy(preview.newDate)}</strong>:{" "}
             <strong>{preview.quoteRows}</strong> dòng giá ở trang Báo giá đổi ngày hiệu lực (không thêm dòng giá mới).{" "}
             <strong>{preview.affectedSlips}</strong> phiếu Vật tư ngày của công trình này sẽ tra ra giá báo khác sau khi đổi —
-            giá đã ghi trên phiếu không đổi.
+            giá đã ghi trên phiếu không đổi (phiếu chưa có giá: dùng nút «Điền giá theo báo giá» ở tab Vật tư ngày).
           </p>
           <Button type="button" size="sm" onClick={confirm} disabled={pending}>
             Xác nhận đổi ngày

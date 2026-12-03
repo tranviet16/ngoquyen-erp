@@ -71,7 +71,7 @@ export const LIB_SERVER_ACTION_RISK_MANIFEST: readonly RiskManifestRecord[] = [
   action("lib-supplier-reconciliation", "lib/vat-tu-ncc/reconciliation-service.ts", "P1", "finance", defined("vat-tu-ncc module access by level (read, create, edit)")),
   action("lib-supplier-period-recon-check", "lib/vat-tu-ncc/period-recon-check-service.ts", "P1", "finance", defined("administrator-only vat-tu-ncc consistency check")),
   action("lib-supplier-delivery", "lib/vat-tu-ncc/delivery-service.ts", "P1", "operations", defined("vat-tu-ncc module access by level (read, create, edit); administrator-only locked-period override")),
-  action("lib-supplier-delivery-actions", "lib/vat-tu-ncc/delivery-actions.ts", "P1", "operations", defined("vat-tu-ncc module create or edit access, then the delivery service's own checks")),
+  action("lib-supplier-delivery-actions", "lib/vat-tu-ncc/delivery-actions.ts", "P1", "operations", defined("vat-tu-ncc module create or edit access, then the delivery service's own checks; read access to preview and edit access to fill missing slip prices from supplier quotes")),
   action("lib-supplier-price-quote", "lib/vat-tu-ncc/price-quote-service.ts", "P1", "operations", defined("vat-tu-ncc module access by level (read, create, edit)")),
   action("lib-supplier-quote-vs-delivery", "lib/vat-tu-ncc/quote-vs-delivery-service.ts", "P1", "operations", defined("vat-tu-ncc module read access")),
   action("lib-supplier-quote-document-date", "lib/vat-tu-ncc/quote-document-date-actions.ts", "P1", "operations", defined("vat-tu-ncc module read access to preview, edit access to move a supplier quote document and its linked price quotes to a new date")),

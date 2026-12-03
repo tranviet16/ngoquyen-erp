@@ -49,6 +49,11 @@ export interface DraftLine {
    * dòng đổi theo. Người duyệt sửa ngày dòng thì thôi theo.
    */
   followsSlipDate: boolean;
+  /**
+   * Ô đơn giá đang là giá theo báo giá do hệ thống điền sẵn (`delivery-quote-prefill.ts`), sửa được; không có / null
+   * khi đơn giá là số in hoặc người duyệt gõ.
+   */
+  quotePrice?: { quoteId: number; effectiveFrom: string } | null;
 }
 
 /** Thuế GTGT in trên tài liệu. */
