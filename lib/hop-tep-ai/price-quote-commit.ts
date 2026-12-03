@@ -9,9 +9,11 @@
  *   3. báo giá đang dùng cùng NCC × vật tư × ngày hiệu lực phải được tick (`quote:<id>`); tính lại dưới khóa NCC, có
  *      trường hợp mới thì rollback và trả danh sách mới để tick (như ghi dự toán);
  * rồi tạo vật tư mới (`itemSchema`, loại vật liệu, mã `VTBG-0001`… tính trong transaction; trùng mã do ghi song song →
- * báo thử lại) và từng dòng báo giá (`priceQuoteSchema`). Ghi chú "Hộp tệp AI #<id>: <tên in> — giá in …, CK …%, …"
- * lấy chữ in từ kết quả đọc đã lưu, không từ client. Mọi lệnh ghi một dòng có audit tự động như đường nhập tay. Lỗi ở
- * bất kỳ dòng nào làm rollback cả vật tư mới, báo giá lẫn bàn giao.
+ * báo thử lại), từng dòng báo giá (`priceQuoteSchema`), và chứng từ báo giá của cặp NCC × công trình đã xác nhận
+ * (`supplier_quote_documents` + một dòng `supplier_quote_lines` mỗi dòng đã ghi, giữ số lượng đặt để so với thực nhập).
+ * Ghi chú "Hộp tệp AI #<id>: <tên in> — giá in …, CK …%, …" lấy chữ in từ kết quả đọc đã lưu, không từ client. Mọi
+ * lệnh ghi một dòng có audit tự động như đường nhập tay. Lỗi ở bất kỳ dòng nào làm rollback cả vật tư mới, báo giá,
+ * chứng từ lẫn bàn giao. Bàn giao ghi `lineIndexes` (vị trí dòng trong kết quả đọc) song song với `quoteIds`.
  *
  * Không phải file "use server"; quyền (chủ) do server action kiểm.
  */
@@ -36,17 +38,18 @@ import {
   unitMismatchProblem, type QuoteDraftLine, type QuoteVatChoice,
 } from "./price-quote-draft";
 import { findQuoteDuplicates, type QuoteDuplicate, type QuoteDuplicateQuery } from "./price-quote-duplicates";
+import { priceQuoteProjectOf, priceQuoteSupplierOf, quoteDocumentLine, quoteNoteName } from "./quote-document-lines";
 
 export const PRICE_QUOTE_MODULE_CLOSED = "Module Vật tư – NCC chưa mở — bật module đó trước khi ghi báo giá";
 export const MASTER_DATA_MODULE_CLOSED = "Module Dữ liệu nền tảng chưa mở — chọn vật tư có sẵn, hoặc bật module đó trước khi tạo vật tư mới";
 export const ITEM_CODE_TAKEN = "Mã vật tư mới vừa được dùng ở nơi khác — bấm ghi lại để thử lại";
+export const PRICE_QUOTE_PROJECT_MISSING = "Báo giá chưa gắn công trình đặt hàng — bỏ tệp rồi tải lại, khi xác nhận chọn công trình";
 const SUPPLIER_GONE = "NCC đã chọn không còn trong danh mục — bỏ tệp rồi tải lại";
+const PROJECT_GONE = "Công trình đã chọn không còn trong danh mục — bỏ tệp rồi tải lại";
 const ITEMS_GONE = "Có vật tư không còn trong danh mục — tải lại trang rồi chọn lại";
 
 /** Tiền tố mã của vật tư tạo từ báo giá (VTBG-0001…). */
 export const QUOTE_ITEM_CODE_PREFIX = "VTBG-";
-/** Tên in tối đa trong ghi chú báo giá (ghi chú còn chỗ cho giá in, CK, VAT). */
-const MAX_NOTE_NAME = 150;
 
 const itemChoiceSchema = z.discriminatedUnion("mode", [
   z.object({
@@ -106,13 +109,7 @@ export type PriceQuoteCommitResult =
   | { committed: true; supplierId: number; quoteIds: number[]; createdItemIds: number[] }
   | { committed: false; duplicates: QuoteDuplicate[] };
 
-/** NCC chủ đã xác nhận cho báo giá (vai trò NCC, có id); null khi lựa chọn không phải báo giá của một NCC. */
-export function priceQuoteSupplierOf(confirmed: Prisma.JsonValue | null): number | null {
-  if (!confirmed || typeof confirmed !== "object" || Array.isArray(confirmed)) return null;
-  const c = confirmed as Record<string, unknown>;
-  const cp = c.counterparty as Record<string, unknown> | null | undefined;
-  return c.docType === "price_quote" && cp?.role === "supplier" && typeof cp.id === "number" ? cp.id : null;
-}
+export { priceQuoteSupplierOf } from "./quote-document-lines";
 
 async function assertCanRecord(ownerId: string, createsItems: boolean): Promise<void> {
   if (!(await isModuleReleased("vat-tu-ncc"))) throw new Error(PRICE_QUOTE_MODULE_CLOSED);
@@ -128,6 +125,11 @@ async function assertCanRecord(ownerId: string, createsItems: boolean): Promise<
 async function assertSupplierActive(client: Pick<InboxTx, "supplier">, supplierId: number): Promise<void> {
   const supplier = await client.supplier.findFirst({ where: { id: supplierId, deletedAt: null }, select: { id: true } });
   if (!supplier) throw new Error(SUPPLIER_GONE);
+}
+
+async function assertProjectActive(client: Pick<InboxTx, "project">, projectId: number): Promise<void> {
+  const project = await client.project.findFirst({ where: { id: projectId, deletedAt: null }, select: { id: true } });
+  if (!project) throw new Error(PROJECT_GONE);
 }
 
 type ExistingLine = { lineIndex: number; itemId: number; unitConfirmed: boolean };
@@ -171,7 +173,7 @@ async function nextItemCodes(tx: InboxTx, count: number): Promise<string[]> {
 /** Ghi chú truy ngược của một dòng báo giá: số tệp, tên in, giá in, %CK in và cách tính VAT. */
 export function quoteNote(inboxItemId: number, printed: QuoteDraftLine, vat: QuoteVatChoice): string {
   const p = parseQuoteLine(printed);
-  const name = printed.printedName.length > MAX_NOTE_NAME ? `${printed.printedName.slice(0, MAX_NOTE_NAME - 1)}…` : printed.printedName || "(không tên)";
+  const name = quoteNoteName(printed.printedName);
   const price = p.price !== null && !Number.isNaN(p.price) ? formatPlain(p.price) : printed.priceText || "—";
   const discount = p.discount === null ? "0" : Number.isNaN(p.discount) ? printed.discountText : formatPlain(p.discount);
   const vatText = vat.included ? `đã gồm VAT ${vat.rate}%` : "chưa gồm VAT";
@@ -184,8 +186,12 @@ export async function commitPriceQuoteItem(itemId: number, ownerId: string, payl
   if (item.status !== "extracted" || item.handoff !== null) throw new Error(HANDOFF_STALE);
   const supplierId = priceQuoteSupplierOf(item.confirmed);
   if (supplierId === null) throw new Error("Báo giá chưa được xác nhận với một NCC — bỏ tệp rồi tải lại");
+  // Báo giá là đơn đặt hàng của một cặp NCC × công trình: số lượng chỉ so được với thực nhập khi có công trình.
+  const projectId = priceQuoteProjectOf(item.confirmed);
+  if (projectId === null) throw new Error(PRICE_QUOTE_PROJECT_MISSING);
   const extracted = priceQuoteExtractSchema.safeParse(item.extraction);
   if (!extracted.success) throw new Error("Kết quả đọc báo giá không đúng dạng — bỏ tệp rồi tải lại");
+  const quoteNumber = (extracted.data.quoteNumber ?? "").trim() || null;
   const printed = buildPriceQuoteDraft(extracted.data, []).lines;
   if (payload.lines.some((l) => l.lineIndex >= printed.length)) throw new Error("Có dòng không còn trong kết quả đọc — tải lại trang");
 
@@ -195,6 +201,7 @@ export async function commitPriceQuoteItem(itemId: number, ownerId: string, payl
   ));
   await assertCanRecord(ownerId, newLines.length > 0);
   await assertSupplierActive(prisma, supplierId);
+  await assertProjectActive(prisma, projectId);
   await assertExistingItems(prisma, existingLines, printed);
 
   const effectiveFrom = toBusinessDateFromInput(payload.effectiveFrom);
@@ -207,7 +214,7 @@ export async function commitPriceQuoteItem(itemId: number, ownerId: string, payl
 
   try {
     return await recordQuotes(itemId, ownerId, item.confirmed as Prisma.InputJsonValue, {
-      supplierId, effectiveFrom, payload, printed, newLines, existingLines, query, unacked,
+      supplierId, projectId, quoteNumber, effectiveFrom, payload, printed, newLines, existingLines, query, unacked,
     });
   } catch (err) {
     if (err instanceof QuoteNeedsConfirmation) return { committed: false, duplicates: err.duplicates };
@@ -217,6 +224,9 @@ export async function commitPriceQuoteItem(itemId: number, ownerId: string, payl
 
 interface RecordArgs {
   supplierId: number;
+  projectId: number;
+  /** Số báo giá in (đã bỏ khoảng trắng); null khi không in. */
+  quoteNumber: string | null;
   effectiveFrom: Date;
   payload: PriceQuoteCommitPayload;
   printed: readonly QuoteDraftLine[];
@@ -226,16 +236,17 @@ interface RecordArgs {
   unacked: (list: QuoteDuplicate[]) => boolean;
 }
 
-/** Khung bàn giao: kiểm lại dưới khóa NCC, tạo vật tư mới rồi các dòng báo giá. */
+/** Khung bàn giao: kiểm lại dưới khóa NCC, tạo vật tư mới, các dòng báo giá rồi chứng từ báo giá của cặp. */
 async function recordQuotes(itemId: number, ownerId: string, confirmed: Prisma.InputJsonValue, a: RecordArgs): Promise<PriceQuoteCommitResult> {
-  const { supplierId, effectiveFrom, payload, printed, newLines, existingLines, query } = a;
+  const { supplierId, projectId, effectiveFrom, payload, printed, newLines, existingLines, query } = a;
   const handoff = await withInboxHandoff(
     { itemId, ownerId, expect: ["extracted"], kind: "price_quotes", confirmed },
     async (tx, row) => {
-      // NCC đọc trước khung phải khớp lựa chọn trên dòng đã khóa.
-      if (priceQuoteSupplierOf(row.confirmed) !== supplierId) throw new Error(HANDOFF_STALE);
+      // NCC và công trình đọc trước khung phải khớp lựa chọn trên dòng đã khóa.
+      if (priceQuoteSupplierOf(row.confirmed) !== supplierId || priceQuoteProjectOf(row.confirmed) !== projectId) throw new Error(HANDOFF_STALE);
       await lockSuppliers(tx, [supplierId]);
       await assertSupplierActive(tx, supplierId);
+      await assertProjectActive(tx, projectId);
       await assertExistingItems(tx, existingLines, printed);
       const duplicates = await findQuoteDuplicates(tx, query);
       if (a.unacked(duplicates)) throw new QuoteNeedsConfirmation(duplicates);
@@ -267,7 +278,17 @@ async function recordQuotes(itemId: number, ownerId: string, confirmed: Prisma.I
         });
         quoteIds.push(created.id);
       }
-      return { supplierId, effectiveFrom: payload.effectiveFrom, quoteIds, createdItemIds };
+
+      // Chứng từ báo giá = đơn đặt hàng của cặp NCC × công trình: một dòng cho mỗi dòng giá vừa ghi (cùng thứ tự).
+      const document = await tx.supplierQuoteDocument.create({
+        data: { supplierId, projectId, quoteDate: effectiveFrom, quoteNumber: a.quoteNumber, inboxFileId: itemId },
+      });
+      for (const [i, line] of payload.lines.entries()) {
+        const data = quoteDocumentLine(printed[line.lineIndex], itemOfLine.get(line.lineIndex)!, quoteIds[i]);
+        await tx.supplierQuoteLine.create({ data: { documentId: document.id, ...data } });
+      }
+      const lineIndexes = payload.lines.map((l) => l.lineIndex);
+      return { supplierId, projectId, effectiveFrom: payload.effectiveFrom, documentId: document.id, quoteIds, lineIndexes, createdItemIds };
     },
   );
   return { committed: true, supplierId, quoteIds: handoff.quoteIds, createdItemIds: handoff.createdItemIds };

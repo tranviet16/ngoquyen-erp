@@ -1,12 +1,14 @@
 /**
  * Integration test: báo giá NCC từ Hộp tệp AI vào trang Báo giá của NCC (Postgres tạm, kho tệp và spool thật, ACL thật,
  * phiên giả lập):
- *  - bảng Excel không khớp mẫu: AI phân loại được là báo giá NCC; xác nhận cần NCC, không cần dự án; đọc chi tiết gửi
- *    bản CSV của cả workbook (kể cả dòng cuối, tổng, câu VAT);
+ *  - bảng Excel không khớp mẫu: AI phân loại được là báo giá NCC; xác nhận cần NCC và công trình đặt hàng; đọc chi
+ *    tiết gửi bản CSV của cả workbook (kể cả dòng cuối, tổng, câu VAT);
  *  - ghi: vật tư có sẵn + vật tư mới (mã VTBG-0001…), giá trước VAT sau chiết khấu, ngày hiệu lực, ghi chú truy ngược,
- *    audit, bàn giao `price_quotes` qua CHECK, link trang Báo giá;
- *  - báo giá cùng ngày hiệu lực phải tick; hai dòng tạo cùng vật tư mới bị từ chối; lỗi ở một dòng rollback tất cả;
- *    module Vật tư – NCC / Dữ liệu nền tảng chưa mở bị từ chối; nhân viên bị từ chối.
+ *    chứng từ báo giá của cặp NCC × công trình (số lượng đặt từng dòng), audit, bàn giao `price_quotes` qua CHECK, link
+ *    trang Báo giá;
+ *  - báo giá cùng ngày hiệu lực phải tick; hai dòng tạo cùng vật tư mới bị từ chối; lỗi ở một dòng (giá hoặc dòng chứng
+ *    từ) rollback tất cả; tệp xác nhận không có công trình bị từ chối; module Vật tư – NCC / Dữ liệu nền tảng chưa mở bị
+ *    từ chối; nhân viên bị từ chối.
  * Số liệu bốn dòng lấy từ một báo giá thật; tên NCC là giả.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
@@ -31,8 +33,20 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
 vi.mock("@/lib/auth", () => ({ auth: authMock }));
 vi.mock("@/lib/notification/sse-emitter", () => ({ broadcastToUser: vi.fn() }));
-// Giả lập lỗi khi ghi dòng báo giá thứ n (sau khi vật tư mới và các dòng trước đã ghi trong transaction).
-const fault = vi.hoisted(() => ({ failOnQuote: 0, seen: 0 }));
+// Giả lập lỗi khi ghi dòng báo giá thứ n (sau khi vật tư mới và các dòng trước đã ghi trong transaction), hoặc dòng
+// chứng từ thứ n (sau khi mọi dòng giá, chứng từ và các dòng chứng từ trước đã ghi).
+const fault = vi.hoisted(() => ({ failOnQuote: 0, seen: 0, failOnLine: 0, linesSeen: 0 }));
+vi.mock("@/lib/hop-tep-ai/quote-document-lines", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/hop-tep-ai/quote-document-lines")>();
+  return {
+    ...real,
+    quoteDocumentLine: (...args: Parameters<typeof real.quoteDocumentLine>) => {
+      fault.linesSeen++;
+      if (fault.failOnLine > 0 && fault.linesSeen === fault.failOnLine) throw new Error("Lỗi ghi giả lập ở một dòng chứng từ");
+      return real.quoteDocumentLine(...args);
+    },
+  };
+});
 vi.mock("@/lib/vat-tu-ncc/schemas", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/vat-tu-ncc/schemas")>();
   return {
@@ -55,7 +69,7 @@ import { NOT_OWNER_MESSAGE } from "@/lib/ai-spool/ai-read-mode";
 import { commitPriceQuote, confirmInboxItem, keepAsSummary, listInboxItems, requestInboxRead, syncInboxJobs } from "@/lib/hop-tep-ai/inbox-service";
 import { HANDOFF_STALE } from "@/lib/hop-tep-ai/handoff-tx";
 import { XLSX_MIME } from "@/lib/hop-tep-ai/inbox-types";
-import { MASTER_DATA_MODULE_CLOSED, PRICE_QUOTE_MODULE_CLOSED } from "@/lib/hop-tep-ai/price-quote-commit";
+import { MASTER_DATA_MODULE_CLOSED, PRICE_QUOTE_MODULE_CLOSED, PRICE_QUOTE_PROJECT_MISSING } from "@/lib/hop-tep-ai/price-quote-commit";
 import { getPriceQuoteReview, SUPPLIER_GONE, type PriceQuoteReviewModel } from "@/lib/hop-tep-ai/price-quote-review-data";
 import { PRICE_QUOTE_PROMPT_VERSION } from "@/lib/hop-tep-ai/extract/price-quote-extract-prompt";
 import type { PriceQuoteExtraction } from "@/lib/hop-tep-ai/extract/price-quote-extract-schema";
@@ -113,6 +127,7 @@ const quotePayload = (pvc: number, over: Record<string, unknown> = {}) => ({
 
 const quotes = (w: InboxWorld) => prisma.supplierPriceQuote.findMany({ where: { supplierId: w.s1, deletedAt: null }, orderBy: { id: "asc" } });
 const quoteItems = () => prisma.item.findMany({ where: { code: { startsWith: "VTBG-" } }, orderBy: { code: "asc" } });
+const documents = () => prisma.supplierQuoteDocument.findMany({ include: { lines: { orderBy: { lineIndex: "asc" } } }, orderBy: { id: "asc" } });
 const queueDir = (job: string) => join(h.spool, "queue", job);
 
 async function reviewOf(id: number): Promise<PriceQuoteReviewModel> {
@@ -121,13 +136,13 @@ async function reviewOf(id: number): Promise<PriceQuoteReviewModel> {
   return review;
 }
 
-/** Ảnh báo giá đã qua phân loại, xác nhận (NCC s1, không dự án) và đọc chi tiết xong. */
+/** Ảnh báo giá đã qua phân loại, xác nhận (NCC s1, công trình p1) và đọc chi tiết xong. */
 async function extractedQuote(w: InboxWorld, x: PriceQuoteExtraction = extraction()): Promise<number> {
   as(STAFF);
   const { id } = await upload(fileOf(pngBytes(), "bao-gia.png", "image/png"));
   await makeProposed(id, w, classification({ docType: "price_quote" }));
   as(OWNER);
-  expect(await confirmInboxItem(id, { docType: "price_quote", projectId: null, counterpartyRole: "supplier", counterpartyId: w.s1 }))
+  expect(await confirmInboxItem(id, { docType: "price_quote", projectId: w.p1, counterpartyRole: "supplier", counterpartyId: w.s1 }))
     .toMatchObject({ ok: true, outcome: { kind: "detail_read" } });
   workerPublishes(h.spool, await jobOf(id), OK_STDOUT(x));
   expect(await syncInboxJobs()).toMatchObject({ ok: true });
@@ -141,6 +156,8 @@ describe("Hộp tệp AI — báo giá NCC (integration)", () => {
   beforeEach(async () => {
     fault.failOnQuote = 0;
     fault.seen = 0;
+    fault.failOnLine = 0;
+    fault.linesSeen = 0;
     clearSession();
     env.AI_READ_MODE = "cli";
     env.AI_OWNER_USER_ID = OWNER;
@@ -155,7 +172,7 @@ describe("Hộp tệp AI — báo giá NCC (integration)", () => {
     await closeTestDb();
   });
 
-  it("Excel không khớp mẫu: AI phân loại là báo giá NCC; xác nhận cần NCC, không cần dự án; đọc chi tiết gửi cả workbook", async () => {
+  it("Excel không khớp mẫu: AI phân loại là báo giá NCC; xác nhận cần NCC và công trình; đọc chi tiết gửi cả workbook", async () => {
     // Vật tư giống tên nhưng khác ĐVT: dòng đó không được mặc định "Tạo vật tư mới".
     const fitting = (await prisma.item.create({ data: { code: "VT-DB21", name: "Đầu bịt ren ĐK 21", unit: "Bộ", type: "material" } })).id;
     as(STAFF);
@@ -170,16 +187,18 @@ describe("Hộp tệp AI — báo giá NCC (integration)", () => {
     expect(await syncInboxJobs()).toMatchObject({ ok: true, processed: 1 });
     expect((await inboxRow(id)).proposal).toMatchObject({ docType: "price_quote", counterparty: { role: "supplier", suggestedId: w.s1 } });
 
-    expect(await confirmInboxItem(id, { docType: "price_quote", projectId: null, counterpartyRole: "supplier", counterpartyId: null }))
+    expect(await confirmInboxItem(id, { docType: "price_quote", projectId: null, counterpartyRole: "supplier", counterpartyId: w.s1 }))
+      .toEqual({ ok: false, message: "Báo giá cần chọn công trình đặt hàng (để so với thực nhập)" });
+    expect(await confirmInboxItem(id, { docType: "price_quote", projectId: w.p1, counterpartyRole: "supplier", counterpartyId: null }))
       .toEqual({ ok: false, message: "Báo giá cần chọn nhà cung cấp trong danh mục" });
-    expect(await confirmInboxItem(id, { docType: "price_quote", projectId: null, counterpartyRole: "none", counterpartyId: null }))
+    expect(await confirmInboxItem(id, { docType: "price_quote", projectId: w.p1, counterpartyRole: "none", counterpartyId: null }))
       .toEqual({ ok: false, message: "Báo giá cần chọn nhà cung cấp trong danh mục" });
     expect(await confirmInboxItem(id, { docType: "delivery_slip", projectId: w.p1, counterpartyRole: "supplier", counterpartyId: w.s1 }))
       .toEqual({ ok: false, message: "Tệp Excel chỉ chuyển sang màn import, ghi báo giá NCC hoặc giữ như văn bản khác" });
-    expect(await confirmInboxItem(id, { docType: "price_quote", projectId: null, counterpartyRole: "supplier", counterpartyId: w.s1 }))
+    expect(await confirmInboxItem(id, { docType: "price_quote", projectId: w.p1, counterpartyRole: "supplier", counterpartyId: w.s1 }))
       .toEqual({ ok: true, outcome: { kind: "detail_read" } });
     expect(await inboxRow(id)).toMatchObject({
-      status: "extracting", stage: "extract", confirmed: { docType: "price_quote", projectId: null, counterparty: { role: "supplier", id: w.s1 } },
+      status: "extracting", stage: "extract", confirmed: { docType: "price_quote", projectId: w.p1, counterparty: { role: "supplier", id: w.s1 } },
     });
 
     const job = await jobOf(id);
@@ -290,9 +309,25 @@ describe("Hộp tệp AI — báo giá NCC (integration)", () => {
     expect(await prisma.auditLog.count({ where: { tableName: "Item", action: "create", recordId: { in: res.createdItemIds.map(String) } } })).toBe(3);
     expect(await prisma.auditLog.count({ where: { tableName: "SupplierPriceQuote", action: "create", recordId: { in: res.quoteIds.map(String) } } })).toBe(4);
 
+    // Chứng từ báo giá của cặp NCC × công trình: một dòng mỗi dòng giá, số lượng in, ĐVT in, vị trí trong kết quả đọc.
+    const [doc] = await documents();
+    expect(doc).toMatchObject({ supplierId: w.s1, projectId: w.p1, quoteNumber: null, inboxFileId: id, deletedAt: null, note: null });
+    expect(doc.quoteDate.toISOString()).toBe(`${DATE}T00:00:00.000Z`);
+    expect(doc.lines.map((l) => [l.lineIndex, l.itemId, l.priceQuoteId, l.printedName, l.quantity?.toString() ?? null, l.unit])).toEqual([
+      [0, pvc, res.quoteIds[0], "Ống PVC Đk 110 class 1", "360", "m"],
+      [1, created[0].id, res.quoteIds[1], "Thanh ty treo 8", "210", "m"],
+      [2, created[1].id, res.quoteIds[2], "Ống PPR ĐK 25 PN20", "240", "m"],
+      [3, created[2].id, res.quoteIds[3], "Đầu bịt ren ĐK 21", "450", "Cái"],
+    ]);
+    expect(await prisma.auditLog.count({ where: { tableName: "SupplierQuoteDocument", action: "create", recordId: String(doc.id) } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { tableName: "SupplierQuoteLine", action: "create", recordId: { in: doc.lines.map((l) => String(l.id)) } } })).toBe(4);
+
     expect(await inboxRow(id)).toMatchObject({
       status: "handed_off", handoffKind: "price_quotes",
-      handoff: { kind: "price_quotes", supplierId: w.s1, effectiveFrom: DATE, quoteIds: res.quoteIds, createdItemIds: res.createdItemIds },
+      handoff: {
+        kind: "price_quotes", supplierId: w.s1, projectId: w.p1, effectiveFrom: DATE, documentId: doc.id,
+        quoteIds: res.quoteIds, lineIndexes: [0, 1, 2, 3], createdItemIds: res.createdItemIds,
+      },
     });
     expect((await listInboxItems()).items.find((i) => i.id === id)).toMatchObject({ targetHref: `/vat-tu-ncc/${w.s1}/bao-gia` });
     expect(await commitPriceQuote(id, quotePayload(pvc))).toEqual({ ok: false, message: HANDOFF_STALE });
@@ -346,12 +381,48 @@ describe("Hộp tệp AI — báo giá NCC (integration)", () => {
     expect(await commitPriceQuote(id, quotePayload(pvc))).toEqual({ ok: false, message: "Lỗi ghi giả lập ở một dòng báo giá" });
     expect(await quoteItems()).toHaveLength(0);
     expect(await quotes(w)).toHaveLength(0);
+    expect(await documents()).toHaveLength(0);
     expect(await inboxRow(id)).toMatchObject({ status: "extracted", handoff: null, handoffKind: null });
     expect(await inboxAudits(id, "commit_failed")).toHaveLength(1);
 
     fault.failOnQuote = 0;
     expect(await commitPriceQuote(id, quotePayload(pvc))).toMatchObject({ ok: true, committed: true });
     expect((await quoteItems()).map((i) => i.code)).toEqual(["VTBG-0001", "VTBG-0002", "VTBG-0003"]);
+    expect((await documents()).map((d) => d.lines.length)).toEqual([4]);
+  });
+
+  it("lỗi ở một dòng chứng từ: rollback chứng từ, các dòng chứng từ, báo giá, vật tư mới lẫn bàn giao", async () => {
+    const id = await extractedQuote(w);
+    fault.failOnLine = 3;
+    expect(await commitPriceQuote(id, quotePayload(pvc))).toEqual({ ok: false, message: "Lỗi ghi giả lập ở một dòng chứng từ" });
+    expect(await documents()).toHaveLength(0);
+    expect(await prisma.supplierQuoteLine.count()).toBe(0);
+    expect(await quotes(w)).toHaveLength(0);
+    expect(await quoteItems()).toHaveLength(0);
+    expect(await inboxRow(id)).toMatchObject({ status: "extracted", handoff: null, handoffKind: null });
+  });
+
+  it("chứng từ: SL không đọc được → null, ĐVT không in → null, số báo giá in được giữ", async () => {
+    const lines = [
+      { ...REAL_LINES[0], quantity: "khoảng 50" },
+      { ...REAL_LINES[1], unit: null, quantity: "12.5" },
+    ];
+    const id = await extractedQuote(w, extraction({ quoteNumber: " BG-2311 ", lines }));
+    const payload = quotePayload(pvc, { lines: quotePayload(pvc).lines.slice(0, 2) });
+    expect(await commitPriceQuote(id, payload)).toMatchObject({ ok: true, committed: true });
+    const [doc] = await documents();
+    expect(doc.quoteNumber).toBe("BG-2311");
+    expect(doc.lines.map((l) => [l.lineIndex, l.quantity?.toString() ?? null, l.unit])).toEqual([[0, null, "m"], [1, "12.5", null]]);
+  });
+
+  it("tệp xác nhận báo giá không có công trình (trước khi bắt buộc): ghi bị từ chối, không ghi gì", async () => {
+    const id = await extractedQuote(w);
+    const row = await inboxRow(id);
+    await prisma.aiInboxFile.update({ where: { id }, data: { confirmed: { ...(row.confirmed as Record<string, unknown>), projectId: null } } });
+    expect(await commitPriceQuote(id, quotePayload(pvc))).toEqual({ ok: false, message: PRICE_QUOTE_PROJECT_MISSING });
+    expect(await quotes(w)).toHaveLength(0);
+    expect(await documents()).toHaveLength(0);
+    expect(await inboxRow(id)).toMatchObject({ status: "extracted", handoff: null });
   });
 
   it("module Vật tư – NCC chưa mở; module Dữ liệu nền tảng chưa mở khi tạo vật tư mới; nhân viên bị từ chối", async () => {

@@ -4,8 +4,8 @@
  * Tổng quan công nợ vật tư theo công trình — cửa vào "Theo công trình" của module vat-tu-ncc
  * (kế toán làm theo nếp Excel: công trình → NCC → các sheet).
  *
- * Cặp NCC × công trình "có hoạt động vật tư" = có phiếu, dòng sổ vật tư, số dư ban đầu vật tư
- * hoặc kỳ đối chiếu (chưa xoá).
+ * Cặp NCC × công trình "có hoạt động vật tư" = có phiếu, dòng sổ vật tư, số dư ban đầu vật tư,
+ * kỳ đối chiếu hoặc báo giá (đơn đặt hàng) của cặp (chưa xoá).
  *
  * Số nợ TT/HĐ lấy từ `queryDetailReport` (cùng nguồn với báo cáo công nợ lũy kế — không viết lại
  * SQL báo cáo) và CHỈ được trả khi người dùng có quyền đọc module `cong-no-vt` và module đó đã
@@ -72,7 +72,10 @@ export interface SupplierProjectOption {
 
 // ─── Nội bộ ───────────────────────────────────────────────────────────────────
 
-/** Mọi cặp (NCC, công trình) có hoạt động vật tư. Dùng làm subquery, lọc ở ngoài. */
+/**
+ * Mọi cặp (NCC, công trình) có hoạt động vật tư — kể cả cặp mới chỉ có báo giá, để chọn được ngay ở tab
+ * "Báo giá ↔ Thực nhập". Dùng làm subquery, lọc ở ngoài.
+ */
 const ACTIVE_PAIRS_SQL = Prisma.sql`
   SELECT "supplierId" AS supplier_id, "projectId" AS project_id
     FROM supplier_delivery_daily
@@ -88,6 +91,10 @@ const ACTIVE_PAIRS_SQL = Prisma.sql`
   UNION
   SELECT "supplierId", "projectId"
     FROM supplier_reconciliations
+   WHERE "deletedAt" IS NULL
+  UNION
+  SELECT "supplierId", "projectId"
+    FROM supplier_quote_documents
    WHERE "deletedAt" IS NULL
 `;
 
@@ -106,7 +113,7 @@ function periodStatus(r: { importRunId: number | null; signedBySupplier: boolean
 
 // ─── Server actions ───────────────────────────────────────────────────────────
 
-/** Công trình có hoạt động vật tư (phiếu, sổ, số dư ban đầu hoặc kỳ đối chiếu), sắp theo mã. */
+/** Công trình có hoạt động vật tư (phiếu, sổ, số dư ban đầu, kỳ đối chiếu hoặc báo giá), sắp theo mã. */
 export async function listProjectsWithMaterial(): Promise<MaterialProjectRow[]> {
   await requireReleasedModuleRequest("vat-tu-ncc");
   const pairCounts = await prisma.$queryRaw<{ project_id: number; supplier_count: number }[]>`
@@ -246,7 +253,7 @@ export async function listPairsOfProject(
   return { ...base, pairs };
 }
 
-/** Công trình mà NCC đã có hoạt động vật tư — nguồn của bộ chọn công trình ở các tab theo cặp. */
+/** Công trình mà NCC đã có hoạt động vật tư (kể cả chỉ có báo giá) — nguồn của bộ chọn công trình ở các tab theo cặp. */
 export async function listSupplierProjects(supplierId: number): Promise<SupplierProjectOption[]> {
   await requireReleasedModuleRequest("vat-tu-ncc");
   assertPositiveInt(supplierId, "Mã NCC");

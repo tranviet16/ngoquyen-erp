@@ -5,6 +5,7 @@ import { listDeliveries } from "@/lib/vat-tu-ncc/delivery-service";
 import { listPriceQuotes } from "@/lib/vat-tu-ncc/price-quote-service";
 import { serializeDecimals } from "@/lib/serialize";
 import { DeliveryGrid } from "@/components/vat-tu-ncc/delivery-grid";
+import { QuotePriceFill } from "@/components/vat-tu-ncc/quote-price-fill";
 import { requireModuleAccess } from "@/lib/acl/guards";
 import { canAccessEntitlement } from "@/lib/acl/effective";
 import { parseProjectIdParam } from "@/components/vat-tu-ncc/pair-project-required";
@@ -40,6 +41,12 @@ export default async function NgayPage({ params, searchParams }: Props) {
 
   return (
     <Suspense>
+      {/* Điền giá theo báo giá cho phiếu chưa có giá — theo cặp, quyền như sửa phiếu bằng tay. */}
+      {projectId !== undefined && canEdit && (
+        <div className="mb-3">
+          <QuotePriceFill supplierId={id} projectId={projectId} />
+        </div>
+      )}
       <DeliveryGrid
         supplierId={id}
         initialData={serializeDecimals(deliveries)}

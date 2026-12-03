@@ -180,6 +180,35 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
     expect(review!.draft.lines.map((l) => l.itemId)).toEqual([c.cement, c.sand]);
   });
 
+  it("trang duyệt điền sẵn giá theo báo giá cho dòng không in đơn giá; ghi đúng giá đó, không sinh báo giá tự tạo", async () => {
+    const quote = (itemId: number, unitPrice: string, date: string) =>
+      prisma.supplierPriceQuote.create({ data: { supplierId: w.s1, itemId, unitPrice, effectiveFrom: new Date(`${date}T00:00:00Z`) } });
+    const sandQuote = await quote(c.sand, "250000.5", "2026-11-18");
+    await quote(c.sand, "260000", "2026-11-25"); // sau ngày dòng — không áp
+    await quote(c.cement, "1400000", "2026-11-01"); // dòng xi măng có giá in — giữ giá in
+    await quote(c.brick, "1150", "2026-11-01"); // dòng gạch in thành tiền mà không in đơn giá — không điền
+    const base = extraction();
+    const id = await extractedSlip(w, extraction({
+      lines: [...base.lines, { name: "Gạch đặc", unit: "viên", qty: "1000", unitPrice: null, amount: "1.200.000", note: null }],
+    }));
+    const review = await getDeliveryReview(id);
+    expect(review!.draft.lines.map((l) => [l.unitPriceText, l.quotePrice ?? null])).toEqual([
+      ["1.450.000", null],
+      ["250.000,5", { quoteId: sandQuote.id, effectiveFrom: "2026-11-18" }],
+      ["", null],
+    ]);
+    expect(review!.quotes).toHaveLength(4);
+
+    const sandQuotes = () => prisma.supplierPriceQuote.count({ where: { itemId: c.sand, deletedAt: null } });
+    const sandQuotesBefore = await sandQuotes();
+    const lines = payload(c).lines.map((l) => (l.itemId === c.sand ? { ...l, unitPrice: 250_000.5 } : l));
+    expect(await commitDeliverySlip(id, payload(c, { lines }))).toMatchObject({ ok: true, committed: true });
+    const sand = (await deliveries(w)).find((r) => r.itemId === c.sand)!;
+    expect([sand.unitPrice?.toString(), sand.totalAmount?.toString()]).toEqual(["250000.5", "2000004"]);
+    // Giá theo báo giá bằng mức đang hiệu lực → không có báo giá tự tạo cho cát (xi măng giá in khác báo giá thì có, như cũ).
+    expect(await sandQuotes()).toBe(sandQuotesBefore);
+  });
+
   it("ghi cả phiếu: một transaction, audit, ĐVT theo danh mục, ghi chú truy ngược, sổ công nợ, link trang phiếu ngày", async () => {
     const id = await extractedSlip(w);
     const res = await commitDeliverySlip(id, payload(c));

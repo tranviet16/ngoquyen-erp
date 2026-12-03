@@ -263,6 +263,8 @@ model Supplier {
 
   invoicePdfs ProjectInvoicePdf[]
 
+  quoteDocuments SupplierQuoteDocument[]
+
   // Partial unique enforced via raw SQL: suppliers_name_active_unique WHERE "deletedAt" IS NULL
   @@index([name])
   @@map("suppliers")
@@ -311,6 +313,8 @@ model Project {
 
   aiInboxHints AiInboxFile[]
 
+  supplierQuoteDocuments SupplierQuoteDocument[]
+
   // Partial unique enforced via raw SQL: projects_code_active_unique WHERE "deletedAt" IS NULL
   @@index([code])
   @@index([entityId])
@@ -344,6 +348,8 @@ model Item {
   deletedAt DateTime?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
+
+  quoteLines SupplierQuoteLine[]
 
   // Partial unique enforced via raw SQL: items_code_active_unique WHERE "deletedAt" IS NULL
   @@index([code])
@@ -896,6 +902,8 @@ model AiInboxFile {
   confirmedBy User?    @relation("AiInboxFileConfirmer", fields: [confirmedById], references: [id])
   hintProject Project? @relation(fields: [hintProjectId], references: [id], onDelete: SetNull)
 
+  quoteDocument SupplierQuoteDocument?
+
   @@index([status, createdAt])
   @@index([uploaderId, createdAt])
   @@index([fileSha256])
@@ -1007,9 +1015,59 @@ model SupplierPriceQuote {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @default(now())
 
+  quoteLines SupplierQuoteLine[]
+
   @@index([supplierId, itemId, effectiveFrom])
   @@index([sourceDeliveryId])
   @@map("supplier_price_quotes")
+}
+
+// Một báo giá NCC đã ghi = một đơn đặt hàng của cặp NCC × công trình: số lượng các dòng là số lượng đã đặt, để so
+// với thực nhập (tab "Báo giá ↔ Thực nhập"). `quoteDate` là ngày giá có hiệu lực (cùng quy ước UTC 00:00 với
+// `supplier_price_quotes.effectiveFrom`). Xóa mềm cả chứng từ (dòng đi theo chứng từ).
+model SupplierQuoteDocument {
+  id          Int       @id @default(autoincrement())
+  supplierId  Int
+  projectId   Int
+  quoteDate   DateTime
+  quoteNumber String?
+  /// Tệp Hộp tệp AI đã ghi báo giá này (mỗi tệp tối đa một chứng từ); null = không từ hộp tệp.
+  inboxFileId Int?      @unique
+  note        String?
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  supplier  Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  project   Project             @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  inboxFile AiInboxFile?        @relation(fields: [inboxFileId], references: [id], onDelete: Restrict)
+  lines     SupplierQuoteLine[]
+
+  @@index([supplierId, projectId])
+  @@map("supplier_quote_documents")
+}
+
+// Một dòng của báo giá: vị trí trong kết quả đọc, vật tư đã gán, dòng giá đã ghi, tên và ĐVT như in, số lượng đặt
+// (null = không đọc được số in). Không có ĐVT quy đổi: so với phiếu theo ĐVT in.
+model SupplierQuoteLine {
+  id           Int      @id @default(autoincrement())
+  documentId   Int
+  lineIndex    Int
+  itemId       Int
+  priceQuoteId Int?
+  printedName  String
+  quantity     Decimal? @db.Decimal(18, 3)
+  unit         String?
+  createdAt    DateTime @default(now())
+
+  document   SupplierQuoteDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  item       Item                  @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  priceQuote SupplierPriceQuote?   @relation(fields: [priceQuoteId], references: [id], onDelete: Restrict)
+
+  @@unique([documentId, lineIndex])
+  @@index([itemId])
+  @@index([priceQuoteId])
+  @@map("supplier_quote_lines")
 }
 
 model SupplierReconciliation {

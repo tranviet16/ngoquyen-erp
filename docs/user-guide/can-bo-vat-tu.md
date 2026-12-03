@@ -32,11 +32,11 @@ Mọi phiếu, chốt kỳ và đối chiếu đều theo **cặp NCC × công t
 ### 3.1 Vào theo công trình
 
 1. Menu → **Vật tư – Nhà cung cấp** → nút **Theo công trình →** (`/vat-tu-ncc/cong-trinh`)
-2. Chọn công trình. Trang công trình liệt kê các NCC đã có phiếu, sổ, số dư hoặc kỳ ở công trình đó.
+2. Chọn công trình. Trang công trình liệt kê các NCC đã có phiếu, sổ, số dư, kỳ hoặc báo giá ở công trình đó.
    - Cột nợ chỉ hiện với người có quyền đọc **Công nợ vật tư**.
    - NCC chưa có ở công trình: dùng ô **Nhập phiếu cho NCC khác**.
-3. Bấm một NCC để mở trang NCC đã chọn sẵn công trình (`?projectId=`). Thanh **NCC × Công trình** cho đổi công trình; các tab (Vật tư ngày, Vật tư tháng, Chốt kỳ, Đối chiếu công nợ, Thanh toán) giữ công trình đang chọn.
-4. Vào từ trang NCC mà chưa chọn công trình: các tab Chốt kỳ, Đối chiếu, Thanh toán hiện bộ chọn công trình (có ô **Công trình khác** cho cặp mới).
+3. Bấm một NCC để mở trang NCC đã chọn sẵn công trình (`?projectId=`). Thanh **NCC × Công trình** cho đổi công trình; các tab (Vật tư ngày, Vật tư tháng, Báo giá ↔ Thực nhập, Chốt kỳ, Đối chiếu công nợ, Thanh toán) giữ công trình đang chọn.
+4. Vào từ trang NCC mà chưa chọn công trình: các tab Báo giá ↔ Thực nhập, Chốt kỳ, Đối chiếu, Thanh toán hiện bộ chọn công trình (có ô **Công trình khác** cho cặp mới).
 
 ### 3.2 Thêm phiếu giao nhận
 
@@ -110,10 +110,58 @@ Tab **Báo giá** (`/vat-tu-ncc/[NCC]/bao-gia`) quản lý mức giá hiệu l�
 Phiếu giao hàng chụp / scan gửi vào **Hộp tệp AI** được chủ doanh nghiệp duyệt rồi ghi thẳng vào tab **Vật tư ngày** (xem hướng dẫn Hộp tệp AI §4b). Các dòng đó:
 
 - có ghi chú **"Hộp tệp AI #<số tệp> · phiếu <số phiếu>"**; tên người nhận hàng nằm ở cột **CB vật tư**;
+- dòng phiếu không in đơn giá được điền sẵn **giá theo báo giá** của NCC ở ngày của dòng khi duyệt (chủ sửa được); phiếu đã ghi mà chưa có giá thì dùng nút ở mục 3.7;
 - qua đúng các kiểm tra như phiếu nhập tay (kỳ đã ký thì cả phiếu bị từ chối) và vào công nợ, báo giá tự tạo như phiếu nhập tay;
 - sửa, xóa như phiếu thường ở mục 3.4.
 
 Trước khi ghi, hệ thống cảnh báo khi đã có dòng cùng NCC, công trình, ngày, vật tư và số lượng (kể cả dòng nhập tay). Nếu bạn đã nhập tay phiếu đó, báo chủ doanh nghiệp để không ghi hai lần.
+
+### 3.6 Báo giá ↔ Thực nhập — Còn thiếu gì so với báo giá
+
+Mỗi báo giá NCC ghi từ **Hộp tệp AI** là một **đơn đặt hàng của cặp NCC × công trình** (công trình chọn lúc xác nhận báo giá): giá vào tab **Báo giá**, còn **số lượng** từng dòng được giữ để so với hàng đã nhập. Tab **Báo giá ↔ Thực nhập** (`/vat-tu-ncc/[NCC]/bao-gia-thuc-nhap?projectId=…`) trả lời "nhập thực tế còn thiếu gì so với báo giá (chủng loại, số lượng)". Tab chỉ để xem; ai đọc được module Vật tư – NCC đều xem được. Công trình chỉ có báo giá (chưa có phiếu) vẫn nằm trong nhóm **Đã có hoạt động với NCC** của bộ chọn công trình.
+
+**Bảng theo từng báo giá** (mới nhất trước; đầu bảng: ngày báo giá, số báo giá, link tới tệp ở Hộp tệp AI, số dòng theo trạng thái). Mỗi dòng báo giá:
+
+| Cột | Ý nghĩa |
+|-----|---------|
+| Vật tư | Mã + tên vật tư đã gán; dòng "In: …" khi tên in trên báo giá khác tên danh mục |
+| ĐVT | ĐVT in trên báo giá (không in thì ĐVT danh mục). Khác ĐVT danh mục thì có dòng "ĐVT báo giá «kg» khác danh mục «tấn»": phiếu ghi theo ĐVT danh mục nên nằm ở cột Khác ĐVT |
+| SL báo giá | Số lượng đặt in trên báo giá |
+| Đã nhập | Tổng SL phiếu **Vật tư ngày** của **công trình này**, **cùng vật tư**, **cùng ĐVT** ("m³" = "m3" = "khối"), có **ngày ≥ ngày báo giá**; phiếu đã xóa không tính |
+| Còn thiếu | SL báo giá − Đã nhập (không âm) |
+| Nhập vượt | Đã nhập − SL báo giá, khi nhập nhiều hơn |
+| Khác ĐVT | Phiếu cùng vật tư nhưng khác ĐVT (ví dụ báo giá theo m, phiếu theo cây) — chỉ hiện theo từng ĐVT, **không cộng** (hệ thống không quy đổi đơn vị) |
+| Ở công trình khác | Phiếu cùng NCC, cùng vật tư, từ ngày báo giá nhưng ở công trình khác — chỉ hiện, **không cộng** |
+| Trạng thái | **Chưa nhập** / **Còn thiếu** / **Đủ** / **Nhập vượt** / **Không đọc được SL** (số lượng in không đọc được — so bằng mắt với báo giá giấy) |
+
+- Một vật tư có ở **hai báo giá** của cùng cặp thì dòng có cờ **"vật tư có ở báo giá khác"**: hệ thống **không chia** số đã nhập giữa các báo giá — mỗi báo giá tính đủ số đã nhập từ ngày của nó.
+- Chưa có phiếu nào: mọi dòng hiện **Chưa nhập**. Cặp chưa có báo giá: trang báo rõ và có link tới Hộp tệp AI.
+
+**Bảng "Đã nhập nhưng không có trong báo giá":** phiếu của công trình này, từ ngày báo giá sớm nhất, có vật tư **không thuộc dòng nào** của các báo giá — gộp theo vật tư + ĐVT (tổng SL, số phiếu, từ ngày – đến ngày). Phiếu gán nhầm vật tư hiện ở đây.
+
+> **Quan trọng:** phiếu phải gán **đúng vật tư của báo giá** thì mới được so. Báo giá tạo vật tư mới có mã **VTBG-0001, VTBG-0002…** — khi nhập phiếu (tay hoặc duyệt ở Hộp tệp AI) cho hàng của báo giá đó, chọn đúng mã VTBG-… thay vì một vật tư cũ trùng tên; ĐVT của phiếu cũng phải cùng ĐVT báo giá.
+
+**Đổi ngày báo giá** (người có quyền sửa Vật tư – NCC, nút ở tab này): nút **Đổi ngày báo giá** ở đầu mỗi báo giá → chọn ngày mới → **Xem trước** → **Xác nhận đổi ngày**. Bản xem trước cho biết:
+
+- bao nhiêu dòng giá ở tab Báo giá đổi ngày hiệu lực;
+- phiếu Vật tư ngày ở **mọi công trình của NCC** (báo giá áp cho cả NCC): bao nhiêu phiếu sẽ tra ra **giá của báo giá này** (điều muốn đổi), và bao nhiêu phiếu sẽ tra ra **giá của một báo giá khác** hoặc không còn giá báo (tác dụng phụ), kèm số phiếu ở công trình khác;
+- **báo giá xen giữa**: báo giá khác của cùng NCC, cùng vật tư, có ngày hiệu lực nằm giữa ngày cũ và ngày mới (gồm cả hai ngày — cùng ngày thì báo giá ghi sau thắng), ghi rõ báo giá tự tạo từ phiếu nào, ngày và giá. Ví dụ báo giá dời từ 23/11 về 20/11 mà có giá gõ ở một phiếu 21/11 (báo giá tự tạo 21/11), thì sau khi đổi, phiếu từ 21/11 trở đi lấy giá 21/11 đó chứ không lấy giá của báo giá này. Phải **tick từng báo giá xen giữa** mới xác nhận được; nếu lúc bấm có báo giá xen giữa mới, hệ thống không đổi gì và hiện danh sách mới để tick lại. Muốn phiếu lấy giá báo giá này thì sửa / xóa báo giá xen giữa ở tab Báo giá trước.
+
+Ngày báo giá và ngày hiệu lực của mọi dòng giá thuộc báo giá đó cùng đổi (không thêm dòng giá mới, có lưu lịch sử sửa từng dòng). **Giá đã ghi trên phiếu không đổi** — ví dụ phiếu 21/11 chưa có giá, báo giá đổi từ 23/11 về 20/11 thì từ đó phiếu 21/11 mới tra ra giá báo; điền giá cho phiếu đó bằng nút ở mục 3.7.
+
+### 3.7 Điền giá theo báo giá — Phiếu chưa có đơn giá
+
+Phiếu ghi từ phiếu giao hàng viết tay (không in giá) hoặc nhập tay để trống giá thì **chưa vào công nợ**; báo giá ghi sau đó không tự đưa vào phiếu cũ. Ở tab **Vật tư ngày** của một cặp NCC × công trình (đã chọn công trình), người có quyền sửa phiếu thấy nút **Điền giá theo báo giá**:
+
+1. Bấm nút; tùy chọn **Từ ngày / Đến ngày** (để trống = mọi phiếu chưa có giá của công trình này).
+2. Bấm **Xem trước**: danh sách phiếu sẽ được điền (ngày, vật tư, SL × giá báo giá = thành tiền, báo giá từ ngày nào), **tổng tiền**, và các phiếu **bỏ qua** kèm lý do:
+   - kỳ đã được NCC ký (hoặc trước mốc chuyển đổi) — như sửa tay, không điền được;
+   - ĐVT của phiếu khác ĐVT danh mục của vật tư (giá báo giá theo ĐVT danh mục);
+   - không có báo giá hiệu lực ở ngày phiếu (kiểm vật tư đã gán, hoặc ngày báo giá — xem §3.6 "Đổi ngày báo giá").
+3. Bấm **Điền giá cho … phiếu**. Hệ thống chỉ điền **đúng các phiếu và giá đã hiện ở bản xem trước**: nếu từ lúc xem có phiếu chưa giá mới, phiếu vừa được nhập giá, kỳ vừa được ký hay báo giá vừa đổi giá, thì **không điền gì** và hiện bản xem trước mới — xem lại rồi bấm điền lần nữa. Mỗi phiếu nhận giá của báo giá hiệu lực tại ngày phiếu, thành tiền = SL × giá, rồi vào công nợ **như khi nhập giá bằng tay** (kỳ tháng chưa ký thì dòng lấy hàng được ghi / cập nhật ngay; tháng chưa có kỳ thì kỳ được tự tạo). Không sinh báo giá tự tạo (giá bằng báo giá đang hiệu lực). Lịch sử sửa của từng phiếu được ghi lại. Xong thì khung hiện **danh sách phiếu đã điền** (số phiếu, tổng tiền, từng phiếu) cùng các phiếu bỏ qua.
+
+- **Không bao giờ đổi phiếu đã có giá.** Bấm lại lần nữa thì không còn phiếu nào để điền.
+- Phiếu bị bỏ qua giữ nguyên, chưa có giá — xử lý tay ở lưới phiếu.
 
 ---
 
