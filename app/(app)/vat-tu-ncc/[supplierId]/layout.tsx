@@ -13,9 +13,12 @@ const TABS: SupplierTab[] = [
   { href: "/ngay", label: "Vật tư ngày" },
   { href: "/thang", label: "Vật tư tháng" },
   { href: "/bao-gia", label: "Báo giá" },
+  { href: "/bao-gia-thuc-nhap", label: "Báo giá ↔ Thực nhập" },
   { href: "/chot-ky", label: "Chốt kỳ" },
   { href: "/doi-chieu", label: "Đối chiếu công nợ" },
 ];
+/** "Thanh toán" chèn ngay sau các tab vật tư / báo giá (trước Chốt kỳ). */
+const PAYMENT_TAB_INDEX = 4;
 
 // Tab ghi chuyển khoản / thuế hoá đơn qua sổ cái cong-no-vt: chỉ hiện khi module đó đã phát hành
 // và người dùng có quyền đọc cong-no-vt (cùng điều kiện mà requireReleasedModuleRequest áp cho server action).
@@ -49,9 +52,9 @@ export default async function SupplierLayout({ params, children }: Props) {
     }),
   ]);
   const showPaymentTab = canReadCongNoVt && congNoVtReleased;
-  // Chèn "Thanh toán" ngay sau "Báo giá"
+  // Chèn "Thanh toán" ngay sau "Báo giá ↔ Thực nhập"
   const baseTabs = showPaymentTab
-    ? [...TABS.slice(0, 3), PAYMENT_TAB, ...TABS.slice(3)]
+    ? [...TABS.slice(0, PAYMENT_TAB_INDEX), PAYMENT_TAB, ...TABS.slice(PAYMENT_TAB_INDEX)]
     : TABS;
   const tabs = isAdmin ? [...baseTabs, ...ADMIN_TABS] : baseTabs;
 

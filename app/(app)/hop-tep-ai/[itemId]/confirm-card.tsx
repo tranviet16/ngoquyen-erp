@@ -3,8 +3,8 @@
 /**
  * Thẻ xác nhận của chủ cho một tệp đã có đề xuất. Không có "xác nhận nhanh": dự án luôn được hỏi (trừ khi gợi ý
  * của người tải trùng lựa chọn của AI), đối tác được hỏi khi khớp 0 hoặc nhiều kết quả; mọi câu hỏi phải được trả
- * lời trước khi gửi — trừ dự án của báo giá NCC (báo giá thuộc về NCC, không thuộc dự án). Chủ thể lấy theo dự án,
- * chỉ cảnh báo khi bên mua trên giấy khác.
+ * lời trước khi gửi. Báo giá NCC cũng cần công trình: giá dùng cho mọi công trình của NCC, còn số lượng là đơn đặt
+ * hàng của công trình đã chọn (so với thực nhập). Chủ thể lấy theo dự án, chỉ cảnh báo khi bên mua trên giấy khác.
  */
 
 import { useMemo, useState, useTransition } from "react";
@@ -60,8 +60,7 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
   const [contractPick, setContractPick] = useState<{ projectId: number; choice: ContractChoice } | null>(null);
   const isImport = docType === "import_excel";
   const isContract = docType === "contract";
-  // Báo giá thuộc về NCC: dự án không bắt buộc (chưa trả lời = không gắn dự án).
-  const projectOptional = docType === "price_quote";
+  const isPriceQuote = docType === "price_quote";
   const fixedProject = matches.find((m) => m.adapter === adapter)?.fixedProjectCode ?? null;
   const [project, setProject] = useState<ChoiceAnswer>(initialAnswer(proposal.project));
   const aiRole = proposal.counterparty.role;
@@ -73,8 +72,7 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
   const partyList = role === "supplier" ? card.suppliers : card.contractors;
 
   const projectOptions = useMemo(() => card.projects.map((p) => ({ id: p.id, label: `${p.code} — ${p.name}` })), [card.projects]);
-  const answeredProject = answerValue(project);
-  const projectId = answeredProject === undefined && projectOptional ? null : answeredProject;
+  const projectId = answerValue(project);
   const contractChoice = contractPick && contractPick.projectId === projectId ? contractPick.choice : undefined;
   const chosen = card.projects.find((p) => p.id === projectId) ?? null;
   const aiEntity = proposal.entity.aiId;
@@ -99,9 +97,9 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
   if (isContract && !["application/pdf", "image/jpeg", "image/png"].includes(card.mimeType)) problems.push("hồ sơ hợp đồng chỉ nhận PDF, JPG, PNG");
   if (docType === "invoice" && projectId === null) problems.push("hóa đơn cần một dự án");
   if (docType === "invoice" && card.mimeType !== "application/pdf") problems.push("chỉ hóa đơn PDF mới chuyển được sang Sổ hóa đơn");
-  // Loại có bước đọc chi tiết (phiếu giao hàng…): cần dự án, trừ báo giá; phiếu giao hàng và báo giá ghi cho một NCC.
+  // Loại có bước đọc chi tiết (phiếu giao hàng, báo giá…): cần dự án; phiếu giao hàng và báo giá ghi cho một NCC.
   const detailRead = docType !== "" && card.detailReadTypes.includes(docType);
-  if (detailRead && projectId === null && !projectOptional) problems.push(`${DOC_TYPE_LABELS[docType as DocType].toLowerCase()} cần một dự án`);
+  if (detailRead && projectId === null) problems.push(`${DOC_TYPE_LABELS[docType as DocType].toLowerCase()} cần một dự án`);
   if (docType !== "" && SUPPLIER_REQUIRED.has(docType) && (role !== "supplier" || counterpartyId === null)) {
     problems.push(`${DOC_TYPE_LABELS[docType].toLowerCase()} cần chọn một NCC trong danh mục`);
   }
@@ -152,12 +150,14 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
         />
       ) : <>
       <ChoiceQuestion
-        label={projectOptional ? "Dự án (không bắt buộc)" : "Dự án"} question={proposal.project.question && !projectOptional}
+        label={isPriceQuote ? "Công trình đặt hàng" : "Dự án"} question={proposal.project.question}
         optionIds={proposal.project.optionIds} all={projectOptions} value={project} onChange={setProject}
       />
-      {projectOptional && (
+      {isPriceQuote && (
         <p className="text-sm text-muted-foreground">
-          Báo giá ghi vào trang Báo giá của NCC (dùng cho mọi công trình) — cần chọn đúng nhà cung cấp; dự án có thể để trống.
+          Báo giá được coi là đơn đặt hàng: giá ghi vào trang Báo giá của NCC (dùng cho mọi công trình), còn số lượng
+          được giữ cho công trình đã chọn để so với thực nhập ở tab «Báo giá ↔ Thực nhập». Cần chọn đúng nhà cung cấp và
+          công trình.
         </p>
       )}
       {chosen && (

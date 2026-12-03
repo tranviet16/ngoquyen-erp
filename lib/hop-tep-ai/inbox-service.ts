@@ -300,8 +300,8 @@ export async function commitPriceQuote(itemId: number, payload: unknown): Promis
     const result = await commitPriceQuoteItem(id, userId, parsed.data);
     if (result.committed) {
       revalidateInbox(id);
-      // Trang Báo giá của NCC, và giá tự điền ở phiếu ngày / chốt kỳ (như `createPriceQuote`).
-      for (const tab of ["bao-gia", "ngay", "chot-ky"]) revalidatePath(`/vat-tu-ncc/${result.supplierId}/${tab}`);
+      // Trang Báo giá của NCC, giá tự điền ở phiếu ngày / chốt kỳ (như `createPriceQuote`), và tab so báo giá với thực nhập.
+      for (const tab of ["bao-gia", "ngay", "chot-ky", "bao-gia-thuc-nhap"]) revalidatePath(`/vat-tu-ncc/${result.supplierId}/${tab}`);
       if (result.createdItemIds.length > 0) {
         revalidatePath("/master-data/items");
         revalidatePath("/master-data");
