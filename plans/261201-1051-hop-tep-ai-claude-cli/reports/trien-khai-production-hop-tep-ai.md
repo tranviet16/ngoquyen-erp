@@ -1,6 +1,6 @@
 # Triển khai Hộp tệp AI và nhập hóa đơn PDF lên production — 02/12/2026
 
-Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59. Từ 10:12 chạy `9f2efd2`, gồm thêm hai bản sửa #62 và #63 (xem "Đợt 2"). Từ 08:37 ngày 03/12 chạy `8260606`, gồm #68 và #69 (xem "Đợt 3"). Từ 16:17 cùng ngày chạy `993500c`, gồm #71 (xem "Đợt 4").
+Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59. Từ 10:12 chạy `9f2efd2`, gồm thêm hai bản sửa #62 và #63 (xem "Đợt 2"). Từ 08:37 ngày 03/12 chạy `8260606`, gồm #68 và #69 (xem "Đợt 3"). Từ 16:17 cùng ngày chạy `993500c`, gồm #71 (xem "Đợt 4"). Từ 20:18 chạy `bf36964`, gồm #73 (xem "Đợt 5").
 
 - Hai migration chỉ-thêm đã áp: `20261201100000_du_an_hoa_don_pdf` và `20261201120000_hop_tep_ai`.
 - Lúc phát hành, AI vẫn tắt: env không có `AI_READ_MODE`, nên compose dùng mặc định `off`. AI bật ở chế độ `cli` lúc 14:13 cùng ngày (xem "Việc còn lại").
@@ -213,24 +213,111 @@ Chưa kiểm:
 
 Trước khi phát hành, tệp báo giá thật (lấy từ uploads, chỉ đọc) đã được chạy qua bộ chuyển CSV mới. Kết quả: 52 ms, đủ 52 dòng hàng, có tổng cộng và câu về VAT, không bị cắt.
 
+## Đợt 5 — 03/12/2026 20:18, `bf36964`
+
+Từ 20:18:59 ngày 03/12, production chạy `ngoquyen-erp-vietpc:bf36964` (image `9ed782895975`). Đợt này có #73.
+
+Sau đợt 4, báo giá ở tệp #4 đã được ghi: 52 mức giá của NCC #102, gắn công trình #23. Cùng NCC và công trình còn 56 phiếu Vật tư ngày chưa có giá, ghi ngày 21/11, 26/11 và 30/11. Chủ cần ba việc:
+- so hàng đã nhập với báo giá, theo chủng loại và số lượng;
+- dời ngày báo giá về 20/11/2026, vì có phiếu ngày 21/11, trước ngày báo giá 23/11;
+- đưa giá báo giá vào các phiếu chưa có giá.
+
+Chủ đã quyết:
+- mỗi báo giá đã ghi là một đơn đặt hàng;
+- so theo cặp NCC × công trình;
+- không bao giờ ghi đè giá đã có trên phiếu;
+- đổi ngày và điền giá làm qua giao diện, có nhật ký sửa, không sửa bằng SQL.
+
+#73 làm những việc sau:
+- **Chứng từ báo giá:** hai bảng mới `supplier_quote_documents` và `supplier_quote_lines` giữ số lượng đặt theo cặp NCC × công trình. Ghi báo giá từ Hộp tệp AI giờ bắt buộc chọn công trình.
+- **Tab "Báo giá ↔ Thực nhập"** ở Vật tư NCC: mỗi dòng báo giá có SL báo giá, SL đã nhập từ ngày báo giá, còn thiếu và nhập vượt. Phiếu khác ĐVT hoặc ở công trình khác hiện riêng và không cộng.
+- **"Đổi ngày báo giá"** trên từng chứng từ: dời ngày chứng từ và ngày hiệu lực các mức giá của nó, có bản xem trước. Báo giá khác chen giữa hai ngày phải tick xác nhận.
+- **"Điền giá theo báo giá"** ở tab Vật tư ngày:
+  - chỉ điền phiếu chưa có giá;
+  - ghi bút toán `lay_hang` như khi nhập giá bằng tay;
+  - chỉ ghi đúng các cặp (phiếu, giá) đã xem trước.
+- **Script bù** `scripts/backfill-supplier-quote-documents.ts` tạo chứng từ cho báo giá đã ghi trước bản này.
+
+Migration `20261203170000_supplier_quote_documents` chỉ thêm hai bảng, không đổi dữ liệu nào.
+
+Các bước:
+
+1. **Kiểm trước.**
+   - CI của #73 xanh đủ 4 check bắt buộc.
+   - Đọc production, chỉ đọc: tệp #4 đã gắn công trình #23, 52 tên hàng không trùng nhau. NCC #102 chỉ có 52 mức giá này. 56 phiếu đều cùng ĐVT với danh mục. Hai kỳ đối chiếu của NCC chưa ký.
+2. **Backup:** `erp-prod-20261203-1952.dump`, 7 MB, SHA-256 bắt đầu bằng `2E010635381FEEE3`. Uploads 8 tệp, `UPLOADS OK`.
+3. **Build** từ worktree build, detached ở `bf36964`, từ 20:13 đến 20:18.
+   - Package không đổi so với `993500c`.
+   - Prisma client của worktree được sinh lại cho schema mới, để script bù chạy được.
+4. **Migrate.**
+   - `migrate status` báo đúng một bản chờ.
+   - `migrate deploy` lúc 20:18:35.
+   - `migrate status` sau đó báo "Database schema is up to date".
+5. **Thay container** lúc 20:18:43. `/api/health` ok lúc 20:18:59, nên ứng dụng ngừng khoảng 16 giây.
+6. **Bù chứng từ.**
+   - Chạy thử: 1 tệp sẽ ghi, 0 bị từ chối.
+   - `--apply` lúc 20:19:14 ghi chứng từ #1 cho tệp #4: 52 dòng, cả 52 dòng có số lượng và gắn mức giá.
+
+Các bước 3 đến 6 chạy trong một script. Nếu bước 3 đến 5 hỏng, script tự quay về `993500c`. Nếu chỉ bước 6 hỏng, bản mới vẫn chạy, vì app không cần chứng từ để hoạt động.
+
+Kiểm sau triển khai:
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Container | `bf36964`, đang chạy, 0 lần khởi động lại |
+| Worker AI | `status.json` ghi nhịp lúc 20:19:46 (sau lần thay container), trạng thái `idle`, hàng đợi trống |
+| CSDL | 67/67 migration, 0 lỗi; chứng từ #1 có 52 dòng |
+| HTTP | `/api/health` ok; `/vat-tu-ncc/102/bao-gia-thuc-nhap` và `/vat-tu-ncc/102/ngay` trả 307 khi chưa đăng nhập |
+| Log app | Không có lỗi từ lúc khởi động |
+
+### Đổi ngày và điền giá
+
+Chủ giao việc này cho Claude. Chủ đăng nhập tài khoản admin trên trình duyệt; Claude bấm các nút. Trước đó có một backup nữa: `erp-prod-20261203-2048.dump`, SHA-256 bắt đầu bằng `6B0422C9B220FDCB`.
+
+1. **Đổi ngày báo giá** lúc 20:59:51: chứng từ #1 dời từ 23/11 sang 20/11/2026.
+   - Bản xem trước: 52 mức giá đổi ngày, không thêm mức giá mới, không có báo giá chen giữa.
+   - Bản xem trước báo 9 phiếu sẽ lấy giá báo giá này. Con số khớp với 9 phiếu ngày 21/11 trong CSDL.
+   - Sau đó, tab "Báo giá ↔ Thực nhập" của công trình #23 báo 52/52 dòng đủ, 0 còn thiếu, 0 nhập vượt.
+2. **Điền giá** từ 21:00:48 đến 21:00:52.
+   - Bản xem trước có 56 phiếu, không phiếu nào bị bỏ qua.
+   - Tổng tiền của bản xem trước khớp với tổng SL × giá báo giá tính thẳng từ CSDL.
+   - Xem trước lần hai báo "Không có phiếu nào điền được giá".
+
+Kết quả, kiểm chỉ đọc:
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Mức giá của NCC #102 | 52, cùng hiệu lực từ 20/11; không có mức giá mới |
+| Phiếu Vật tư ngày của cặp | 56/56 có giá |
+| Bút toán `lay_hang` | 56, khớp thành tiền từng phiếu (0 lệch) |
+| Nhật ký sửa | 1 chứng từ, 52 mức giá, 56 phiếu, 56 bút toán |
+| Kỳ đối chiếu | Hai kỳ của NCC vẫn chưa ký |
+
+Chưa kiểm: nhãn "giá theo báo giá" trên trang duyệt phiếu giao của Hộp tệp AI. Việc này cần một phiếu giao không in giá.
+
 ## Rollback (chưa cần dùng)
 
 - **App:** chạy lệnh sau từ worktree build: `docker compose -p ngoquyen-prod -f docker/docker-compose.erp-vietpc.yml --env-file <prod env> up -d --no-build`. Chọn `RELEASE_TAG` tùy muốn quay về đâu:
-  - `8260606` bỏ đợt 4;
-  - `9f2efd2` bỏ đợt 3 và 4;
-  - `c954258` bỏ đợt 2 đến 4;
-  - `ff3faa4` bỏ cả bốn đợt.
+  - `993500c` bỏ đợt 5;
+  - `8260606` bỏ đợt 4 và 5;
+  - `9f2efd2` bỏ đợt 3 đến 5;
+  - `c954258` bỏ đợt 2 đến 5;
+  - `ff3faa4` bỏ cả năm đợt.
 
-  Cả bốn image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
+  Cả năm image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
 - **Quay về trước đợt 3:** bản cũ đọc kết quả phiếu giao bằng schema `.strict()`. Vì vậy, tệp đã đọc bằng lời nhắc v2 (có thêm `date`, `subtotal`, `vatRate`, `vatAmount`) sẽ không mở được trang duyệt cho tới khi lên lại `8260606`. Các dòng phiếu và bút toán `thue_hd` đã ghi vẫn là dòng bình thường với bản cũ.
 - **Quay về trước đợt 4:** đây là kết quả đọc code của `8260606`, chưa chạy thử.
   - Bản cũ không biết loại `price_quote`. Tệp đã ở dạng báo giá sẽ hiện nhãn loại trống và không duyệt hay ghi được.
   - Kết quả AI trả về loại này, dù là phân loại hay đọc chi tiết, sẽ bị từ chối như một lần đọc hỏng.
   - Vật tư `VTBG-…` và các dòng `supplier_price_quotes` đã ghi vẫn là dòng bình thường với bản cũ.
+- **Quay về trước đợt 5:** đây là kết quả đọc code của `993500c`, chưa chạy thử.
+  - Bản cũ bỏ qua hai bảng chứng từ. Tab "Báo giá ↔ Thực nhập" và hai nút đổi ngày, điền giá biến mất.
+  - Ngày báo giá đã đổi, giá đã điền và các bút toán `lay_hang` là dòng bình thường, giữ nguyên.
+  - Báo giá ghi trong lúc chạy bản cũ không bắt buộc công trình và không có chứng từ.
 - **CSDL:** giữ schema.
-  - Code cũ bỏ qua hai bảng và cột mới của đợt 1.
+  - Code cũ bỏ qua hai bảng và cột mới của đợt 1, và hai bảng của đợt 5.
   - Ràng buộc mới của đợt 4 chỉ thêm một giá trị. Chỉ dựng lại ràng buộc cũ khi chưa có dòng nào mang `price_quotes`; cách làm ghi ở đầu migration.
-  - Chỉ khôi phục bản dump (08:48 cho đợt 1, `erp-prod-20261203-1606.dump` cho đợt 4) khi chính migration làm hỏng schema (`docs/operations/deploy.md`).
+  - Chỉ khôi phục bản dump (08:48 cho đợt 1, `erp-prod-20261203-1606.dump` cho đợt 4, `erp-prod-20261203-1952.dump` cho đợt 5) khi chính migration làm hỏng schema (`docs/operations/deploy.md`).
 
 ## Việc còn lại
 
@@ -240,11 +327,8 @@ Trước khi phát hành, tệp báo giá thật (lấy từ uploads, chỉ đ�
   - Đọc một biên bản đối chiếu bằng lời nhắc v2.
   - Kiểm cột Ngày và khung Thuế GTGT trên trang duyệt, rồi ghi.
   - Sửa dữ liệu tệp #1 qua giao diện (xem "Đợt 3").
-- **Nghiệm thu đợt 4:**
-  - Bỏ tệp #3 (đang "chỉ tóm tắt") và tải lại phiếu báo giá.
-  - Cho AI đọc, xác nhận loại "Báo giá nhà cung cấp" với NCC.
-  - Trên trang duyệt, chọn VAT và kiểm giá ghi của vài dòng, rồi ghi.
-  - Kiểm vật tư `VTBG-…` mới trong danh mục và giá ở Vật tư NCC → Báo giá.
+- ~~**Nghiệm thu đợt 4**~~: tệp #3 đã bỏ. Phiếu báo giá được tải lại thành tệp #4, đọc và ghi với loại `price_quotes`: 52 mức giá, vật tư `VTBG-0001` đến `VTBG-0052`.
+- **Nghiệm thu đợt 5:** đọc một phiếu giao không in giá và kiểm nhãn "giá theo báo giá" trên trang duyệt.
 - **Docker Desktop / WSL trên máy production:**
   - Mọi thay đổi `.wslconfig`, cài đặt Docker Desktop hay tắt WSL đều làm production ngừng, nên làm ngoài giờ làm việc.
   - Cân nhắc tắt Resource Saver.
