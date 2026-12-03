@@ -1,9 +1,9 @@
 # Triển khai Hộp tệp AI và nhập hóa đơn PDF lên production — 02/12/2026
 
-Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59. Từ 10:12 chạy `9f2efd2`, gồm thêm hai bản sửa #62 và #63 (xem "Đợt 2").
+Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59. Từ 10:12 chạy `9f2efd2`, gồm thêm hai bản sửa #62 và #63 (xem "Đợt 2"). Từ 08:37 ngày 03/12 chạy `8260606`, gồm #68 và #69 (xem "Đợt 3").
 
 - Hai migration chỉ-thêm đã áp: `20261201100000_du_an_hoa_don_pdf` và `20261201120000_hop_tep_ai`.
-- AI vẫn tắt. Env không có `AI_READ_MODE`, nên compose dùng mặc định `off`.
+- Lúc phát hành, AI vẫn tắt: env không có `AI_READ_MODE`, nên compose dùng mặc định `off`. AI bật ở chế độ `cli` lúc 14:13 cùng ngày (xem "Việc còn lại").
 - Module `hop-tep-ai` ở trạng thái `development`, chỉ admin thấy.
 - Dữ liệu cũ giống hệt trước triển khai.
 
@@ -118,15 +118,65 @@ Kiểm sau triển khai:
   - Lúc 10:02, `docker desktop restart` dựng lại engine. Container lên lại với `c954258`, `/api/health` ok lúc 10:03.
 - **Nguyên nhân gốc (suy luận):** áp dụng `.wslconfig` mới cần tắt WSL. Phiên triển khai không chạy lệnh tắt WSL nào.
 
+## Đợt 3 — 03/12/2026 08:37, `8260606`
+
+Từ 08:37:14 ngày 03/12, production chạy `ngoquyen-erp-vietpc:8260606` (image `df7f99c18db1`). Đợt này có hai bản sửa, phát hiện khi chủ gửi biên bản đối chiếu công nợ nhà cung cấp đầu tiên qua Hộp tệp AI:
+
+- **#68:** tài liệu in số kiểu Anh (`320,000`, `40.0`) giờ hiện kiểu Việt Nam trên trang duyệt, thay vì báo đỏ mọi ô. Nếu tổng các dòng lệch tổng in, chủ phải tick xác nhận; trang gợi ý phần lệch có thể là VAT 5/8/10 %.
+- **#69:** lời nhắc đọc phiếu giao mới, `hop-tep-ai-delivery-v2`.
+  - Mỗi dòng được ghi vào sổ phiếu ngày theo ngày của chính nó.
+  - Thuế GTGT in trên chứng từ được ghi thành một bút toán `thue_hd` trong công nợ vật tư, trong cùng giao dịch với các dòng.
+
+So với `9f2efd2`, code ứng dụng chỉ đổi ở Hộp tệp AI. Phần còn lại là CI (#61, #65), tài liệu và kế hoạch (#51, #64, #66). Không có migration, không đổi env, và AI vẫn ở chế độ `cli`.
+
+Các bước dưới đây chạy trong một script. Script dừng ở lỗi đầu tiên và tự quay về `9f2efd2` nếu health hỏng.
+
+1. **Kiểm trước.** Hàng đợi AI trống (`queueLength` 0; hai tệp cũ đều `handed_off`) và worker ở trạng thái `idle`.
+2. **Build** từ worktree sạch `C:\Users\tranv\ngoquyen-prod-build`, detached ở `8260606`, từ 08:32 đến 08:36.
+3. **Migrate:** `migrate status` báo "Database schema is up to date", nên không có gì để áp.
+4. **Thay container** lúc 08:37:03. `/api/health` ok lúc 08:37:14, nên ứng dụng ngừng khoảng 11 giây.
+
+Đợt này không backup riêng và không lấy dấu vân tay, vì không có migration.
+
+Kiểm sau triển khai:
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Container | `8260606`, đang chạy, 0 lần khởi động lại |
+| Env trong container | `AI_READ_MODE=cli`; `AI_OWNER_USER_ID` có giá trị; `AI_SPOOL_DIR=/data/ai-spool` |
+| Worker AI | `status.json` ghi nhịp lúc 08:37:47 (sau lần thay container), trạng thái `idle` |
+| CSDL | 65/65 migration, 0 lỗi; 19 module; chưa có bút toán `thue_hd` mới nào kể từ lúc deploy |
+| HTTP | `/api/health` ok; `/login` 200 trên loopback và qua tailnet; `/hop-tep-ai`, `/vat-tu-ncc` trả 307 khi chưa đăng nhập |
+| Log app | Không có lỗi từ lúc khởi động |
+
+Chưa kiểm khi đã đăng nhập, và chưa có lần đọc thật nào bằng lời nhắc v2.
+
+Đợt này không sửa dữ liệu của biên bản đầu tiên (tệp #1 của Hộp tệp AI, các dòng `supplier_delivery_daily` 4452–4462):
+
+- 9 dòng mang ngày của chứng từ thay vì ngày của từng dòng;
+- bút toán thuế GTGT bị thiếu.
+
+Chủ sửa phần này qua giao diện, không sửa bằng SQL.
+
 ## Rollback (chưa cần dùng)
 
-- **App:** chạy từ worktree build `docker compose -p ngoquyen-prod -f docker/docker-compose.erp-vietpc.yml --env-file <prod env> up -d --no-build` với `RELEASE_TAG=c954258` (bỏ đợt 2) hoặc `RELEASE_TAG=ff3faa4` (bỏ cả hai đợt). Cả hai image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
+- **App:** chạy lệnh sau từ worktree build: `docker compose -p ngoquyen-prod -f docker/docker-compose.erp-vietpc.yml --env-file <prod env> up -d --no-build`. Chọn `RELEASE_TAG` tùy muốn quay về đâu:
+  - `9f2efd2` bỏ đợt 3;
+  - `c954258` bỏ đợt 2 và 3;
+  - `ff3faa4` bỏ cả ba đợt.
+
+  Cả ba image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
+- **Quay về trước đợt 3:** bản cũ đọc kết quả phiếu giao bằng schema `.strict()`. Vì vậy, tệp đã đọc bằng lời nhắc v2 (có thêm `date`, `subtotal`, `vatRate`, `vatAmount`) sẽ không mở được trang duyệt cho tới khi lên lại `8260606`. Các dòng phiếu và bút toán `thue_hd` đã ghi vẫn là dòng bình thường với bản cũ.
 - **CSDL:** giữ schema. Code cũ bỏ qua hai bảng và cột mới. Chỉ khôi phục bản dump 08:48 khi chính migration làm hỏng schema (`docs/operations/deploy.md`).
 
 ## Việc còn lại
 
 - ~~**Cổng máy 1.0**~~: đạt. AI bật lúc 14:13 (`AI_READ_MODE=cli`, cùng image `9f2efd2`, không build lại). Xem [probe máy VIETPC](./probe-may-vietpc.md).
 - **Nghiệm thu với tài liệu thật** cho từng phase. Đo một lần đọc dự toán 300 dòng.
+- **Nghiệm thu đợt 3:**
+  - Đọc một biên bản đối chiếu bằng lời nhắc v2.
+  - Kiểm cột Ngày và khung Thuế GTGT trên trang duyệt, rồi ghi.
+  - Sửa dữ liệu tệp #1 qua giao diện (xem "Đợt 3").
 - **Docker Desktop / WSL trên máy production:**
   - Mọi thay đổi `.wslconfig`, cài đặt Docker Desktop hay tắt WSL đều làm production ngừng, nên làm ngoài giờ làm việc.
   - Cân nhắc tắt Resource Saver.
