@@ -7,7 +7,7 @@
 
 ## 1. Tổng Quan
 
-Hộp tệp AI là một chỗ cố định để gửi giấy tờ: hóa đơn, hợp đồng, phiếu giao hàng, biên bản nghiệm thu, dự toán, công văn… Nhân viên chỉ cần tải tệp lên. Chủ doanh nghiệp cho AI đọc, AI đề xuất tệp là loại gì, thuộc dự án nào, đối tác nào, kèm câu trích làm căn cứ. Chủ xác nhận từng tệp, rồi tệp được chuyển sang đúng nơi xử lý.
+Hộp tệp AI là một chỗ cố định để gửi giấy tờ: hóa đơn, hợp đồng, phiếu giao hàng, biên bản nghiệm thu, dự toán, báo giá của nhà cung cấp, công văn… Nhân viên chỉ cần tải tệp lên. Chủ doanh nghiệp cho AI đọc, AI đề xuất tệp là loại gì, thuộc dự án nào, đối tác nào, kèm câu trích làm căn cứ. Chủ xác nhận từng tệp, rồi tệp được chuyển sang đúng nơi xử lý.
 
 **AI chỉ đề xuất.** AI không tự ghi sổ hay sửa dữ liệu nền. Mọi con số vẫn qua bước duyệt của module đích (ví dụ trang duyệt hóa đơn ở Sổ hóa đơn).
 
@@ -17,7 +17,7 @@ Quyền:
 |---|---|
 | Tải tệp lên, xem tệp mình đã tải | Người được cấp quyền **tạo** ở module Hộp tệp AI |
 | Bỏ tệp của mình khi tệp chưa được xử lý | Người tải lên |
-| Cho AI đọc, xem đề xuất, xác nhận, duyệt và ghi phiếu giao hàng / biên bản nghiệm thu / dự toán, lưu vào hồ sơ dự án | Chỉ tài khoản chủ doanh nghiệp |
+| Cho AI đọc, xem đề xuất, xác nhận, duyệt và ghi phiếu giao hàng / biên bản nghiệm thu / dự toán / báo giá nhà cung cấp, lưu vào hồ sơ dự án | Chỉ tài khoản chủ doanh nghiệp |
 
 Module mới mở ở trạng thái **Đang phát triển**: chỉ admin vào được cho tới khi admin bật ở trang phát hành module. Sau đó admin cấp quyền cho từng người ở trang phân quyền.
 
@@ -86,10 +86,10 @@ Kết quả:
 - **Khớp một mẫu:** tệp sang tab **Chờ xác nhận**. Trên thẻ, loại tài liệu là **Bảng Excel theo mẫu import**; bấm **Xác nhận và tạo bản xem trước import**. Hệ thống tạo một bản xem trước ở màn import (chưa ghi dữ liệu nào) và tab **Đã chuyển** có link tới đó. Duyệt và ghi ở màn import như import tay.
 - **Khớp nhiều mẫu:** thẻ hỏi chọn đúng mẫu, chỉ trong các mẫu đã khớp.
 - **Mẫu chỉ nhập cho công trình cố định** (MNTC-GD1): thẻ hiện dòng "Công trình:" đọc trong tệp và cảnh báo nếu dự án người tải gợi ý khác. Phải tick **Tệp này đúng là của công trình MNTC-GD1** thì mới xác nhận được.
-- **Không khớp mẫu nào:** tệp ở lại với ghi chú **Không khớp mẫu — cho AI đọc bản tóm tắt được**. Bấm **Cho AI đọc** để AI đọc bản tóm tắt (tối đa 10 sheet × 60 dòng đầu); AI chỉ xếp được tệp là **Văn bản khác** hoặc không đọc được.
+- **Không khớp mẫu nào:** tệp ở lại với ghi chú **Không khớp mẫu — cho AI đọc bản tóm tắt được**. Bấm **Cho AI đọc** để AI đọc bản tóm tắt (tối đa 10 sheet × 60 dòng đầu — chỉ để biết tệp là loại gì); AI chỉ xếp được tệp là **Báo giá nhà cung cấp** (xem §4e), **Văn bản khác** hoặc không đọc được.
 - **Tệp hỏng hoặc bất thường** (nghi zip bomb, quá 500 mục, giải nén quá 50 MB): tệp sang tab **Chưa rõ** kèm lý do; bỏ tệp hoặc import tay.
 
-Bảng Excel cũng có thể xác nhận là **Văn bản khác** để chỉ giữ bản tóm tắt. Hồ sơ dự án chỉ nhận PDF, JPG, PNG, nên tệp Excel không có nút **Lưu vào hồ sơ dự án**.
+Bảng Excel cũng có thể xác nhận là **Báo giá nhà cung cấp** hoặc **Văn bản khác** (chỉ giữ bản tóm tắt). Hồ sơ dự án chỉ nhận PDF, JPG, PNG, nên tệp Excel không có nút **Lưu vào hồ sơ dự án**.
 
 ## 4. Chủ Doanh Nghiệp: Xác Nhận Từng Tệp
 
@@ -112,6 +112,7 @@ Không có nút "xác nhận nhanh": mỗi tệp xác nhận riêng, mọi câu 
 | **Phiếu giao hàng** (nút **Xác nhận và cho AI đọc chi tiết**) | Cần chọn dự án và **một NCC trong danh mục**. Máy đọc chép từng dòng của phiếu (PDF ≤ 10 trang, hoặc ảnh chụp); xong thì tệp hiện trang duyệt phiếu — xem §4b. |
 | **Biên bản nghiệm thu** (nút **Xác nhận và cho AI đọc chi tiết**) | Cần chọn dự án. Máy đọc chép từng dòng của biên bản (PDF ≤ 10 trang, hoặc ảnh scan); xong thì tệp hiện trang duyệt biên bản — xem §4c. |
 | **Dự toán** (nút **Xác nhận và cho AI đọc chi tiết**) | Cần chọn dự án. Máy đọc chép tối đa 300 dòng (PDF ≤ 10 trang, hoặc ảnh scan); xong thì tệp hiện trang duyệt dự toán — xem §4d. Dự toán dài hơn hoặc ở dạng Excel: nhập bằng workbook DT-HĐ-TT của đội ở **Quản trị → Import**. |
+| **Báo giá nhà cung cấp** (nút **Xác nhận và cho AI đọc chi tiết**) | Cần chọn **một NCC trong danh mục**; dự án **không bắt buộc** (báo giá thuộc về NCC, dùng cho mọi công trình). Máy đọc chép từng dòng hàng (Excel cả workbook, PDF ≤ 10 trang, hoặc ảnh); xong thì tệp hiện trang duyệt báo giá — xem §4e. Báo giá của đội thi công không thuộc loại này (là văn bản khác). |
 | **Các loại khác** | Tệp được giữ ở dạng **Chỉ tóm tắt** (tab **Đã chuyển**). |
 
 Tệp **Chỉ tóm tắt** đã gắn dự án có nút **Lưu vào hồ sơ dự án**: hệ thống tạo một tài liệu loại "Khác" ở tab **Hợp Đồng** của dự án và gắn tệp làm bản scan. Nếu gắn tệp lỗi, bấm lại: hệ thống dùng lại tài liệu đã tạo, không tạo bản thứ hai.
@@ -180,16 +181,51 @@ Dự án **đã có dòng dự toán** thì phải tick **"Các dòng trên sẽ
 
 **Trùng hạng mục và mã:** Định mức, Dự toán điều chỉnh và Cân đối VT nối số liệu thực tế / phát sinh vào dòng dự toán theo (hạng mục, mã), nên hai dòng cùng hạng mục và mã bị cộng hai lần. Bấm ghi mà có dòng trùng (trong chính dự toán này, hoặc với dòng đang có) thì hệ thống không ghi gì và hiện danh sách; sửa mã / hạng mục, bỏ dòng, hoặc tick xác nhận từng trường hợp rồi ghi lại. Nếu trong lúc duyệt có người vừa thêm dòng dự toán, bấm ghi cũng hỏi lại.
 
-Báo giá của nhà cung cấp hay đội không phải dự toán: AI phân loại là văn bản khác.
+Báo giá không phải dự toán: báo giá của nhà cung cấp là loại **Báo giá nhà cung cấp** (§4e), báo giá của đội là văn bản khác.
 
 Bấm **Thêm … dòng vào dự toán** (module **Dự án** phải đã mở). Cả dự toán được ghi trong một lần; mỗi dòng mang ghi chú **"Hộp tệp AI #<số tệp>"**. Tab **Đã chuyển** có link tới tab **Dự toán** của dự án. Hệ thống không tự lưu tệp vào hồ sơ dự án; bấm **Lưu vào hồ sơ dự án** ở trang của tệp nếu muốn giữ bản giấy.
+
+## 4e. Chủ Doanh Nghiệp: Duyệt Báo Giá Nhà Cung Cấp
+
+Báo giá đã nhận được coi là **giá đã thỏa thuận** với NCC: các giá ghi từ đây vào trang **Vật tư NCC → <NCC> → Báo giá**, và từ **ngày hiệu lực** trở đi được **tự điền làm đơn giá** cho phiếu ngày của NCC đó (như báo giá nhập tay). NCC lấy theo lựa chọn lúc xác nhận, không sửa ở đây.
+
+**Máy đọc chép gì.** Ngày, số báo giá, bên báo giá (tên, MST), câu về VAT ("Giá trên đã bao gồm VAT", "chưa VAT"…), thuế suất nếu in, tổng cộng, và **mọi dòng hàng** theo thứ tự: tên, ĐVT, SL, đơn giá in, thành tiền, %CK, thành tiền sau chiết khấu. Dòng tiêu đề, dòng tổng, dòng thuế, chữ ký bị bỏ. Máy đọc chép **tối đa 300 dòng hàng**; báo giá dài hơn thì nó dừng ở dòng 300 và trang có cảnh báo — nhập tay các dòng sau ở trang Báo giá của NCC. Báo giá dạng **Excel** được gửi cả workbook (tối đa 10 sheet × 320 dòng × 40 cột); bảng dài hơn thì trang có cảnh báo "các dòng sau bị cắt". Báo giá in số kiểu Anh ("95,148", "18.0") được đổi tự động sang kiểu Việt Nam, kèm thông báo kiểm lại.
+
+**Giá ghi là giá trước VAT, sau chiết khấu:**
+
+- Giá in **đã gồm VAT**: giá ghi = giá in × (1 − %CK) ÷ (1 + VAT%). Ví dụ giá in 95.148, CK 18 %, VAT 8 %: 95.148 × 0,82 ÷ 1,08 = **72.242**.
+- Giá in **chưa gồm VAT**: giá ghi = giá in × (1 − %CK).
+- Dòng không có cột chiết khấu thì %CK = 0. Giá làm tròn tới đồng.
+
+Lý do: phiếu ngày lưu giá trước VAT (thuế ghi riêng), nên ghi giá đã gồm VAT vào Báo giá sẽ bị tính thuế hai lần.
+
+Trên trang duyệt:
+
+- **Ngày hiệu lực:** điền sẵn ngày của báo giá, sửa được; bắt buộc. Ngày ở tương lai hoặc cách hôm nay hơn một năm có cảnh báo.
+- **Giá in trên báo giá:** chọn **Giá in đã gồm VAT** (rồi chọn thuế suất **0 / 5 / 8 / 10 %** — điền sẵn chỉ khi báo giá in thuế suất) hoặc **Giá in chưa gồm VAT**. Hệ thống chọn sẵn theo câu VAT in trên báo giá; báo giá không ghi rõ thì phải chọn. Đổi lựa chọn thì giá ghi của mọi dòng tính lại.
+- **Từng dòng:** tick ở cột đầu (tick sẵn) để ghi; bỏ tick để không ghi dòng đó. Cột **Giá ghi (trước VAT)** tính sẵn theo công thức trên, gõ đè được (đồng nguyên, kiểu Việt Nam: 72.242); bấm **Theo giá tính** để bỏ số đã gõ.
+- **Vật tư:** hệ thống tìm vật tư trong danh mục có **tên giống tên in** (không phân biệt hoa thường, dấu, dấu câu, khoảng trắng):
+  - đúng một vật tư giống tên **và** cùng ĐVT ("m³" = "m3" = "khối", "Cái" = "cái") → chọn sẵn vật tư đó;
+  - có vật tư giống tên mà không chọn sẵn được (khác ĐVT, hoặc nhiều vật tư) → dòng **để trống**, dưới ô có nút **Giống tên: …** để chọn nhanh; bạn chọn một vật tư (nút hoặc ô tìm kiếm) hoặc tự tick **Tạo vật tư mới** — dòng này không bao giờ tự tạo vật tư mới;
+  - không có vật tư nào giống tên → dòng tick sẵn **Tạo vật tư mới** với tên và ĐVT lấy từ báo giá, sửa được.
+
+  Ô **Tạo vật tư mới cho dòng chưa chọn** ở đầu cột Vật tư tick một lần cho mọi dòng đang để trống; bỏ tick thì mọi dòng đang tạo mới về để trống. Chỉ dòng tick **Tạo vật tư mới** mới tạo vật tư: vật tư mới là loại vật liệu, mã tự cấp **VTBG-0001, VTBG-0002…**, xem và sửa ở **Danh mục → Vật tư**. Hai dòng tạo cùng một vật tư (trùng tên và ĐVT), hay hai dòng gán cùng một vật tư, bị chặn — mỗi vật tư một giá.
+- **ĐVT khác:** vật tư có sẵn mà ĐVT khác ĐVT in (ví dụ báo giá theo kg, danh mục theo tấn) thì giá ghi là giá theo **ĐVT danh mục**: đổi số ở cột Giá ghi (ví dụ giá kg × 1.000) rồi tick **Đã đổi giá ghi về giá theo «tấn»**. Chưa tick thì không ghi được (server cũng kiểm lại). Đổi vật tư thì phải tick lại.
+- **Cảnh báo màu vàng** (không chặn): SL × ĐG khác thành tiền in; SL × ĐG × (1 − CK) khác thành tiền sau chiết khấu in; tổng sau chiết khấu các dòng khác tổng in; MST in khác MST của NCC đã chọn; số in không đọc được; dòng tạo mới mà danh mục đã có vật tư giống tên. **Lỗi màu đỏ** (chặn ghi): chưa có giá ghi, giá không phải đồng nguyên, chưa chọn vật tư, ĐVT khác chưa tick, vật tư mới thiếu tên / ĐVT.
+- **NCC đã bị xóa** khỏi danh mục sau khi xác nhận: trang không hiện bảng duyệt mà báo rõ; giữ tệp dạng chỉ tóm tắt, hoặc bỏ tệp rồi tải lên lại với NCC đúng.
+
+Bấm **Ghi vào Báo giá**. Module **Vật tư – NCC** phải đã mở; có dòng tạo vật tư mới thì module **Dữ liệu nền tảng** cũng phải đã mở (chỉ gán vật tư có sẵn thì không cần).
+
+**Báo giá cùng ngày:** NCC đã có báo giá đang dùng cho **cùng vật tư, cùng ngày hiệu lực** (nhập tay, tự tạo từ phiếu, hay từ hộp tệp) thì hệ thống **không ghi gì** và hiện danh sách. Cùng ngày thì giá ghi sau **lặng lẽ thắng** khi tự điền phiếu, nên tick xác nhận **từng** trường hợp chỉ khi đúng là giá mới, rồi bấm ghi lại. Đổi ngày hiệu lực, vật tư hay dòng ghi sau khi đã hiện danh sách thì phải kiểm lại. Nếu đúng lúc bấm ghi có người vừa nhập báo giá cùng ngày, hệ thống cũng không ghi gì và hiện danh sách mới.
+
+Cả báo giá được ghi trong một lần: lỗi ở bất kỳ dòng nào thì không vật tư mới, không giá nào được ghi. Mỗi giá mang ghi chú **"Hộp tệp AI #<số tệp>: <tên in> — giá in …, CK …%, đã gồm VAT …% / chưa gồm VAT"** để đối chiếu với báo giá giấy. Tab **Đã chuyển** có link tới trang **Báo giá** của NCC; sửa hay xóa giá ở đó như giá nhập tay. Không muốn ghi giá nào: bấm **Không ghi dòng — chỉ giữ tóm tắt**.
 
 ---
 
 ## 5. Bỏ Tệp
 
 - Chủ bỏ được tệp ở mọi bước. Tệp đang chờ máy đọc thì việc đọc được rút lại; kết quả về muộn bị bỏ qua.
-- Bỏ tệp đã chuyển chỉ gỡ khỏi Hộp tệp AI: hóa đơn ở Sổ hóa đơn, tài liệu ở tab Hợp Đồng, dòng ở sổ phiếu ngày, tab Nghiệm thu và tab Dự toán giữ nguyên.
+- Bỏ tệp đã chuyển chỉ gỡ khỏi Hộp tệp AI: hóa đơn ở Sổ hóa đơn, tài liệu ở tab Hợp Đồng, dòng ở sổ phiếu ngày, tab Nghiệm thu, tab Dự toán, giá ở trang Báo giá của NCC và vật tư đã tạo giữ nguyên.
 
 ---
 
@@ -200,3 +236,5 @@ Bấm **Thêm … dòng vào dự toán** (module **Dự án** phải đã mở)
 **AI đọc sai loại tài liệu thì sao?** Chọn lại loại đúng trên thẻ. Nếu tệp không xử lý được, bấm **Bỏ** và nhập tay ở module tương ứng.
 
 **Nhân viên có thấy AI đề xuất gì không?** Không. Nhân viên chỉ thấy trạng thái tệp của mình.
+
+**Báo giá đã xác nhận trước đây chỉ thành "Chỉ tóm tắt", giá không vào đâu cả?** Trước khi có loại Báo giá nhà cung cấp, báo giá được giữ như văn bản khác. Bấm **Bỏ** tệp đó rồi tải lên lại (tải lại được sau khi bỏ), cho AI đọc và xác nhận là **Báo giá nhà cung cấp**.

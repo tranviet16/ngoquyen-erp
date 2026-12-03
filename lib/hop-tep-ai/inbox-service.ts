@@ -6,7 +6,8 @@
  * mọi thao tác dính tới AI kiểm thêm `requireAiOwner` — quyền `read` / `create` của module không đủ.
  *
  *   - tải lên: `create` (mọi chế độ AI, kể cả `off`); danh sách: nhân viên thấy tệp của mình, chủ thấy tất cả;
- *   - cho AI đọc (≤ 20 tệp), xác nhận, đọc chi tiết, ghi phiếu giao hàng / nghiệm thu / dự toán, lưu vào hồ sơ dự án, nhận kết quả: chỉ chủ;
+ *   - cho AI đọc (≤ 20 tệp), xác nhận, đọc chi tiết, ghi phiếu giao hàng / nghiệm thu / dự toán / báo giá NCC, lưu vào hồ sơ dự án,
+ *     nhận kết quả: chỉ chủ;
  *   - bỏ: chủ (mọi trạng thái), người tải (khi tệp chưa được xử lý).
  *
  * Action ghi trả `ActionResult` (không ném) để lý do từ chối hiện được ở production.
@@ -39,6 +40,7 @@ import { commitDeliveryItem, deliveryCommitSchema, type DeliveryCommitResult } f
 import { revalidateDeliveryViews } from "@/lib/vat-tu-ncc/delivery-lines-tx";
 import { acceptanceCommitSchema, commitAcceptanceItem, type AcceptanceCommitResult } from "./acceptance-commit";
 import { commitEstimateItem, estimateCommitSchema, type EstimateCommitResult } from "./estimate-commit";
+import { commitPriceQuoteItem, priceQuoteCommitSchema, type PriceQuoteCommitResult } from "./price-quote-commit";
 
 const LOG_TAG = "hop-tep-ai";
 
@@ -278,6 +280,32 @@ export async function commitEstimates(itemId: number, payload: unknown): Promise
       revalidateInbox(id);
       // Tab Dự toán, Định mức, Dự toán điều chỉnh và Cân đối VT của dự án.
       revalidatePath(`/du-an/${result.projectId}`, "layout");
+    }
+    return result;
+  });
+}
+
+/**
+ * Ghi báo giá NCC đã duyệt vào trang Báo giá của NCC (giá trước VAT, sau chiết khấu), tạo vật tư mới cho dòng chủ tick
+ * "Tạo vật tư mới" (cả báo giá một transaction). Có báo giá cùng ngày hiệu lực chưa tick xác nhận thì không ghi gì và
+ * trả danh sách. Chỉ chủ.
+ */
+export async function commitPriceQuote(itemId: number, payload: unknown): Promise<ActionResult<PriceQuoteCommitResult>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const parsed = priceQuoteCommitSchema.safeParse(payload);
+    if (!parsed.success) throw new Error(payloadErrorMessage(parsed.error, "Dữ liệu báo giá không hợp lệ — tải lại trang"));
+    const result = await commitPriceQuoteItem(id, userId, parsed.data);
+    if (result.committed) {
+      revalidateInbox(id);
+      // Trang Báo giá của NCC, và giá tự điền ở phiếu ngày / chốt kỳ (như `createPriceQuote`).
+      for (const tab of ["bao-gia", "ngay", "chot-ky"]) revalidatePath(`/vat-tu-ncc/${result.supplierId}/${tab}`);
+      if (result.createdItemIds.length > 0) {
+        revalidatePath("/master-data/items");
+        revalidatePath("/master-data");
+      }
     }
     return result;
   });

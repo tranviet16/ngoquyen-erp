@@ -141,7 +141,7 @@ describe("Hộp tệp AI — tải lên, phân quyền, đọc (integration)", (
     const sent = await PDFDocument.load(readFileSync(join(queueDir(job), "tai-lieu.pdf")));
     expect(sent.getPageCount()).toBe(5);
     const jobJson = JSON.parse(readFileSync(join(queueDir(job), "job.json"), "utf8"));
-    expect(jobJson).toMatchObject({ version: 1, kind: "inbox", job, model: "sonnet", document: "tai-lieu.pdf", promptVersion: "hop-tep-ai-classify-v2" });
+    expect(jobJson).toMatchObject({ version: 1, kind: "inbox", job, model: "sonnet", document: "tai-lieu.pdf", promptVersion: "hop-tep-ai-classify-v3" });
     expect(jobJson.prompt).toContain("> Dự án người tải chọn: ");
     expect(jobJson.prompt).toContain("> Ghi chú: hóa đơn xi măng");
     expect(await inboxRow(id)).toMatchObject({ status: "reading", readAttempts: 1, stage: "classify" });

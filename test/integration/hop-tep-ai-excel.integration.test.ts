@@ -3,7 +3,7 @@
  *  - nhận diện mẫu chỉ khi chủ thao tác, không tốn lượt AI, không tạo việc AI; nhân viên không gọi được;
  *  - khớp mẫu → xác nhận tạo `ImportRun` ở `preview`, chưa có dòng nghiệp vụ; hai lần xác nhận song song chỉ tạo
  *    một run; mẫu cố định công trình chặn chọn dự án khác;
- *  - không khớp mẫu → cho AI đọc bản tóm tắt CSV, kết quả chỉ là văn bản khác; tệp khớp mẫu không cho AI đọc;
+ *  - không khớp mẫu → cho AI đọc bản tóm tắt CSV, kết quả chỉ là văn bản khác (hoặc báo giá NCC); tệp khớp mẫu không cho AI đọc;
  *  - zip không qua kiểm tra → "không đọc được" kèm lý do.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
@@ -150,7 +150,7 @@ describe("Hộp tệp AI — Excel theo mẫu import (integration)", () => {
     expect(await confirmInboxItem(labor, { docType: "import_excel", projectId: w.p1, counterpartyRole: "none", counterpartyId: null, adapter: "cong-no-nhan-cong" }))
       .toEqual({ ok: false, message: "Mẫu này chọn công trình ở màn import — để trống dự án trên thẻ" });
     expect(await confirmInboxItem(labor, { docType: "invoice", projectId: w.p1, counterpartyRole: "none", counterpartyId: null }))
-      .toEqual({ ok: false, message: "Tệp Excel chỉ chuyển sang màn import hoặc giữ như văn bản khác" });
+      .toEqual({ ok: false, message: "Tệp Excel chỉ chuyển sang màn import, ghi báo giá NCC hoặc giữ như văn bản khác" });
     expect(await prisma.importRun.count()).toBe(0);
   });
 

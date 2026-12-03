@@ -110,14 +110,14 @@ const UNIT_ALIASES: Record<string, string> = {
   lit: "lit", l: "lit",
 };
 
-/** Khóa so ĐVT: "m³" = "M3" = "khối"; "Tấn" = "tấn". */
+/** Khóa so ĐVT: "m³" = "M3" = "khối"; "Tấn" = "tấn". Dùng chung với trang duyệt báo giá NCC. */
 export function unitKey(unit: string): string {
   const flat = normalizeRecordName(unit.replace(/³/g, "3").replace(/²/g, "2")).replace(/[\s.]/g, "");
   return UNIT_ALIASES[flat] ?? flat;
 }
 
 /** ĐVT in khác ĐVT danh mục (theo `unitKey`); không in thì không so. */
-export function unitMismatch(printedUnit: string | null, item: CatalogItem | undefined): boolean {
+export function unitMismatch(printedUnit: string | null, item: Pick<CatalogItem, "unit"> | undefined): boolean {
   return !!item && !!printedUnit?.trim() && unitKey(printedUnit) !== unitKey(item.unit);
 }
 

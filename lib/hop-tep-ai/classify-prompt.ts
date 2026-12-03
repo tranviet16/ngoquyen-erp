@@ -9,7 +9,8 @@
 
 import { MAX_NOTE_CHARS } from "./inbox-types";
 
-export const CLASSIFY_PROMPT_VERSION = "hop-tep-ai-classify-v2";
+/** v3: báo giá của nhà cung cấp vật tư là `price_quote` (kể cả bản tóm tắt CSV của Excel); báo giá của đội vẫn là `other`. */
+export const CLASSIFY_PROMPT_VERSION = "hop-tep-ai-classify-v3";
 export const CLASSIFY_MODEL = "sonnet";
 /** Phân loại chỉ cần 5 trang đầu của PDF (cắt bằng pdf-lib trước khi xếp việc). */
 export const CLASSIFY_PDF_PAGES = 5;
@@ -56,7 +57,8 @@ const DOC_TYPE_GUIDE = [
   "- contract: hợp đồng, phụ lục hợp đồng;",
   "- acceptance: biên bản nghiệm thu khối lượng / công việc;",
   "- estimate: dự toán, bảng khối lượng dự toán của công trình (không gồm báo giá của nhà cung cấp hay đội);",
-  "- other: văn bản khác (công văn, quyết định, giấy phép, bảo hiểm, báo giá của nhà cung cấp hay đội…);",
+  "- price_quote: báo giá / bảng chào giá / phiếu báo giá của một nhà cung cấp vật tư, liệt kê đơn giá từng mặt hàng (counterparty.role = supplier);",
+  "- other: văn bản khác (công văn, quyết định, giấy phép, bảo hiểm, báo giá của đội thi công / bên nhận khoán…);",
   "- unreadable: không đọc được nội dung (trắng, mờ, hỏng).",
 ].join("\n");
 
@@ -72,7 +74,7 @@ export function buildClassifyPrompt(input: ClassifyPromptInput): string {
   return [
     `Đọc tệp ${input.documentFile} trong thư mục làm việc bằng công cụ Read. Đây là một tài liệu của công ty xây dựng.`,
     input.excelSummary
-      ? "Tệp là bản tóm tắt CSV (mỗi sheet bắt đầu bằng dòng \"### Sheet:\") của một workbook Excel không khớp mẫu nhập liệu nào của ERP. docType chỉ được là other hoặc unreadable."
+      ? "Tệp là bản tóm tắt CSV (mỗi sheet bắt đầu bằng dòng \"### Sheet:\") của một workbook Excel không khớp mẫu nhập liệu nào của ERP. docType chỉ được là price_quote, other hoặc unreadable."
       : "",
     input.trimmed ? (input.excelSummary ? "Bản tóm tắt chỉ gồm phần đầu của workbook." : "Tệp chỉ gồm vài trang đầu của tài liệu gốc.") : "",
     "Nhiệm vụ: cho biết đây là loại tài liệu gì, thuộc dự án nào, chủ thể nào, đối tác là ai, rồi trả kết quả bằng công cụ StructuredOutput đúng schema.",
