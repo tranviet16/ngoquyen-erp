@@ -4,8 +4,10 @@
  *   1. module `vat-tu-ncc` đã mở và chủ có quyền tạo (như `createPriceQuote`); có dòng tạo vật tư mới thì thêm module
  *      `master-data` đã mở và chủ là admin đang hoạt động (như `createItem`). Chủ luôn là admin, mà admin được bỏ qua
  *      cổng phát hành trong `requireReleasedModuleRequest`, nên cổng phát hành được kiểm thẳng như khi ghi phiếu;
- *   2. NCC lấy từ lựa chọn chủ đã xác nhận (không từ client) và còn trong danh mục; vật tư có sẵn còn dùng;
- *   3. báo giá đang dùng cùng NCC × vật tư × ngày hiệu lực phải được tick (`quote:<id>`), tính lại dưới khóa NCC;
+ *   2. NCC lấy từ lựa chọn chủ đã xác nhận (không từ client) và còn trong danh mục; vật tư có sẵn còn dùng, và ĐVT in
+ *      khác ĐVT danh mục thì dòng phải có dấu đã đổi giá về ĐVT danh mục (`unitConfirmed`);
+ *   3. báo giá đang dùng cùng NCC × vật tư × ngày hiệu lực phải được tick (`quote:<id>`); tính lại dưới khóa NCC, có
+ *      trường hợp mới thì rollback và trả danh sách mới để tick (như ghi dự toán);
  * rồi tạo vật tư mới (`itemSchema`, loại vật liệu, mã `VTBG-0001`… tính trong transaction; trùng mã do ghi song song →
  * báo thử lại) và từng dòng báo giá (`priceQuoteSchema`). Ghi chú "Hộp tệp AI #<id>: <tên in> — giá in …, CK …%, …"
  * lấy chữ in từ kết quả đọc đã lưu, không từ client. Mọi lệnh ghi một dòng có audit tự động như đường nhập tay. Lỗi ở
@@ -25,19 +27,18 @@ import { toBusinessDateFromInput } from "@/lib/ledger/business-date";
 import { itemSchema } from "@/lib/master-data/schemas";
 import { lockSuppliers } from "@/lib/vat-tu-ncc/period-lock";
 import { priceQuoteSchema } from "@/lib/vat-tu-ncc/schemas";
-import { formatPlain, isIsoDate } from "./delivery-draft";
+import { formatPlain, isIsoDate, unitMismatch } from "./delivery-draft";
 import { INBOX_NOTE_PREFIX } from "./delivery-duplicates";
 import { MAX_PRICE_QUOTE_LINES, priceQuoteExtractSchema } from "./extract/price-quote-extract-schema";
 import { HANDOFF_STALE, ITEM_GONE, withInboxHandoff, type InboxTx } from "./handoff-tx";
 import {
   buildPriceQuoteDraft, MAX_NEW_ITEM_NAME, MAX_NEW_ITEM_UNIT, MAX_QUOTE_PRICE, newItemKey, parseQuoteLine, QUOTE_VAT_RATES,
-  type QuoteDraftLine, type QuoteVatChoice,
+  unitMismatchProblem, type QuoteDraftLine, type QuoteVatChoice,
 } from "./price-quote-draft";
 import { findQuoteDuplicates, type QuoteDuplicate, type QuoteDuplicateQuery } from "./price-quote-duplicates";
 
 export const PRICE_QUOTE_MODULE_CLOSED = "Module Vật tư – NCC chưa mở — bật module đó trước khi ghi báo giá";
 export const MASTER_DATA_MODULE_CLOSED = "Module Dữ liệu nền tảng chưa mở — chọn vật tư có sẵn, hoặc bật module đó trước khi tạo vật tư mới";
-export const QUOTE_DUPLICATES_CHANGED = "Báo giá cùng ngày vừa thay đổi — kiểm tra lại và tick xác nhận";
 export const ITEM_CODE_TAKEN = "Mã vật tư mới vừa được dùng ở nơi khác — bấm ghi lại để thử lại";
 const SUPPLIER_GONE = "NCC đã chọn không còn trong danh mục — bỏ tệp rồi tải lại";
 const ITEMS_GONE = "Có vật tư không còn trong danh mục — tải lại trang rồi chọn lại";
@@ -48,7 +49,12 @@ export const QUOTE_ITEM_CODE_PREFIX = "VTBG-";
 const MAX_NOTE_NAME = 150;
 
 const itemChoiceSchema = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("existing"), itemId: z.number({ error: "Chưa chọn vật tư" }).int().positive("Chưa chọn vật tư") }).strict(),
+  z.object({
+    mode: z.literal("existing"),
+    itemId: z.number({ error: "Chưa chọn vật tư" }).int().positive("Chưa chọn vật tư"),
+    /** Chủ đã đổi giá ghi về ĐVT của vật tư khi ĐVT in khác (server kiểm lại với ĐVT danh mục). */
+    unitConfirmed: z.boolean(),
+  }).strict(),
   z.object({
     mode: z.literal("new"),
     name: z.string({ error: "Thiếu tên vật tư mới" }).trim().min(1, "Thiếu tên vật tư mới").max(MAX_NEW_ITEM_NAME, `Tên vật tư tối đa ${MAX_NEW_ITEM_NAME} ký tự`),
@@ -124,10 +130,30 @@ async function assertSupplierActive(client: Pick<InboxTx, "supplier">, supplierI
   if (!supplier) throw new Error(SUPPLIER_GONE);
 }
 
-async function assertItemsActive(client: Pick<InboxTx, "item">, itemIds: readonly number[]): Promise<void> {
-  const ids = [...new Set(itemIds)];
+type ExistingLine = { lineIndex: number; itemId: number; unitConfirmed: boolean };
+
+/**
+ * Vật tư có sẵn của các dòng phải còn dùng; ĐVT in khác ĐVT danh mục (như phiếu giao hàng, `unitMismatch`) thì dòng phải
+ * có dấu đã đổi giá về ĐVT danh mục — không thì giá theo ĐVT in (vd. kg) bị ghi thành giá theo ĐVT danh mục (tấn).
+ */
+async function assertExistingItems(client: Pick<InboxTx, "item">, lines: readonly ExistingLine[], printed: readonly QuoteDraftLine[]): Promise<void> {
+  const ids = [...new Set(lines.map((l) => l.itemId))];
   if (ids.length === 0) return;
-  if ((await client.item.count({ where: { id: { in: ids }, deletedAt: null } })) !== ids.length) throw new Error(ITEMS_GONE);
+  const items = await client.item.findMany({ where: { id: { in: ids }, deletedAt: null }, select: { id: true, unit: true } });
+  if (items.length !== ids.length) throw new Error(ITEMS_GONE);
+  const unitOf = new Map(items.map((i) => [i.id, i.unit]));
+  for (const l of lines) {
+    const unit = unitOf.get(l.itemId)!;
+    const printedUnit = printed[l.lineIndex].printedUnit;
+    if (unitMismatch(printedUnit, { unit }) && !l.unitConfirmed) throw new Error(`Dòng ${l.lineIndex + 1}: ${unitMismatchProblem(printedUnit, unit)}`);
+  }
+}
+
+/** Dưới khóa NCC: báo giá cùng ngày mới xuất hiện cần tick — rollback khung bàn giao, trả danh sách mới cho người duyệt. */
+class QuoteNeedsConfirmation extends Error {
+  constructor(readonly duplicates: QuoteDuplicate[]) {
+    super("Báo giá cùng ngày vừa thay đổi — kiểm tra lại và tick xác nhận");
+  }
 }
 
 /** Mã tiếp theo của vật tư tạo từ báo giá (tính cả vật tư đã xóa, để mã cũ không bị dùng lại). */
@@ -164,10 +190,12 @@ export async function commitPriceQuoteItem(itemId: number, ownerId: string, payl
   if (payload.lines.some((l) => l.lineIndex >= printed.length)) throw new Error("Có dòng không còn trong kết quả đọc — tải lại trang");
 
   const newLines = payload.lines.flatMap((l) => (l.item.mode === "new" ? [{ lineIndex: l.lineIndex, name: l.item.name, unit: l.item.unit }] : []));
-  const existingLines = payload.lines.flatMap((l) => (l.item.mode === "existing" ? [{ lineIndex: l.lineIndex, itemId: l.item.itemId }] : []));
+  const existingLines: ExistingLine[] = payload.lines.flatMap((l) => (
+    l.item.mode === "existing" ? [{ lineIndex: l.lineIndex, itemId: l.item.itemId, unitConfirmed: l.item.unitConfirmed }] : []
+  ));
   await assertCanRecord(ownerId, newLines.length > 0);
   await assertSupplierActive(prisma, supplierId);
-  await assertItemsActive(prisma, existingLines.map((l) => l.itemId));
+  await assertExistingItems(prisma, existingLines, printed);
 
   const effectiveFrom = toBusinessDateFromInput(payload.effectiveFrom);
   const query: QuoteDuplicateQuery = { supplierId, effectiveFrom, lines: existingLines };
@@ -177,15 +205,40 @@ export async function commitPriceQuoteItem(itemId: number, ownerId: string, payl
   const before = await findQuoteDuplicates(prisma, query);
   if (unacked(before)) return { committed: false, duplicates: before };
 
+  try {
+    return await recordQuotes(itemId, ownerId, item.confirmed as Prisma.InputJsonValue, {
+      supplierId, effectiveFrom, payload, printed, newLines, existingLines, query, unacked,
+    });
+  } catch (err) {
+    if (err instanceof QuoteNeedsConfirmation) return { committed: false, duplicates: err.duplicates };
+    throw err;
+  }
+}
+
+interface RecordArgs {
+  supplierId: number;
+  effectiveFrom: Date;
+  payload: PriceQuoteCommitPayload;
+  printed: readonly QuoteDraftLine[];
+  newLines: readonly { lineIndex: number; name: string; unit: string }[];
+  existingLines: readonly ExistingLine[];
+  query: QuoteDuplicateQuery;
+  unacked: (list: QuoteDuplicate[]) => boolean;
+}
+
+/** Khung bàn giao: kiểm lại dưới khóa NCC, tạo vật tư mới rồi các dòng báo giá. */
+async function recordQuotes(itemId: number, ownerId: string, confirmed: Prisma.InputJsonValue, a: RecordArgs): Promise<PriceQuoteCommitResult> {
+  const { supplierId, effectiveFrom, payload, printed, newLines, existingLines, query } = a;
   const handoff = await withInboxHandoff(
-    { itemId, ownerId, expect: ["extracted"], kind: "price_quotes", confirmed: item.confirmed as Prisma.InputJsonValue },
+    { itemId, ownerId, expect: ["extracted"], kind: "price_quotes", confirmed },
     async (tx, row) => {
       // NCC đọc trước khung phải khớp lựa chọn trên dòng đã khóa.
       if (priceQuoteSupplierOf(row.confirmed) !== supplierId) throw new Error(HANDOFF_STALE);
       await lockSuppliers(tx, [supplierId]);
       await assertSupplierActive(tx, supplierId);
-      await assertItemsActive(tx, existingLines.map((l) => l.itemId));
-      if (unacked(await findQuoteDuplicates(tx, query))) throw new Error(QUOTE_DUPLICATES_CHANGED);
+      await assertExistingItems(tx, existingLines, printed);
+      const duplicates = await findQuoteDuplicates(tx, query);
+      if (a.unacked(duplicates)) throw new QuoteNeedsConfirmation(duplicates);
 
       const itemOfLine = new Map(existingLines.map((l) => [l.lineIndex, l.itemId]));
       const createdItemIds: number[] = [];

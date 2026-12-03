@@ -11,7 +11,7 @@ const payload = (over: Record<string, unknown> = {}) => ({
   effectiveFrom: "2026-11-23",
   vat: { included: true, rate: 8 },
   lines: [
-    { lineIndex: 0, unitPrice: "72242", item: { mode: "existing", itemId: 5 } },
+    { lineIndex: 0, unitPrice: "72242", item: { mode: "existing", itemId: 5, unitConfirmed: false } },
     { lineIndex: 21, unitPrice: "14178", item: { mode: "new", name: " Thanh ty treo 8 ", unit: "m" } },
   ],
   acks: [] as string[],
@@ -55,13 +55,17 @@ describe("priceQuoteCommitSchema", () => {
     expect(firstIssue(payload({ lines: [] }))).toEqual({ path: ["lines"], message: "Chọn ít nhất một dòng để ghi" });
     expect(firstIssue(withLine({ item: { mode: "new", name: "  ", unit: "m" } }))?.message).toBe("Thiếu tên vật tư mới");
     expect(firstIssue(withLine({ item: { mode: "new", name: "Ống", unit: "" } }))?.message).toBe("Thiếu ĐVT vật tư mới");
-    expect(firstIssue(withLine({ item: { mode: "existing", itemId: null } }))?.message).toBe("Chưa chọn vật tư");
+    expect(firstIssue(withLine({ item: { mode: "existing", itemId: null, unitConfirmed: false } }))?.message).toBe("Chưa chọn vật tư");
     expect(priceQuoteCommitSchema.safeParse(withLine({ item: { mode: "new", name: "Ống", unit: "m", code: "X" } })).success).toBe(false);
+    // Vật tư có sẵn luôn mang dấu đã đổi ĐVT (server so với ĐVT danh mục).
+    expect(priceQuoteCommitSchema.safeParse(withLine({ item: { mode: "existing", itemId: 5 } })).success).toBe(false);
+    expect(priceQuoteCommitSchema.safeParse(withLine({ item: { mode: "existing", itemId: 5, unitConfirmed: true } })).success).toBe(true);
   });
 
   it("dòng gửi hai lần, hai dòng tạo cùng vật tư mới, hai dòng gán cùng vật tư bị từ chối", () => {
     const line = payload().lines[0];
-    expect(firstIssue(payload({ lines: [line, { ...line, item: { mode: "existing", itemId: 6 } }] }))?.message).toBe("Dòng 1 bị gửi hai lần — tải lại trang");
+    expect(firstIssue(payload({ lines: [line, { ...line, item: { mode: "existing", itemId: 6, unitConfirmed: false } }] }))?.message)
+      .toBe("Dòng 1 bị gửi hai lần — tải lại trang");
     const twoNew = payload({
       lines: [
         { lineIndex: 2, unitPrice: "1", item: { mode: "new", name: "Ống PPR ĐK 25", unit: "m" } },

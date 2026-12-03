@@ -166,9 +166,28 @@ export async function queueDetailRead(itemId: number, ownerId: string): Promise<
     changedMessage: "Tệp vừa đổi trạng thái — tải lại trang",
     audit: () => writeAuditLog({
       tableName: INBOX_TABLE, recordId: String(item.id), action: "ai_read_request", userId: ownerId,
-      after: { job, stage: "extract", docType: reader.docType, attemptsBefore, attemptsAfter: attemptsBefore + 1 },
+      after: {
+        job, stage: "extract", docType: reader.docType, attemptsBefore, attemptsAfter: attemptsBefore + 1,
+        // Bản CSV của Excel gửi đi có bị cắt không — ghi một lần ở đây, trang duyệt đọc lại (`excelDetailTruncated`).
+        ...(context.excel ? { excelTruncated: context.truncated } : {}),
+      },
     }),
     refund: () => refundRead(item.id, "extract", now, { userId: ownerId, job, reason: "queue_failed" }),
   });
   return { job };
+}
+
+/**
+ * Bản CSV của Excel gửi cho lần đọc chi tiết gần nhất có bị cắt không, theo audit `ai_read_request` ghi lúc xếp việc
+ * (không đọc lại workbook). `null` khi không có lần xếp việc nào ghi điều này.
+ */
+export async function excelDetailTruncated(itemId: number): Promise<boolean | null> {
+  const last = await prisma.auditLog.findFirst({
+    where: { tableName: INBOX_TABLE, recordId: String(itemId), action: "ai_read_request", afterJson: { path: ["stage"], equals: "extract" } },
+    orderBy: { createdAt: "desc" },
+    select: { afterJson: true },
+  });
+  const after = last?.afterJson;
+  const flag = after && typeof after === "object" && !Array.isArray(after) ? (after as Record<string, unknown>).excelTruncated : undefined;
+  return typeof flag === "boolean" ? flag : null;
 }

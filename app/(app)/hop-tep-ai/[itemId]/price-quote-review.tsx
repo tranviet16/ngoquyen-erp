@@ -48,10 +48,6 @@ export function PriceQuoteReview({ model }: { model: PriceQuoteReviewModel }) {
     [model.items],
   );
   const itemById = useMemo(() => new Map(model.items.map((i) => [i.id, i])), [model.items]);
-  const suggested = useMemo(
-    () => new Map(draft.lines.map((l) => [l.index, l.item.mode === "existing" ? l.item.itemId : null])),
-    [draft.lines],
-  );
 
   const vat: QuoteVatChoice | null = vatMode === "excluded" ? { included: false }
     : vatMode === "included" && vatRate !== "" ? { included: true, rate: Number(vatRate) as QuoteVatRate } : null;
@@ -61,7 +57,9 @@ export function PriceQuoteReview({ model }: { model: PriceQuoteReviewModel }) {
     setAcks(new Set());
   };
   const updateLine = (index: number, patch: Partial<QuoteDraftLine>) => {
-    setLines((all) => all.map((l) => (l.index === index ? { ...l, ...patch } : l)));
+    // Đổi vật tư thì phải xác nhận lại ĐVT.
+    const next = "item" in patch ? { unitConfirmed: false, ...patch } : patch;
+    setLines((all) => all.map((l) => (l.index === index ? { ...l, ...next } : l)));
     if ("item" in patch || "include" in patch) invalidateDuplicates();
   };
   const includeAll = (include: boolean) => {
@@ -70,6 +68,18 @@ export function PriceQuoteReview({ model }: { model: PriceQuoteReviewModel }) {
   };
 
   const included = lines.filter((l) => l.include);
+  // Ô ở đầu cột Vật tư: tick = mọi dòng đang ghi mà chưa chọn vật tư thành "Tạo vật tư mới"; bỏ tick = mọi dòng đang
+  // "Tạo vật tư mới" về chưa chọn. Dòng có vật tư giống tên không bao giờ tự thành tạo mới.
+  const unchosen = included.filter((l) => l.item.mode === "existing" && l.item.itemId === null);
+  const creating = included.filter((l) => l.item.mode === "new");
+  const setNewForUnchosen = (create: boolean) => {
+    const targets = new Set((create ? unchosen : creating).map((l) => l.index));
+    setLines((all) => all.map((l) => (!targets.has(l.index) ? l : {
+      ...l, unitConfirmed: false,
+      item: create ? { mode: "new", name: l.printedName, unit: l.printedUnit } : { mode: "existing", itemId: null },
+    })));
+    invalidateDuplicates();
+  };
   const problems: string[] = [];
   if (!effectiveFrom) problems.push("chọn ngày hiệu lực");
   if (vatMode === "") problems.push("chọn giá in đã gồm VAT hay chưa");
@@ -101,7 +111,7 @@ export function PriceQuoteReview({ model }: { model: PriceQuoteReviewModel }) {
         lineIndex: l.index,
         unitPrice: String(quotePriceValue(l, vat)),
         item: l.item.mode === "existing"
-          ? { mode: "existing" as const, itemId: l.item.itemId }
+          ? { mode: "existing" as const, itemId: l.item.itemId, unitConfirmed: l.unitConfirmed }
           : { mode: "new" as const, name: l.item.name.trim(), unit: l.item.unit.trim() },
       })),
       acks: [...acks],
@@ -193,14 +203,24 @@ export function PriceQuoteReview({ model }: { model: PriceQuoteReviewModel }) {
               <th className={`${cell} text-right`}>Giá in</th>
               <th className={`${cell} text-right`}>%CK</th>
               <th className={`${cell} w-36`}>Giá ghi (trước VAT)</th>
-              <th className={`${cell} w-80`}>Vật tư</th>
+              <th className={`${cell} w-80`}>
+                <div>Vật tư</div>
+                {(unchosen.length > 0 || creating.length > 0) && (
+                  <label className="mt-0.5 flex items-center gap-1.5 text-xs font-normal">
+                    <input
+                      type="checkbox" checked={unchosen.length === 0 && creating.length > 0}
+                      onChange={(e) => setNewForUnchosen(e.target.checked)}
+                    />
+                    <span>Tạo vật tư mới cho dòng chưa chọn{unchosen.length > 0 ? ` (${unchosen.length})` : ""}</span>
+                  </label>
+                )}
+              </th>
             </tr>
           </thead>
           <tbody>
             {lines.map((l) => (
               <PriceQuoteLineRow
-                key={l.index} line={l} vat={vat} itemOptions={itemOptions} itemById={itemById}
-                suggestedItemId={suggested.get(l.index) ?? null} duplicate={duplicateLines.has(l.index)}
+                key={l.index} line={l} vat={vat} itemOptions={itemOptions} itemById={itemById} duplicate={duplicateLines.has(l.index)}
                 onChange={(patch) => updateLine(l.index, patch)}
               />
             ))}
@@ -208,9 +228,10 @@ export function PriceQuoteReview({ model }: { model: PriceQuoteReviewModel }) {
         </table>
       </div>
       <p className="text-xs text-muted-foreground">
-        Bỏ tick ở cột đầu để không ghi dòng đó. Giá ghi gõ kiểu Việt Nam, đồng nguyên (72.242). Dòng chưa có vật tư trong danh mục:
-        tick <span className="font-medium">Tạo vật tư mới</span> (tên và ĐVT lấy từ báo giá, sửa được) — vật tư mới có mã VTBG-…,
-        xem ở <Link href="/master-data/items" className="underline" target="_blank">danh mục vật tư</Link>.
+        Bỏ tick ở cột đầu để không ghi dòng đó. Giá ghi gõ kiểu Việt Nam, đồng nguyên (72.242). Dòng có vật tư giống tên trong
+        danh mục để trống cho bạn chọn (nút «Giống tên»); dòng không có vật tư nào giống tên tick sẵn <span className="font-medium">Tạo
+        vật tư mới</span> (tên và ĐVT lấy từ báo giá, sửa được) — vật tư mới có mã VTBG-…, xem ở <Link href="/master-data/items"
+        className="underline" target="_blank">danh mục vật tư</Link>. Vật tư có sẵn khác ĐVT in: đổi giá ghi về ĐVT danh mục rồi tick xác nhận.
       </p>
 
       {duplicates && duplicates.length > 0 && (

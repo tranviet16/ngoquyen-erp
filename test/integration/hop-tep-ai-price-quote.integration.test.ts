@@ -56,12 +56,13 @@ import { commitPriceQuote, confirmInboxItem, keepAsSummary, listInboxItems, requ
 import { HANDOFF_STALE } from "@/lib/hop-tep-ai/handoff-tx";
 import { XLSX_MIME } from "@/lib/hop-tep-ai/inbox-types";
 import { MASTER_DATA_MODULE_CLOSED, PRICE_QUOTE_MODULE_CLOSED } from "@/lib/hop-tep-ai/price-quote-commit";
-import { getPriceQuoteReview } from "@/lib/hop-tep-ai/price-quote-review-data";
+import { getPriceQuoteReview, SUPPLIER_GONE, type PriceQuoteReviewModel } from "@/lib/hop-tep-ai/price-quote-review-data";
 import { PRICE_QUOTE_PROMPT_VERSION } from "@/lib/hop-tep-ai/extract/price-quote-extract-prompt";
 import type { PriceQuoteExtraction } from "@/lib/hop-tep-ai/extract/price-quote-extract-schema";
+import { lockSuppliers } from "@/lib/vat-tu-ncc/period-lock";
 import {
   OK_STDOUT, OWNER, STAFF, as, classification, fileOf, inboxAudits, inboxRow, jobOf, makeProposed, pngBytes,
-  seedInboxWorld, upload, workerPublishes, type InboxWorld,
+  seedInboxWorld, upload, waitForAdvisoryWaiter, workerPublishes, type InboxWorld,
 } from "@/test/helpers/hop-tep-ai-world";
 
 const DATE = "2026-11-23";
@@ -101,7 +102,7 @@ const quotePayload = (pvc: number, over: Record<string, unknown> = {}) => ({
   effectiveFrom: DATE,
   vat: { included: true, rate: 8 },
   lines: [
-    { lineIndex: 0, unitPrice: "72242", item: { mode: "existing", itemId: pvc } },
+    { lineIndex: 0, unitPrice: "72242", item: { mode: "existing", itemId: pvc, unitConfirmed: false } },
     { lineIndex: 1, unitPrice: "14178", item: { mode: "new", name: "Thanh ty treo 8", unit: "m" } },
     { lineIndex: 2, unitPrice: "25344", item: { mode: "new", name: "Ống PPR ĐK 25 PN20", unit: "m" } },
     { lineIndex: 3, unitPrice: "574", item: { mode: "new", name: "Đầu bịt ren ĐK 21", unit: "Cái" } },
@@ -113,6 +114,12 @@ const quotePayload = (pvc: number, over: Record<string, unknown> = {}) => ({
 const quotes = (w: InboxWorld) => prisma.supplierPriceQuote.findMany({ where: { supplierId: w.s1, deletedAt: null }, orderBy: { id: "asc" } });
 const quoteItems = () => prisma.item.findMany({ where: { code: { startsWith: "VTBG-" } }, orderBy: { code: "asc" } });
 const queueDir = (job: string) => join(h.spool, "queue", job);
+
+async function reviewOf(id: number): Promise<PriceQuoteReviewModel> {
+  const review = await getPriceQuoteReview(id);
+  if (review === null || review === SUPPLIER_GONE) throw new Error(`không dựng được trang duyệt: ${review}`);
+  return review;
+}
 
 /** Ảnh báo giá đã qua phân loại, xác nhận (NCC s1, không dự án) và đọc chi tiết xong. */
 async function extractedQuote(w: InboxWorld, x: PriceQuoteExtraction = extraction()): Promise<number> {
@@ -149,6 +156,8 @@ describe("Hộp tệp AI — báo giá NCC (integration)", () => {
   });
 
   it("Excel không khớp mẫu: AI phân loại là báo giá NCC; xác nhận cần NCC, không cần dự án; đọc chi tiết gửi cả workbook", async () => {
+    // Vật tư giống tên nhưng khác ĐVT: dòng đó không được mặc định "Tạo vật tư mới".
+    const fitting = (await prisma.item.create({ data: { code: "VT-DB21", name: "Đầu bịt ren ĐK 21", unit: "Bộ", type: "material" } })).id;
     as(STAFF);
     const { id } = await upload(fileOf(quoteWorkbook(), "bao-gia.xlsx", XLSX_MIME));
     as(OWNER);
@@ -183,18 +192,78 @@ describe("Hộp tệp AI — báo giá NCC (integration)", () => {
     expect(csv).toContain("Đầu bịt ren ĐK 21 (52)");
     expect(csv).toContain("TỔNG CỘNG");
     expect(csv).toContain("Giá trên đã bao gồm VAT");
+    // Bản CSV có bị cắt không được ghi một lần lúc xếp việc; trang duyệt đọc lại từ đó, không đọc lại workbook.
+    expect((await inboxAudits(id, "ai_read_request")).map((a) => a.afterJson))
+      .toContainEqual(expect.objectContaining({ stage: "extract", job, excelTruncated: false }));
 
     workerPublishes(h.spool, job, OK_STDOUT(extraction()));
     expect(await syncInboxJobs()).toMatchObject({ ok: true, processed: 1 });
-    const review = await getPriceQuoteReview(id);
+    const review = await reviewOf(id);
     expect(review).toMatchObject({ supplier: { id: w.s1 }, excelTruncated: false, draft: { effectiveDate: DATE, vatIncluded: "yes", printedTotal: 38_151_339 } });
-    expect(review!.draft.lines.map((l) => l.item)).toEqual([
-      { mode: "existing", itemId: pvc },
-      { mode: "new", name: "Thanh ty treo 8", unit: "m" },
-      { mode: "new", name: "Ống PPR ĐK 25 PN20", unit: "m" },
-      { mode: "new", name: "Đầu bịt ren ĐK 21", unit: "Cái" },
+    expect(review.draft.warnings.some((w) => w.includes("Excel"))).toBe(false);
+    expect(review.draft.lines.map((l) => [l.item, l.candidates])).toEqual([
+      [{ mode: "existing", itemId: pvc }, [pvc]],
+      [{ mode: "new", name: "Thanh ty treo 8", unit: "m" }, []],
+      [{ mode: "new", name: "Ống PPR ĐK 25 PN20", unit: "m" }, []],
+      [{ mode: "existing", itemId: null }, [fitting]],
     ]);
   });
+
+  it("vật tư có sẵn khác ĐVT in: server chặn tới khi tick đã đổi giá về ĐVT danh mục", async () => {
+    const fitting = (await prisma.item.create({ data: { code: "VT-DB21", name: "Đầu bịt ren ĐK 21", unit: "Bộ", type: "material" } })).id;
+    const id = await extractedQuote(w);
+    const line = { lineIndex: 3, unitPrice: "6000", item: { mode: "existing", itemId: fitting, unitConfirmed: false } };
+    expect(await commitPriceQuote(id, quotePayload(pvc, { lines: [line] })))
+      .toEqual({ ok: false, message: "Dòng 4: ĐVT in «Cái» khác ĐVT danh mục «Bộ» — đổi giá ghi về giá theo «Bộ» rồi tick xác nhận" });
+    expect(await quotes(w)).toHaveLength(0);
+    expect(await inboxRow(id)).toMatchObject({ status: "extracted", handoff: null });
+    // Dòng cùng ĐVT với vật tư có sẵn không cần tick.
+    const sameUnit = { lineIndex: 0, unitPrice: "72242", item: { mode: "existing", itemId: pvc, unitConfirmed: false } };
+    const confirmed = { ...line, item: { ...line.item, unitConfirmed: true } };
+    expect(await commitPriceQuote(id, quotePayload(pvc, { lines: [sameUnit, confirmed] }))).toMatchObject({ ok: true, committed: true });
+    expect((await quotes(w)).map((q) => [q.itemId, q.unitPrice.toString()])).toEqual([[pvc, "72242"], [fitting, "6000"]]);
+  });
+
+  it("NCC bị xóa sau khi xác nhận: trang duyệt báo rõ thay vì hiện form; ghi bị từ chối", async () => {
+    const id = await extractedQuote(w);
+    await prisma.supplier.update({ where: { id: w.s1 }, data: { deletedAt: new Date() } });
+    expect(await getPriceQuoteReview(id)).toBe(SUPPLIER_GONE);
+    expect(await commitPriceQuote(id, quotePayload(pvc))).toEqual({ ok: false, message: "NCC đã chọn không còn trong danh mục — bỏ tệp rồi tải lại" });
+    expect(await quotes(w)).toHaveLength(0);
+  });
+
+  it("báo giá cùng ngày ghi chen dưới khóa NCC: trả danh sách mới để tick, không ghi gì; tick rồi thì ghi được", async () => {
+    const id = await extractedQuote(w);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let holding!: () => void;
+    const held = new Promise<void>((r) => { holding = r; });
+    // Một lần nhập tay giữ khóa NCC và ghi báo giá cùng ngày (chưa commit) trong lúc hộp tệp đang ghi.
+    const manual = prisma.$transaction(async (tx) => {
+      await lockSuppliers(tx, [w.s1]);
+      const created = await tx.supplierPriceQuote.create({
+        data: { supplierId: w.s1, itemId: pvc, unitPrice: 70_000, effectiveFrom: new Date(`${DATE}T00:00:00Z`) },
+      });
+      holding();
+      await gate;
+      return created.id;
+    }, { timeout: 30_000 });
+    await held;
+    const commit = commitPriceQuote(id, quotePayload(pvc));
+    await waitForAdvisoryWaiter();
+    release();
+    const sameDay = await manual;
+    expect(await commit).toEqual({
+      ok: true, committed: false,
+      duplicates: [{ key: `quote:${sameDay}`, quoteId: sameDay, itemId: pvc, lineIndexes: [0], unitPrice: "70000", note: null }],
+    });
+    expect(await quoteItems()).toHaveLength(0);
+    expect(await quotes(w)).toHaveLength(1);
+    expect(await inboxRow(id)).toMatchObject({ status: "extracted", handoff: null });
+
+    expect(await commitPriceQuote(id, quotePayload(pvc, { acks: [`quote:${sameDay}`] }))).toMatchObject({ ok: true, committed: true });
+    expect(await quotes(w)).toHaveLength(5);
+  }, 60_000);
 
   it("ghi: vật tư có sẵn + vật tư mới VTBG-…, giá trước VAT sau CK, ngày hiệu lực, ghi chú, audit, bàn giao price_quotes", async () => {
     const id = await extractedQuote(w);

@@ -5,7 +5,9 @@ import { classifySchema } from "../classify-schema";
 import {
   MAX_PRICE_QUOTE_LINES, PRICE_QUOTE_EXTRACT_JSON_SCHEMA, priceQuoteExtractSchema, type PriceQuoteExtraction,
 } from "../extract/price-quote-extract-schema";
-import { buildPriceQuotePrompt, PRICE_QUOTE_PROMPT_VERSION, PRICE_QUOTE_READER } from "../extract/price-quote-extract-prompt";
+import {
+  buildPriceQuotePrompt, PRICE_QUOTE_PROMPT_VERSION, PRICE_QUOTE_READER, TOO_MANY_LINES_WARNING,
+} from "../extract/price-quote-extract-prompt";
 
 const line = {
   name: "Ống PVC Đk 110 class 1", unit: "m", quantity: "360", unitPrice: "95,148", amount: "34,253,280",
@@ -57,6 +59,10 @@ describe("prompt đọc chi tiết báo giá", () => {
     expect(pdf).toContain("không bao giờ tự đặt chiết khấu");
     expect(pdf).toContain("dòng cộng / tổng, dòng thuế");
     expect(pdf).not.toContain("### Sheet:");
+    // Kết quả quá 300 dòng không qua được schema (mất một lượt đọc): dừng ở dòng 300 và báo.
+    expect(pdf).toContain("Chép tối đa 300 dòng sản phẩm");
+    expect(pdf).toContain(`thêm vào warnings câu "${TOO_MANY_LINES_WARNING}"`);
+    expect(TOO_MANY_LINES_WARNING).toBe("Báo giá có nhiều hơn 300 dòng — chỉ chép 300 dòng đầu");
     const excel = buildPriceQuotePrompt("tai-lieu.csv", { excel: true, truncated: true });
     expect(excel).toContain("### Sheet:");
     expect(excel).toContain("chỉ gồm phần đầu của workbook");

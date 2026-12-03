@@ -17,7 +17,7 @@ import { getAcceptanceReview } from "@/lib/hop-tep-ai/acceptance-review-data";
 import { AcceptanceReview } from "./acceptance-review";
 import { getEstimateReview } from "@/lib/hop-tep-ai/estimate-review-data";
 import { EstimateReview } from "./estimate-review";
-import { getPriceQuoteReview } from "@/lib/hop-tep-ai/price-quote-review-data";
+import { getPriceQuoteReview, SUPPLIER_GONE } from "@/lib/hop-tep-ai/price-quote-review-data";
 import { PriceQuoteReview } from "./price-quote-review";
 import { ProposalFacts } from "./proposal-facts";
 
@@ -112,6 +112,18 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
       );
     }
     const quote = await getPriceQuoteReview(card.id);
+    if (quote === SUPPLIER_GONE) {
+      return (
+        <div className="space-y-3">
+          <p className="text-sm text-amber-800">
+            NCC đã chọn cho báo giá này đã bị xóa khỏi danh mục nên không ghi được vào Báo giá. Giữ tệp dạng chỉ tóm tắt, hoặc
+            bấm <span className="font-medium">Bỏ</span> ở danh sách rồi tải tệp lên lại và chọn đúng NCC.
+          </p>
+          <KeepSummaryButton itemId={card.id} />
+          {card.proposal && <ProposalFacts proposal={card.proposal} />}
+        </div>
+      );
+    }
     if (quote) {
       return (
         <div className="space-y-3">

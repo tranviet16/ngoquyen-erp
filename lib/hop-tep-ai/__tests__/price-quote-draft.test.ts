@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import type { CatalogItem } from "../delivery-draft";
 import type { PriceQuoteExtractLine, PriceQuoteExtraction } from "../extract/price-quote-extract-schema";
 import {
-  buildPriceQuoteDraft, computedQuotePrice, parseQuoteDate, preVatUnitPrice, quoteLineProblems, quoteLineWarnings, quotePriceText,
-  quotePriceValue, quoteTotalWarning, repeatedItemProblems, suggestQuoteItem, type QuoteDraftLine, type QuoteVatChoice,
+  buildPriceQuoteDraft, computedQuotePrice, parseQuoteDate, preVatUnitPrice, quoteItemCandidates, quoteLineProblems, quoteLineWarnings,
+  quotePriceText, quotePriceValue, quoteTotalWarning, repeatedItemProblems, type QuoteDraftLine, type QuoteVatChoice,
 } from "../price-quote-draft";
 
 const row = (
@@ -78,12 +78,43 @@ describe("buildPriceQuoteDraft — báo giá Excel viết số kiểu Anh", () =
     expect(quoteTotalWarning(draft.lines, 38_151_400)).toBe("Tổng sau chiết khấu các dòng 38.151.339 khác tổng in 38.151.400");
   });
 
-  it("gợi ý vật tư khi trùng tên và ĐVT; không thì mặc định tạo vật tư mới với tên, ĐVT in", () => {
-    expect(draft.lines[0].item).toEqual({ mode: "existing", itemId: 1 });
-    expect(draft.lines[3].item).toEqual({ mode: "existing", itemId: 2 });
-    expect(draft.lines[1].item).toEqual({ mode: "new", name: "Thanh ty treo 8", unit: "m" });
+  it("chọn sẵn vật tư giống tên và cùng ĐVT; không có vật tư nào giống tên thì mặc định tạo vật tư mới với tên, ĐVT in", () => {
+    expect(draft.lines[0]).toMatchObject({ item: { mode: "existing", itemId: 1 }, candidates: [1], unitConfirmed: false });
+    expect(draft.lines[3]).toMatchObject({ item: { mode: "existing", itemId: 2 }, candidates: [2] });
+    expect(draft.lines[1]).toMatchObject({ item: { mode: "new", name: "Thanh ty treo 8", unit: "m" }, candidates: [] });
     expect(draft.lines.every((l) => l.include && l.priceEdit === null)).toBe(true);
     expect(draft.lines.map((l) => l.index)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("có vật tư giống tên mà khác ĐVT (hoặc nhiều vật tư cùng ĐVT): dòng để trống cho chủ chọn, không mặc định tạo mới", () => {
+    const kg: CatalogItem[] = [{ id: 7, code: "VT-7", name: "Thanh ty treo 8", unit: "kg" }];
+    const d = buildPriceQuoteDraft(extraction(), kg);
+    expect(d.lines[1]).toMatchObject({ item: { mode: "existing", itemId: null }, candidates: [7] });
+    expect(quoteLineProblems(d.lines[1], VAT8, new Map(kg.map((i) => [i.id, i])))).toEqual(["chưa chọn vật tư (hoặc tick Tạo vật tư mới)"]);
+  });
+
+  it(`kết quả đủ ${300} dòng: cảnh báo báo giá có thể dài hơn`, () => {
+    const full = buildPriceQuoteDraft(extraction({ lines: Array.from({ length: 300 }, () => REAL_LINES[1]), total: null }), []);
+    expect(full.warnings.at(-1)).toBe("AI chép tối đa 300 dòng — báo giá có thể dài hơn; nhập tay các dòng sau ở trang Báo giá của NCC.");
+    expect(draft.warnings.some((w) => w.includes("tối đa 300 dòng"))).toBe(false);
+  });
+});
+
+describe("ĐVT in khác ĐVT của vật tư có sẵn", () => {
+  const ton: CatalogItem = { id: 9, code: "TH-1", name: "Thép D10", unit: "tấn" };
+  const tonMap = new Map([[ton.id, ton]]);
+  const perKg = lineOf({ printedUnit: "kg", item: { mode: "existing", itemId: ton.id } });
+
+  it("chặn cho tới khi chủ đổi giá ghi về ĐVT danh mục và tick xác nhận", () => {
+    expect(quoteLineProblems(perKg, VAT8, tonMap)).toEqual(["ĐVT in «kg» khác ĐVT danh mục «tấn» — đổi giá ghi về giá theo «tấn» rồi tick xác nhận"]);
+    expect(quoteLineProblems({ ...perKg, unitConfirmed: true, priceEdit: "15.000.000" }, VAT8, tonMap)).toEqual([]);
+  });
+
+  it("cách viết khác của cùng ĐVT (m³ / m3 / khối, Cái / cái) không bị chặn", () => {
+    const m3: CatalogItem = { id: 10, code: "C-1", name: "Cát vàng", unit: "m3" };
+    expect(quoteLineProblems(lineOf({ printedUnit: "khối", item: { mode: "existing", itemId: 10 } }), VAT8, new Map([[10, m3]]))).toEqual([]);
+    expect(quoteLineProblems(lineOf({ printedUnit: "m³", item: { mode: "existing", itemId: 10 } }), VAT8, new Map([[10, m3]]))).toEqual([]);
+    expect(quoteLineProblems(lineOf({ printedUnit: "", item: { mode: "existing", itemId: 9 } }), VAT8, tonMap)).toEqual([]);
   });
 });
 
@@ -165,17 +196,19 @@ describe("cảnh báo và lỗi của dòng", () => {
   });
 });
 
-describe("suggestQuoteItem", () => {
-  it("so tên bỏ dấu, không phân biệt hoa thường, gộp khoảng trắng; ĐVT không phân biệt hoa thường", () => {
-    expect(suggestQuoteItem("ỐNG  pvc ĐK 110 CLASS 1", "M", items)).toBe(1);
-    expect(suggestQuoteItem("Ong PVC Dk 110 class 1", "m", items)).toBe(1);
-    expect(suggestQuoteItem("Đầu bịt ren ĐK 21", "Cái", items)).toBe(2);
+describe("quoteItemCandidates", () => {
+  it("so tên bỏ dấu, dấu câu, hoa thường, khoảng trắng; ĐVT theo cách viết tương đương; chọn sẵn khi đúng một vật tư cùng ĐVT", () => {
+    expect(quoteItemCandidates("ỐNG  pvc ĐK 110 CLASS 1", "M", items)).toEqual({ suggested: 1, candidates: [1] });
+    expect(quoteItemCandidates("Ong PVC Dk-110, class 1", "mét", items)).toEqual({ suggested: 1, candidates: [1] });
+    expect(quoteItemCandidates("Đầu bịt ren ĐK 21", "Cái", items)).toEqual({ suggested: 2, candidates: [2] });
   });
 
-  it("khác ĐVT, khớp nhiều vật tư hoặc tên trống thì không gợi ý", () => {
-    expect(suggestQuoteItem("Ống PVC Đk 110 class 1", "cây", items)).toBeNull();
-    expect(suggestQuoteItem("Ống PVC Đk 110 class 1", "m", [...items, { id: 3, code: "VT-3", name: "ống pvc đk 110 class 1", unit: "M" }])).toBeNull();
-    expect(suggestQuoteItem("", "m", items)).toBeNull();
+  it("khác ĐVT hoặc nhiều vật tư cùng ĐVT: chỉ gợi ý, không chọn sẵn; tên trống hay không giống: không gì cả", () => {
+    expect(quoteItemCandidates("Ống PVC Đk 110 class 1", "cây", items)).toEqual({ suggested: null, candidates: [1] });
+    const twin = [...items, { id: 3, code: "VT-3", name: "ống pvc đk 110 class 1", unit: "M" }];
+    expect(quoteItemCandidates("Ống PVC Đk 110 class 1", "m", twin)).toEqual({ suggested: null, candidates: [1, 3] });
+    expect(quoteItemCandidates("", "m", items)).toEqual({ suggested: null, candidates: [] });
+    expect(quoteItemCandidates("Ống PVC Đk 90", "m", items)).toEqual({ suggested: null, candidates: [] });
   });
 });
 

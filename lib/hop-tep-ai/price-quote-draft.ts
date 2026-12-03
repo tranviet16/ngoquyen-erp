@@ -8,16 +8,21 @@
  *   - giá ghi vào Báo giá là giá TRƯỚC VAT, sau chiết khấu: ĐG in × (1 − CK%) ÷ (1 + VAT%) khi giá in đã gồm VAT,
  *     ĐG in × (1 − CK%) khi chưa gồm; làm tròn nửa lên tới đồng, tính bằng số nguyên lớn (không lệch vì số thực).
  *     Phiếu ngày lưu giá trước VAT và trang Báo giá tự điền giá cho phiếu, nên giá đã gồm VAT sẽ bị tính thuế hai lần;
- *   - gợi ý vật tư: đúng một vật tư đang dùng trùng tên (bỏ dấu, không phân biệt hoa thường, gộp khoảng trắng) và trùng
- *     ĐVT (không phân biệt hoa thường) thì chọn sẵn; không thì mặc định "Tạo vật tư mới" với tên và ĐVT in;
+ *   - vật tư: vật tư đang dùng có tên giống tên in (`normVtName`: bỏ dấu, dấu câu, hoa thường, khoảng trắng) là vật tư
+ *     gợi ý. Đúng một vật tư gợi ý cùng ĐVT (`unitKey` của phiếu giao hàng: "m³" = "m3" = "khối") thì chọn sẵn; có vật
+ *     tư gợi ý mà không chọn được thì dòng chưa chọn gì (chủ chọn vật tư hoặc tick "Tạo vật tư mới"); không có vật tư
+ *     nào giống thì mặc định "Tạo vật tư mới" với tên và ĐVT in — tránh một cú bấm tạo hàng loạt vật tư trùng danh mục;
+ *   - vật tư có sẵn khác ĐVT in (như phiếu giao hàng, `unitMismatch`): chặn cho tới khi chủ đổi giá ghi về ĐVT danh
+ *     mục và tick xác nhận — không thì giá theo kg sẽ thành giá theo tấn;
  *   - ngày hiệu lực mặc định là ngày báo giá ("Ngày 23 tháng 11 năm 2026", dd/mm/yyyy, ISO); không đọc được thì chủ chọn.
  *
  * Module thuần, dùng được ở client và server.
  */
 
 import { foldVietnamese, parseNumberText, parseVatRate } from "@/lib/du-an/dt-hd-tt/invoice-pdf/parse-vn-number";
-import { normalizeRecordName } from "@/lib/master-data/name-match";
-import { formatPlain, parseSlipDate, type CatalogItem } from "./delivery-draft";
+import { normVtName } from "@/lib/text/norm-vt-name";
+import { formatPlain, parseSlipDate, unitKey, unitMismatch, type CatalogItem } from "./delivery-draft";
+import { MAX_PRICE_QUOTE_LINES } from "./extract/price-quote-extract-schema";
 import type { PriceQuoteExtractLine, PriceQuoteExtraction } from "./extract/price-quote-extract-schema";
 import { chooseNumberStyle, numberStyleWarning, toVnNumberText, unreadableCount, type NumberStyle, type NumberStyleScore } from "./number-style";
 
@@ -31,7 +36,10 @@ export const MAX_QUOTE_PRICE = 1e15;
 export const MAX_NEW_ITEM_NAME = 200;
 export const MAX_NEW_ITEM_UNIT = 30;
 
+/** Vật tư của dòng: có sẵn (`itemId` null = chưa chọn) hoặc tạo mới. */
 export type QuoteItemChoice = { mode: "existing"; itemId: number | null } | { mode: "new"; name: string; unit: string };
+/** Số vật tư gợi ý tối đa hiện dưới một dòng. */
+const MAX_CANDIDATES = 5;
 
 /** Một dòng đang sửa trên trang duyệt (số dạng chữ kiểu Việt Nam). */
 export interface QuoteDraftLine {
@@ -49,6 +57,10 @@ export interface QuoteDraftLine {
   amountAfterText: string;
   note: string;
   item: QuoteItemChoice;
+  /** Vật tư đang dùng có tên giống tên in (id), để chủ chọn nhanh; rỗng khi không có. */
+  candidates: number[];
+  /** Chủ đã đổi giá ghi về ĐVT của vật tư có sẵn khi ĐVT in khác (bỏ khi đổi vật tư). */
+  unitConfirmed: boolean;
   /** Giá ghi người duyệt gõ (kiểu Việt Nam); null = theo giá tính từ giá in, %CK và VAT. */
   priceEdit: string | null;
 }
@@ -137,20 +149,21 @@ function scoreLines(lines: readonly PriceQuoteExtractLine[], style: NumberStyle)
   return [unreadable, mismatched];
 }
 
-/** Khóa so ĐVT: không phân biệt hoa thường, gộp khoảng trắng. */
-const unitKey = (unit: string) => unit.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
-
 /** Khóa của một vật tư mới (tên chuẩn hóa + ĐVT) — hai dòng cùng khóa là cùng một vật tư. */
 export function newItemKey(name: string, unit: string): string {
-  return `${normalizeRecordName(name)}|${unitKey(unit)}`;
+  return `${normVtName(name)}|${unitKey(unit)}`;
 }
 
-/** Vật tư gợi ý: đúng một vật tư đang dùng trùng tên (chuẩn hóa) và trùng ĐVT; không thì null. */
-export function suggestQuoteItem(name: string, unit: string, items: readonly CatalogItem[]): number | null {
-  const key = newItemKey(name, unit);
-  if (!normalizeRecordName(name)) return null;
-  const matches = items.filter((i) => newItemKey(i.name, i.unit) === key);
-  return matches.length === 1 ? matches[0].id : null;
+/**
+ * Vật tư đang dùng có tên giống tên in (`normVtName` — rộng hơn `findSimilarNames` của phiếu giao hàng: bỏ cả dấu câu,
+ * tách số khỏi chữ). `suggested`: đúng một vật tư giống tên mà cùng ĐVT in; `candidates`: tối đa 5 vật tư giống tên.
+ */
+export function quoteItemCandidates(name: string, unit: string, items: readonly CatalogItem[]): { suggested: number | null; candidates: number[] } {
+  const key = normVtName(name);
+  if (!key) return { suggested: null, candidates: [] };
+  const similar = items.filter((i) => normVtName(i.name) === key);
+  const sameUnit = unit.trim() ? similar.filter((i) => unitKey(i.unit) === unitKey(unit)) : [];
+  return { suggested: sameUnit.length === 1 ? sameUnit[0].id : null, candidates: similar.slice(0, MAX_CANDIDATES).map((i) => i.id) };
 }
 
 /**
@@ -208,6 +221,14 @@ export function quotePriceValue(l: QuoteDraftLine, vat: QuoteVatChoice | null): 
   return ok(n) && n >= 0 && Number.isInteger(n) && n < MAX_QUOTE_PRICE ? n : null;
 }
 
+/**
+ * ĐVT in khác ĐVT của vật tư có sẵn: giá in là giá theo ĐVT in, mà báo giá ghi theo ĐVT danh mục — chủ phải đổi giá ghi
+ * rồi tick xác nhận (trang duyệt và server cùng câu).
+ */
+export function unitMismatchProblem(printedUnit: string, catalogUnit: string): string {
+  return `ĐVT in «${printedUnit}» khác ĐVT danh mục «${catalogUnit}» — đổi giá ghi về giá theo «${catalogUnit}» rồi tick xác nhận`;
+}
+
 /** Lý do chặn ghi của một dòng đã tick (rỗng = ghi được). `vat` null: chưa chọn VAT — trang báo một lần, không báo từng dòng. */
 export function quoteLineProblems(l: QuoteDraftLine, vat: QuoteVatChoice | null, items: ReadonlyMap<number, CatalogItem>): string[] {
   const problems: string[] = [];
@@ -220,8 +241,10 @@ export function quoteLineProblems(l: QuoteDraftLine, vat: QuoteVatChoice | null,
   else if (!Number.isInteger(price)) problems.push("giá ghi làm tròn tới đồng");
   else if (price >= MAX_QUOTE_PRICE) problems.push("giá ghi quá lớn");
   if (l.item.mode === "existing") {
+    const item = l.item.itemId !== null ? items.get(l.item.itemId) : undefined;
     if (l.item.itemId === null) problems.push("chưa chọn vật tư (hoặc tick Tạo vật tư mới)");
-    else if (!items.has(l.item.itemId)) problems.push("vật tư không còn trong danh mục");
+    else if (!item) problems.push("vật tư không còn trong danh mục");
+    else if (unitMismatch(l.printedUnit, item) && !l.unitConfirmed) problems.push(unitMismatchProblem(l.printedUnit, item.unit));
   } else {
     if (!l.item.name.trim()) problems.push("thiếu tên vật tư mới");
     else if (l.item.name.trim().length > MAX_NEW_ITEM_NAME) problems.push(`tên vật tư tối đa ${MAX_NEW_ITEM_NAME} ký tự`);
@@ -301,6 +324,9 @@ export function buildPriceQuoteDraft(x: PriceQuoteExtraction, items: readonly Ca
   const vatRate = rate !== null && rate !== "invalid" && rate.kind === "pct" && (QUOTE_VAT_RATES as readonly number[]).includes(rate.pct)
     ? (rate.pct as QuoteVatRate) : null;
   if (x.vatRate?.trim() && vatRate === null) warnings.push(`Thuế suất in «${x.vatRate}» không thuộc 0 / 5 / 8 / 10 % — chọn thuế suất.`);
+  if (x.lines.length >= MAX_PRICE_QUOTE_LINES) {
+    warnings.push(`AI chép tối đa ${MAX_PRICE_QUOTE_LINES} dòng — báo giá có thể dài hơn; nhập tay các dòng sau ở trang Báo giá của NCC.`);
+  }
   return {
     effectiveDate: parsedDate === "invalid" ? null : parsedDate,
     dateText: x.quoteDate,
@@ -314,11 +340,13 @@ export function buildPriceQuoteDraft(x: PriceQuoteExtraction, items: readonly Ca
     lines: x.lines.map((l, index) => {
       const name = (l.name ?? "").trim();
       const unit = (l.unit ?? "").trim();
-      const suggested = suggestQuoteItem(name, unit, items);
+      const { suggested, candidates } = quoteItemCandidates(name, unit, items);
+      // Có vật tư giống tên mà không chọn sẵn được: để trống cho chủ chọn, không mặc định tạo vật tư mới (dễ trùng danh mục).
+      const item: QuoteItemChoice = suggested !== null ? { mode: "existing", itemId: suggested }
+        : candidates.length > 0 ? { mode: "existing", itemId: null } : { mode: "new", name, unit };
       return {
         index, include: true, printedName: name, printedUnit: unit, ...lineCells(l, style), note: (l.note ?? "").trim(),
-        item: suggested !== null ? { mode: "existing", itemId: suggested } : { mode: "new", name, unit },
-        priceEdit: null,
+        item, candidates, unitConfirmed: false, priceEdit: null,
       };
     }),
     warnings,
