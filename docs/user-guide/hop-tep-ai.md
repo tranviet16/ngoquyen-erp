@@ -118,27 +118,35 @@ Tệp **Chỉ tóm tắt** đã gắn dự án có nút **Lưu vào hồ sơ d�
 
 ## 4b. Chủ Doanh Nghiệp: Duyệt Phiếu Giao Hàng
 
-Khi máy đọc xong, trang của tệp hiện **trang duyệt phiếu**. NCC và dự án lấy theo lựa chọn lúc xác nhận, không sửa ở đây.
+Khi máy đọc xong, trang của tệp hiện **trang duyệt phiếu**. NCC và dự án lấy theo lựa chọn lúc xác nhận, không sửa ở đây. Trang này dùng cho cả phiếu giao hàng một ngày lẫn **bảng kê / biên bản đối chiếu công nợ** liệt kê hàng giao trong nhiều ngày (ví dụ "Biên bản đối chiếu công nợ từ 15/11 đến 23/11/2026").
 
-- **Ngày của phiếu, số phiếu, người nhận hàng:** điền sẵn từ phiếu, sửa được. Người nhận hàng được ghi vào cột **CB vật tư** của phiếu ngày.
+- **Ngày của phiếu, số phiếu, người nhận hàng:** điền sẵn từ phiếu, sửa được. Ngày của phiếu là **ngày của chứng từ**: dòng thuế GTGT ghi vào ngày này, và dòng nào không in ngày riêng thì lấy ngày này. Người nhận hàng được ghi vào cột **CB vật tư** của phiếu ngày.
+- **Cột Ngày (từng dòng):** mỗi dòng được ghi vào sổ phiếu ngày **đúng ngày ở cột Ngày**, sửa được. Hệ thống điền sẵn theo ô ngày in của dòng; bảng kê thường chỉ in ngày ở dòng đầu của mỗi ngày, nên ô trống lấy ngày của dòng trên (ví dụ dòng 1–3 ngày 15/11, dòng 4–6 ngày 17/11…); dòng đầu không in ngày thì lấy ngày của phiếu. Ngày in "15/11" (không có năm) lấy năm của phiếu. Dưới ô có ngày in ("In: 15/11") để so. Đổi ngày của phiếu thì các dòng đang lấy ngày của phiếu đổi theo; dòng đã có ngày riêng giữ nguyên. Dòng chưa có ngày bị chặn ghi; ngày dòng ở tương lai hoặc cách hôm nay hơn một năm có cảnh báo. Tệp đọc trước bản cập nhật này (AI chép ngày vào ghi chú dòng) được điền ngày dòng từ ngày trong ghi chú, kèm cảnh báo **"Ngày dòng … lấy từ ghi chú — kiểm lại"**.
 - **Từng dòng:** bên trái là chữ **như in** (tên, ĐVT). Chọn **vật tư trong danh mục** cho mỗi dòng; hệ thống chọn sẵn khi tên in trùng đúng một vật tư. AI không tạo vật tư mới: vật tư chưa có thì thêm ở **Danh mục → Vật tư** rồi tải lại trang (bản đang sửa sẽ mất).
 - **SL, Đơn giá, Thành tiền:** luôn hiện và gõ kiểu Việt Nam (1.250.000; 12,5). Phiếu in số kiểu Anh (dấu phẩy ngăn nghìn, dấu chấm thập phân: "1,234.5", "320,000", "40.0") được đổi tự động sang kiểu Việt Nam ("1.234,5", "320.000", "40"), và trang hiện thông báo **"Số trên phiếu viết kiểu 1,234.5 — đã đổi sang kiểu Việt Nam; kiểm lại với phiếu"** — so lại vài dòng với phiếu giấy. Hệ thống chọn kiểu số theo các dòng của phiếu (ô đọc được, SL × ĐG khớp thành tiền), không theo tổng in. Ô không đổi được cho đúng (ví dụ tiền in 3 chữ số thập phân) giữ nguyên chữ in và báo đỏ — gõ lại. Khi tự gõ, ô tiền dạng "275,000" vẫn bị coi là không đọc được (không rõ là 275 nghìn hay 275 đồng). Có thành tiền thì phải có đơn giá; dòng chưa có giá được ghi và chờ giá như phiếu nhập tay.
 - **ĐVT:** dòng được ghi theo **ĐVT của danh mục**, và đơn giá mới thành báo giá tự tạo của vật tư. Nếu ĐVT in khác ĐVT danh mục (ví dụ phiếu ghi "bao", danh mục là "tấn"), dòng bị chặn: đổi SL và ĐG về ĐVT danh mục rồi tick **Đã đổi SL / ĐG về …**. Cách viết khác của cùng một đơn vị ("m³", "m3", "khối") không bị chặn.
 - **NCC:** trang hiện bên giao in trên phiếu. MST in khác MST của NCC đã chọn thì phải tick xác nhận phiếu đúng của NCC đó; nếu chọn nhầm NCC, bấm **Bỏ** rồi tải tệp lên lại.
 - Dưới ô SL có số hệ thống đọc được (ví dụ "= 1.500 tấn"). SL dạng "1.500" hay "12,500" có cảnh báo riêng vì dễ lệch 1000 lần — trừ khi dòng có đủ SL, ĐG, thành tiền và SL × ĐG khớp thành tiền (khi đó SL đã được xác nhận). Ngày ở tương lai hoặc cách hôm nay hơn một năm cũng được cảnh báo.
-- **Tổng các dòng khác tổng in:** phải tick xác nhận đã kiểm với phiếu rồi mới ghi được (vẫn ghi theo các dòng). Nếu phần chênh đúng bằng VAT 5 / 8 / 10 % của tổng các dòng, cảnh báo nói thêm "tổng in có thể gồm VAT 8% = …". Sửa số làm tổng đổi thì phải tick lại.
-- **Ghi chú dòng có ngày khác ngày phiếu** (phiếu gom nhiều ngày giao, ví dụ ghi chú "15/11/2026", "17/11"): mọi dòng vẫn được ghi vào **ngày của phiếu**. Trang liệt kê các dòng đó và chặn ghi cho tới khi tick đồng ý; muốn dòng nào ghi đúng ngày giao thì bấm **Bỏ** dòng đó ở đây và nhập tay ở trang phiếu ngày.
-- **Cảnh báo màu vàng** (không chặn): SL × ĐG khác thành tiền in. **Lỗi màu đỏ** (chặn ghi): dòng chưa gán vật tư, ĐVT khác chưa tick, số không đọc được hoặc quá số chữ số thập phân (SL 4, tiền 2).
+- **Tổng các dòng khác tổng in:** tài liệu in **tổng tiền hàng trước thuế** ("Tổng", "Cộng tiền hàng chưa thuế") thì tổng các dòng được so với số đó; không in thì so với tổng cộng in — khi phần chênh đúng bằng VAT 5 / 8 / 10 % của tổng các dòng, cảnh báo nói thêm "tổng in có thể gồm VAT 8% = …". Có đủ tổng tiền hàng, số thuế và tổng cộng thì hệ thống kiểm thêm tổng tiền hàng + thuế = tổng cộng. Lệch thì phải tick xác nhận đã kiểm với phiếu rồi mới ghi được (vẫn ghi theo các dòng). Sửa số làm câu cảnh báo đổi thì phải tick lại.
+- **Cảnh báo màu vàng** (không chặn): SL × ĐG khác thành tiền in. **Lỗi màu đỏ** (chặn ghi): dòng chưa có ngày, chưa gán vật tư, ĐVT khác chưa tick, số không đọc được hoặc quá số chữ số thập phân (SL 4, tiền 2).
 - Bấm **Bỏ** để bỏ một dòng AI chép thừa (dòng cộng, dòng trống).
+- **Dòng thanh toán, số tiền còn lại** ("Ngày 14/11/2026 chuyển khoản 50,000,000", "Số tiền còn lại …") **không được ghi** từ đây: AI chỉ nêu chúng trong danh sách cảnh báo. Khoản thanh toán nhập tay ở **Công nợ** (tab **Thanh toán** của NCC); hệ thống không so "số tiền còn lại" in trên biên bản với số dư công nợ.
 
-Bấm **Ghi … dòng vào sổ phiếu ngày**. Module **Vật tư – NCC** phải đã mở. Hệ thống kiểm trùng ở **mọi nguồn** (nhập tay, import, Hộp tệp AI):
+**Thuế GTGT.** Tài liệu in thuế (ví dụ "Thuế VAT 8% 7,510,000") thì trang có phần **Thuế GTGT**; tài liệu không in thuế mà cần ghi thì bấm **Thêm thuế GTGT**.
 
-- dòng có sẵn cùng NCC, công trình, ngày, vật tư và số lượng;
-- mục Hộp tệp AI khác đã ghi phiếu cùng NCC, công trình và số phiếu, **ở bất kỳ ngày nào** (hai ảnh của cùng một phiếu có thể bị đọc ra hai ngày khác nhau).
+- **Ghi thuế GTGT vào công nợ NCC:** tick sẵn khi đọc được số thuế lớn hơn 0. Tick thì lúc ghi phiếu có thêm **một dòng Thuế HĐ** ở công nợ vật tư của cặp NCC × công trình, vào **ngày của chứng từ** (ngày của phiếu), cùng một lần ghi với các dòng. Module **Công nợ vật tư** phải đã mở; chưa mở thì bỏ tick để chỉ ghi các dòng.
+- **Số thuế:** gõ kiểu Việt Nam, phải lớn hơn 0; bên cạnh hiện thuế suất in trên tài liệu.
+- **Số hóa đơn:** **bắt buộc** khi ghi thuế — hệ thống không tự điền. Biên bản đối chiếu thường chưa có hóa đơn GTGT: bấm nút gợi ý **Dùng «BBĐC dd/mm/yyyy»** (theo ngày của chứng từ) nếu muốn. Khi có hóa đơn GTGT thật, kế toán sửa số hóa đơn của dòng thuế ở tab **Thanh toán** của NCC.
+
+Bấm **Ghi … dòng vào sổ phiếu ngày** (thêm "và thuế GTGT" khi ghi thuế). Module **Vật tư – NCC** phải đã mở. Hệ thống kiểm trùng ở **mọi nguồn** (nhập tay, import, Hộp tệp AI):
+
+- dòng có sẵn cùng NCC, công trình, **ngày của dòng**, vật tư và số lượng — danh sách hiện ngày của từng dòng trùng. Nếu đó là cùng lần giao đã nhập, bấm **Bỏ** dòng đó; chỉ tick khi chắc chắn là lần giao khác;
+- mục Hộp tệp AI khác đã ghi phiếu cùng NCC, công trình và số phiếu, **ở bất kỳ ngày nào** (hai ảnh của cùng một phiếu có thể bị đọc ra hai ngày khác nhau);
+- khi ghi thuế: dòng **Thuế HĐ** đã có của cùng NCC, công trình, trong **cùng tháng** với ngày của chứng từ (có thể thuế này đã được nhập tay). Nếu là cùng khoản thuế, bỏ tick ghi thuế.
 
 Có trường hợp trùng thì **không ghi gì** và hiện danh sách; tick xác nhận **từng** trường hợp rồi bấm ghi lại. Sửa phiếu sau khi đã hiện danh sách thì phải kiểm lại.
 
-Cả phiếu được ghi trong một lần: kỳ của cặp NCC × công trình đã được NCC ký thì báo lỗi và không dòng nào được ghi. Mỗi dòng mang ghi chú **"Hộp tệp AI #<số tệp> · phiếu <số phiếu>"**; tab **Đã chuyển** có link tới trang phiếu ngày của NCC (lọc theo công trình). Sửa hay xóa dòng đã ghi ở trang phiếu ngày như phiếu nhập tay.
+Cả phiếu được ghi trong một lần: kỳ của cặp NCC × công trình đã được NCC ký mà phủ **bất kỳ ngày nào của các dòng** (hoặc ngày của chứng từ khi ghi thuế) thì báo lỗi, không dòng nào và không dòng thuế nào được ghi. Mỗi dòng mang ghi chú **"Hộp tệp AI #<số tệp> · phiếu <số phiếu>"**; dòng thuế mang nội dung **"Thuế GTGT theo chứng từ ngày dd/mm/yyyy — Hộp tệp AI #<số tệp>"**. Tab **Đã chuyển** có link tới trang phiếu ngày của NCC (lọc theo công trình). Sửa hay xóa dòng đã ghi ở trang phiếu ngày như phiếu nhập tay; sửa dòng thuế ở tab **Thanh toán** của NCC.
 
 ## 4c. Chủ Doanh Nghiệp: Duyệt Biên Bản Nghiệm Thu
 
