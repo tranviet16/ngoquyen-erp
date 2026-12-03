@@ -1,6 +1,6 @@
 # Triển khai Hộp tệp AI và nhập hóa đơn PDF lên production — 02/12/2026
 
-Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59. Từ 10:12 chạy `9f2efd2`, gồm thêm hai bản sửa #62 và #63 (xem "Đợt 2"). Từ 08:37 ngày 03/12 chạy `8260606`, gồm #68 và #69 (xem "Đợt 3").
+Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59. Từ 10:12 chạy `9f2efd2`, gồm thêm hai bản sửa #62 và #63 (xem "Đợt 2"). Từ 08:37 ngày 03/12 chạy `8260606`, gồm #68 và #69 (xem "Đợt 3"). Từ 16:17 cùng ngày chạy `993500c`, gồm #71 (xem "Đợt 4").
 
 - Hai migration chỉ-thêm đã áp: `20261201100000_du_an_hoa_don_pdf` và `20261201120000_hop_tep_ai`.
 - Lúc phát hành, AI vẫn tắt: env không có `AI_READ_MODE`, nên compose dùng mặc định `off`. AI bật ở chế độ `cli` lúc 14:13 cùng ngày (xem "Việc còn lại").
@@ -158,16 +158,79 @@ Chưa kiểm khi đã đăng nhập, và chưa có lần đọc thật nào bằ
 
 Chủ sửa phần này qua giao diện, không sửa bằng SQL.
 
+## Đợt 4 — 03/12/2026 16:17, `993500c`
+
+Từ 16:17:12 ngày 03/12, production chạy `ngoquyen-erp-vietpc:993500c` (image `2125ad692e21`). Đợt này có #71, tức loại tài liệu mới "Báo giá nhà cung cấp" (`price_quote`). Nó xuất phát từ phiếu báo giá Excel chủ gửi qua Hộp tệp AI lúc 14:08 (tệp #3).
+
+Trước đợt này, tệp #3 bị xếp vào "văn bản khác", nên chỉ còn bản tóm tắt: không có giá nào vào ERP. Bản tóm tắt CSV dùng để phân loại cũng cắt ở dòng 60, nên AI không thấy dòng hàng cuối, tổng cộng và câu "Giá trên đã bao gồm VAT".
+
+Chủ đã quyết ba điều:
+- **Báo giá nhận được là giá đã thỏa thuận**, nên được ghi vào trang Báo giá của NCC.
+- **Vật tư chưa có trong danh mục** được tạo ngay khi duyệt, và chỉ ở những dòng chủ tick.
+- **Giá ghi là giá sau chiết khấu, trước VAT:** giá in × (1 − %CK) ÷ (1 + VAT%). Chủ chọn thuế suất trên trang duyệt.
+
+Từ phân loại tới khi ghi, #71 làm những việc sau:
+- **Phân loại:** báo giá của nhà cung cấp vật tư có loại riêng; tệp Excel cũng được xếp vào loại này.
+- **Xác nhận:** bắt buộc chọn NCC trong danh mục; dự án không bắt buộc.
+- **Đọc chi tiết** (lời nhắc `hop-tep-ai-price-quote-v1`): đọc cả workbook Excel, tối đa 320 dòng mỗi sheet. Bản CSV dựng từ các ô thật, nên tệp khai báo vùng dữ liệu rất lớn không làm treo máy chủ.
+- **Trang duyệt:**
+  - mỗi dòng có giá in, %CK và giá sẽ ghi (sửa được);
+  - mỗi dòng gán với vật tư có sẵn, hoặc tick "Tạo vật tư mới" (mã `VTBG-0001…`);
+  - đơn vị khác danh mục phải tick xác nhận;
+  - báo giá cùng ngày của cùng NCC và vật tư cũng phải tick xác nhận.
+- **Ghi:** vật tư mới, các dòng `supplier_price_quotes` và bàn giao `price_quotes` được ghi trong một transaction.
+
+Migration `20261203120000_hop_tep_ai_price_quotes` dựng lại ràng buộc `ai_inbox_files_handoff_kind_check` với thêm `'price_quotes'`. Migration này chỉ thêm, không đổi dữ liệu nào.
+
+Các bước:
+
+1. **Kiểm trước.** CI của #71 xanh đủ 4 check bắt buộc, kể cả `image-build`. Hàng đợi AI trống và worker đang `idle`.
+2. **Backup** bằng `scripts/backup-erp-vietpc.ps1 -UploadsDir`: tệp `erp-prod-20261203-1606.dump`, 7 MB, SHA-256 bắt đầu bằng `2A030AB89E0FCA17`. Uploads 3 tệp, `UPLOADS OK`.
+3. **Build** từ worktree sạch `C:\Users\tranv\ngoquyen-prod-build`, detached ở `993500c`, từ 16:08 đến 16:16.
+4. **Migrate.**
+   - `migrate status` báo đúng một bản chờ.
+   - `migrate deploy` lúc 16:16:48.
+   - `migrate status` sau đó báo "Database schema is up to date".
+5. **Thay container** lúc 16:16:56. `/api/health` ok lúc 16:17:12, nên ứng dụng ngừng khoảng 16 giây.
+
+Các bước 3 đến 5 chạy trong một script. Script dừng ở lỗi đầu tiên và tự quay về `8260606` nếu có bước hỏng.
+
+Kiểm sau triển khai:
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Container | `993500c`, đang chạy, 0 lần khởi động lại |
+| Env trong container | `AI_READ_MODE=cli`; `AI_OWNER_USER_ID` có giá trị; `AI_SPOOL_DIR=/data/ai-spool` |
+| Worker AI | `status.json` ghi nhịp lúc 16:17:47 (sau lần thay container), trạng thái `idle` |
+| CSDL | 66/66 migration, 0 lỗi; ràng buộc `handoffKind` có `price_quotes`; 24 báo giá và 142 vật tư như trước triển khai |
+| HTTP | `/api/health` ok; `/login` 200 trên loopback và qua tailnet; `/hop-tep-ai`, `/vat-tu-ncc` trả 307 khi chưa đăng nhập |
+| Log app | Không có lỗi từ lúc khởi động |
+
+Chưa kiểm:
+- phiên đã đăng nhập;
+- trang duyệt báo giá trên trình duyệt;
+- một lần đọc thật bằng lời nhắc báo giá.
+
+Trước khi phát hành, tệp báo giá thật (lấy từ uploads, chỉ đọc) đã được chạy qua bộ chuyển CSV mới. Kết quả: 52 ms, đủ 52 dòng hàng, có tổng cộng và câu về VAT, không bị cắt.
+
 ## Rollback (chưa cần dùng)
 
 - **App:** chạy lệnh sau từ worktree build: `docker compose -p ngoquyen-prod -f docker/docker-compose.erp-vietpc.yml --env-file <prod env> up -d --no-build`. Chọn `RELEASE_TAG` tùy muốn quay về đâu:
-  - `9f2efd2` bỏ đợt 3;
-  - `c954258` bỏ đợt 2 và 3;
-  - `ff3faa4` bỏ cả ba đợt.
+  - `8260606` bỏ đợt 4;
+  - `9f2efd2` bỏ đợt 3 và 4;
+  - `c954258` bỏ đợt 2 đến 4;
+  - `ff3faa4` bỏ cả bốn đợt.
 
-  Cả ba image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
+  Cả bốn image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
 - **Quay về trước đợt 3:** bản cũ đọc kết quả phiếu giao bằng schema `.strict()`. Vì vậy, tệp đã đọc bằng lời nhắc v2 (có thêm `date`, `subtotal`, `vatRate`, `vatAmount`) sẽ không mở được trang duyệt cho tới khi lên lại `8260606`. Các dòng phiếu và bút toán `thue_hd` đã ghi vẫn là dòng bình thường với bản cũ.
-- **CSDL:** giữ schema. Code cũ bỏ qua hai bảng và cột mới. Chỉ khôi phục bản dump 08:48 khi chính migration làm hỏng schema (`docs/operations/deploy.md`).
+- **Quay về trước đợt 4:** đây là kết quả đọc code của `8260606`, chưa chạy thử.
+  - Bản cũ không biết loại `price_quote`. Tệp đã ở dạng báo giá sẽ hiện nhãn loại trống và không duyệt hay ghi được.
+  - Kết quả AI trả về loại này, dù là phân loại hay đọc chi tiết, sẽ bị từ chối như một lần đọc hỏng.
+  - Vật tư `VTBG-…` và các dòng `supplier_price_quotes` đã ghi vẫn là dòng bình thường với bản cũ.
+- **CSDL:** giữ schema.
+  - Code cũ bỏ qua hai bảng và cột mới của đợt 1.
+  - Ràng buộc mới của đợt 4 chỉ thêm một giá trị. Chỉ dựng lại ràng buộc cũ khi chưa có dòng nào mang `price_quotes`; cách làm ghi ở đầu migration.
+  - Chỉ khôi phục bản dump (08:48 cho đợt 1, `erp-prod-20261203-1606.dump` cho đợt 4) khi chính migration làm hỏng schema (`docs/operations/deploy.md`).
 
 ## Việc còn lại
 
@@ -177,6 +240,11 @@ Chủ sửa phần này qua giao diện, không sửa bằng SQL.
   - Đọc một biên bản đối chiếu bằng lời nhắc v2.
   - Kiểm cột Ngày và khung Thuế GTGT trên trang duyệt, rồi ghi.
   - Sửa dữ liệu tệp #1 qua giao diện (xem "Đợt 3").
+- **Nghiệm thu đợt 4:**
+  - Bỏ tệp #3 (đang "chỉ tóm tắt") và tải lại phiếu báo giá.
+  - Cho AI đọc, xác nhận loại "Báo giá nhà cung cấp" với NCC.
+  - Trên trang duyệt, chọn VAT và kiểm giá ghi của vài dòng, rồi ghi.
+  - Kiểm vật tư `VTBG-…` mới trong danh mục và giá ở Vật tư NCC → Báo giá.
 - **Docker Desktop / WSL trên máy production:**
   - Mọi thay đổi `.wslconfig`, cài đặt Docker Desktop hay tắt WSL đều làm production ngừng, nên làm ngoài giờ làm việc.
   - Cân nhắc tắt Resource Saver.
