@@ -1,0 +1,221 @@
+/**
+ * Ghi báo giá NCC đã duyệt vào trang Báo giá của NCC (`supplier_price_quotes`) trong **một transaction**
+ * (`withInboxHandoff`, loại `price_quotes`), qua đúng các kiểm tra của đường nhập tay:
+ *   1. module `vat-tu-ncc` đã mở và chủ có quyền tạo (như `createPriceQuote`); có dòng tạo vật tư mới thì thêm module
+ *      `master-data` đã mở và chủ là admin đang hoạt động (như `createItem`). Chủ luôn là admin, mà admin được bỏ qua
+ *      cổng phát hành trong `requireReleasedModuleRequest`, nên cổng phát hành được kiểm thẳng như khi ghi phiếu;
+ *   2. NCC lấy từ lựa chọn chủ đã xác nhận (không từ client) và còn trong danh mục; vật tư có sẵn còn dùng;
+ *   3. báo giá đang dùng cùng NCC × vật tư × ngày hiệu lực phải được tick (`quote:<id>`), tính lại dưới khóa NCC;
+ * rồi tạo vật tư mới (`itemSchema`, loại vật liệu, mã `VTBG-0001`… tính trong transaction; trùng mã do ghi song song →
+ * báo thử lại) và từng dòng báo giá (`priceQuoteSchema`). Ghi chú "Hộp tệp AI #<id>: <tên in> — giá in …, CK …%, …"
+ * lấy chữ in từ kết quả đọc đã lưu, không từ client. Mọi lệnh ghi một dòng có audit tự động như đường nhập tay. Lỗi ở
+ * bất kỳ dòng nào làm rollback cả vật tư mới, báo giá lẫn bàn giao.
+ *
+ * Không phải file "use server"; quyền (chủ) do server action kiểm.
+ */
+
+import "server-only";
+import { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { canAccessEntitlement } from "@/lib/acl/effective";
+import { isModuleReleased } from "@/lib/acl/module-availability";
+import { isUniqueViolation } from "@/lib/du-an/dt-hd-tt/entry-write-guards";
+import { toBusinessDateFromInput } from "@/lib/ledger/business-date";
+import { itemSchema } from "@/lib/master-data/schemas";
+import { lockSuppliers } from "@/lib/vat-tu-ncc/period-lock";
+import { priceQuoteSchema } from "@/lib/vat-tu-ncc/schemas";
+import { formatPlain, isIsoDate } from "./delivery-draft";
+import { INBOX_NOTE_PREFIX } from "./delivery-duplicates";
+import { MAX_PRICE_QUOTE_LINES, priceQuoteExtractSchema } from "./extract/price-quote-extract-schema";
+import { HANDOFF_STALE, ITEM_GONE, withInboxHandoff, type InboxTx } from "./handoff-tx";
+import {
+  buildPriceQuoteDraft, MAX_NEW_ITEM_NAME, MAX_NEW_ITEM_UNIT, MAX_QUOTE_PRICE, newItemKey, parseQuoteLine, QUOTE_VAT_RATES,
+  type QuoteDraftLine, type QuoteVatChoice,
+} from "./price-quote-draft";
+import { findQuoteDuplicates, type QuoteDuplicate, type QuoteDuplicateQuery } from "./price-quote-duplicates";
+
+export const PRICE_QUOTE_MODULE_CLOSED = "Module Vật tư – NCC chưa mở — bật module đó trước khi ghi báo giá";
+export const MASTER_DATA_MODULE_CLOSED = "Module Dữ liệu nền tảng chưa mở — chọn vật tư có sẵn, hoặc bật module đó trước khi tạo vật tư mới";
+export const QUOTE_DUPLICATES_CHANGED = "Báo giá cùng ngày vừa thay đổi — kiểm tra lại và tick xác nhận";
+export const ITEM_CODE_TAKEN = "Mã vật tư mới vừa được dùng ở nơi khác — bấm ghi lại để thử lại";
+const SUPPLIER_GONE = "NCC đã chọn không còn trong danh mục — bỏ tệp rồi tải lại";
+const ITEMS_GONE = "Có vật tư không còn trong danh mục — tải lại trang rồi chọn lại";
+
+/** Tiền tố mã của vật tư tạo từ báo giá (VTBG-0001…). */
+export const QUOTE_ITEM_CODE_PREFIX = "VTBG-";
+/** Tên in tối đa trong ghi chú báo giá (ghi chú còn chỗ cho giá in, CK, VAT). */
+const MAX_NOTE_NAME = 150;
+
+const itemChoiceSchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("existing"), itemId: z.number({ error: "Chưa chọn vật tư" }).int().positive("Chưa chọn vật tư") }).strict(),
+  z.object({
+    mode: z.literal("new"),
+    name: z.string({ error: "Thiếu tên vật tư mới" }).trim().min(1, "Thiếu tên vật tư mới").max(MAX_NEW_ITEM_NAME, `Tên vật tư tối đa ${MAX_NEW_ITEM_NAME} ký tự`),
+    unit: z.string({ error: "Thiếu ĐVT vật tư mới" }).trim().min(1, "Thiếu ĐVT vật tư mới").max(MAX_NEW_ITEM_UNIT, `ĐVT tối đa ${MAX_NEW_ITEM_UNIT} ký tự`),
+  }).strict(),
+], { error: "Chưa chọn vật tư" });
+
+const lineSchema = z.object({
+  /** Vị trí dòng trong kết quả đọc (server lấy chữ in cho ghi chú). */
+  lineIndex: z.number().int().nonnegative().lt(MAX_PRICE_QUOTE_LINES),
+  /** Giá ghi (trước VAT, sau chiết khấu) dạng chữ số thập phân ≥ 0, tối đa 2 chữ số thập phân như cột Decimal(18, 2). */
+  unitPrice: z.string({ error: "Thiếu giá ghi" })
+    .regex(/^\d{1,16}(\.\d{1,2})?$/, "Giá ghi phải là số ≥ 0, tối đa 2 chữ số thập phân")
+    .refine((s) => Number(s) < MAX_QUOTE_PRICE, "Giá ghi quá lớn"),
+  item: itemChoiceSchema,
+}).strict();
+
+export const priceQuoteCommitSchema = z.object({
+  effectiveFrom: z.string({ error: "Chọn ngày hiệu lực" }).refine(isIsoDate, "Chọn ngày hiệu lực"),
+  vat: z.discriminatedUnion("included", [
+    z.object({ included: z.literal(true), rate: z.literal(QUOTE_VAT_RATES, { error: "Chọn thuế suất VAT 0 / 5 / 8 / 10 %" }) }).strict(),
+    z.object({ included: z.literal(false) }).strict(),
+  ], { error: "Chọn giá in đã gồm VAT hay chưa" }),
+  lines: z.array(lineSchema).min(1, "Chọn ít nhất một dòng để ghi").max(MAX_PRICE_QUOTE_LINES),
+  /** Khóa báo giá cùng ngày người duyệt đã tick (`quote:<id>`). */
+  acks: z.array(z.string().max(40)).max(MAX_PRICE_QUOTE_LINES * 2),
+}).strict().superRefine((p, ctx) => {
+  const groups = (keyOf: (l: (typeof p.lines)[number]) => string | null) => {
+    const byKey = new Map<string, number[]>();
+    for (const l of p.lines) {
+      const key = keyOf(l);
+      if (key !== null) byKey.set(key, [...(byKey.get(key) ?? []), l.lineIndex + 1]);
+    }
+    return [...byKey.values()].filter((n) => n.length > 1);
+  };
+  for (const n of groups((l) => String(l.lineIndex))) {
+    ctx.addIssue({ code: "custom", path: ["lines"], message: `Dòng ${n[0]} bị gửi hai lần — tải lại trang` });
+  }
+  for (const n of groups((l) => (l.item.mode === "new" ? newItemKey(l.item.name, l.item.unit) : null))) {
+    ctx.addIssue({ code: "custom", path: ["lines"], message: `Dòng ${n.join(", ")} cùng tạo một vật tư mới (trùng tên và ĐVT) — mỗi vật tư một dòng` });
+  }
+  for (const n of groups((l) => (l.item.mode === "existing" ? String(l.item.itemId) : null))) {
+    ctx.addIssue({ code: "custom", path: ["lines"], message: `Dòng ${n.join(", ")} cùng gán một vật tư — mỗi vật tư một giá` });
+  }
+});
+export type PriceQuoteCommitPayload = z.infer<typeof priceQuoteCommitSchema>;
+
+export type PriceQuoteCommitResult =
+  | { committed: true; supplierId: number; quoteIds: number[]; createdItemIds: number[] }
+  | { committed: false; duplicates: QuoteDuplicate[] };
+
+/** NCC chủ đã xác nhận cho báo giá (vai trò NCC, có id); null khi lựa chọn không phải báo giá của một NCC. */
+export function priceQuoteSupplierOf(confirmed: Prisma.JsonValue | null): number | null {
+  if (!confirmed || typeof confirmed !== "object" || Array.isArray(confirmed)) return null;
+  const c = confirmed as Record<string, unknown>;
+  const cp = c.counterparty as Record<string, unknown> | null | undefined;
+  return c.docType === "price_quote" && cp?.role === "supplier" && typeof cp.id === "number" ? cp.id : null;
+}
+
+async function assertCanRecord(ownerId: string, createsItems: boolean): Promise<void> {
+  if (!(await isModuleReleased("vat-tu-ncc"))) throw new Error(PRICE_QUOTE_MODULE_CLOSED);
+  if (!(await canAccessEntitlement(ownerId, "vat-tu-ncc", { minLevel: "create", scope: "module" }))) {
+    throw new Error("Tài khoản chủ không có quyền tạo báo giá ở Vật tư – NCC");
+  }
+  if (!createsItems) return;
+  if (!(await isModuleReleased("master-data"))) throw new Error(MASTER_DATA_MODULE_CLOSED);
+  const owner = await prisma.user.findUnique({ where: { id: ownerId }, select: { role: true, isActive: true } });
+  if (owner?.role !== "admin" || owner.isActive !== true) throw new Error("Chỉ admin đang hoạt động được tạo vật tư mới");
+}
+
+async function assertSupplierActive(client: Pick<InboxTx, "supplier">, supplierId: number): Promise<void> {
+  const supplier = await client.supplier.findFirst({ where: { id: supplierId, deletedAt: null }, select: { id: true } });
+  if (!supplier) throw new Error(SUPPLIER_GONE);
+}
+
+async function assertItemsActive(client: Pick<InboxTx, "item">, itemIds: readonly number[]): Promise<void> {
+  const ids = [...new Set(itemIds)];
+  if (ids.length === 0) return;
+  if ((await client.item.count({ where: { id: { in: ids }, deletedAt: null } })) !== ids.length) throw new Error(ITEMS_GONE);
+}
+
+/** Mã tiếp theo của vật tư tạo từ báo giá (tính cả vật tư đã xóa, để mã cũ không bị dùng lại). */
+async function nextItemCodes(tx: InboxTx, count: number): Promise<string[]> {
+  if (count === 0) return [];
+  const rows = await tx.item.findMany({ where: { code: { startsWith: QUOTE_ITEM_CODE_PREFIX } }, select: { code: true } });
+  let max = 0;
+  for (const { code } of rows) {
+    const n = Number(code.slice(QUOTE_ITEM_CODE_PREFIX.length));
+    if (Number.isInteger(n) && n > max) max = n;
+  }
+  return Array.from({ length: count }, (_, i) => `${QUOTE_ITEM_CODE_PREFIX}${String(max + i + 1).padStart(4, "0")}`);
+}
+
+/** Ghi chú truy ngược của một dòng báo giá: số tệp, tên in, giá in, %CK in và cách tính VAT. */
+export function quoteNote(inboxItemId: number, printed: QuoteDraftLine, vat: QuoteVatChoice): string {
+  const p = parseQuoteLine(printed);
+  const name = printed.printedName.length > MAX_NOTE_NAME ? `${printed.printedName.slice(0, MAX_NOTE_NAME - 1)}…` : printed.printedName || "(không tên)";
+  const price = p.price !== null && !Number.isNaN(p.price) ? formatPlain(p.price) : printed.priceText || "—";
+  const discount = p.discount === null ? "0" : Number.isNaN(p.discount) ? printed.discountText : formatPlain(p.discount);
+  const vatText = vat.included ? `đã gồm VAT ${vat.rate}%` : "chưa gồm VAT";
+  return `${INBOX_NOTE_PREFIX}${inboxItemId}: ${name} — giá in ${price}, CK ${discount}%, ${vatText}`;
+}
+
+export async function commitPriceQuoteItem(itemId: number, ownerId: string, payload: PriceQuoteCommitPayload): Promise<PriceQuoteCommitResult> {
+  const item = await prisma.aiInboxFile.findUnique({ where: { id: itemId }, select: { status: true, handoff: true, confirmed: true, extraction: true } });
+  if (!item || item.status === "discarded") throw new Error(ITEM_GONE);
+  if (item.status !== "extracted" || item.handoff !== null) throw new Error(HANDOFF_STALE);
+  const supplierId = priceQuoteSupplierOf(item.confirmed);
+  if (supplierId === null) throw new Error("Báo giá chưa được xác nhận với một NCC — bỏ tệp rồi tải lại");
+  const extracted = priceQuoteExtractSchema.safeParse(item.extraction);
+  if (!extracted.success) throw new Error("Kết quả đọc báo giá không đúng dạng — bỏ tệp rồi tải lại");
+  const printed = buildPriceQuoteDraft(extracted.data, []).lines;
+  if (payload.lines.some((l) => l.lineIndex >= printed.length)) throw new Error("Có dòng không còn trong kết quả đọc — tải lại trang");
+
+  const newLines = payload.lines.flatMap((l) => (l.item.mode === "new" ? [{ lineIndex: l.lineIndex, name: l.item.name, unit: l.item.unit }] : []));
+  const existingLines = payload.lines.flatMap((l) => (l.item.mode === "existing" ? [{ lineIndex: l.lineIndex, itemId: l.item.itemId }] : []));
+  await assertCanRecord(ownerId, newLines.length > 0);
+  await assertSupplierActive(prisma, supplierId);
+  await assertItemsActive(prisma, existingLines.map((l) => l.itemId));
+
+  const effectiveFrom = toBusinessDateFromInput(payload.effectiveFrom);
+  const query: QuoteDuplicateQuery = { supplierId, effectiveFrom, lines: existingLines };
+  const acks = new Set(payload.acks);
+  const unacked = (list: QuoteDuplicate[]) => list.some((d) => !acks.has(d.key));
+  // Kiểm trước (ngoài transaction) để người duyệt thấy danh sách trùng mà không mở khung bàn giao.
+  const before = await findQuoteDuplicates(prisma, query);
+  if (unacked(before)) return { committed: false, duplicates: before };
+
+  const handoff = await withInboxHandoff(
+    { itemId, ownerId, expect: ["extracted"], kind: "price_quotes", confirmed: item.confirmed as Prisma.InputJsonValue },
+    async (tx, row) => {
+      // NCC đọc trước khung phải khớp lựa chọn trên dòng đã khóa.
+      if (priceQuoteSupplierOf(row.confirmed) !== supplierId) throw new Error(HANDOFF_STALE);
+      await lockSuppliers(tx, [supplierId]);
+      await assertSupplierActive(tx, supplierId);
+      await assertItemsActive(tx, existingLines.map((l) => l.itemId));
+      if (unacked(await findQuoteDuplicates(tx, query))) throw new Error(QUOTE_DUPLICATES_CHANGED);
+
+      const itemOfLine = new Map(existingLines.map((l) => [l.lineIndex, l.itemId]));
+      const createdItemIds: number[] = [];
+      const codes = await nextItemCodes(tx, newLines.length);
+      for (const [i, line] of newLines.entries()) {
+        const data = itemSchema.parse({ code: codes[i], name: line.name, unit: line.unit, type: "material" });
+        let created;
+        try {
+          created = await tx.item.create({ data });
+        } catch (err) {
+          if (isUniqueViolation(err)) throw new Error(ITEM_CODE_TAKEN);
+          throw err;
+        }
+        createdItemIds.push(created.id);
+        itemOfLine.set(line.lineIndex, created.id);
+      }
+
+      const quoteIds: number[] = [];
+      for (const line of payload.lines) {
+        const data = priceQuoteSchema.parse({
+          supplierId, itemId: itemOfLine.get(line.lineIndex), unitPrice: Number(line.unitPrice), effectiveFrom: payload.effectiveFrom,
+          note: quoteNote(itemId, printed[line.lineIndex], payload.vat),
+        });
+        const created = await tx.supplierPriceQuote.create({
+          data: { supplierId: data.supplierId, itemId: data.itemId, unitPrice: new Prisma.Decimal(line.unitPrice), effectiveFrom, note: data.note ?? null },
+        });
+        quoteIds.push(created.id);
+      }
+      return { supplierId, effectiveFrom: payload.effectiveFrom, quoteIds, createdItemIds };
+    },
+  );
+  return { committed: true, supplierId, quoteIds: handoff.quoteIds, createdItemIds: handoff.createdItemIds };
+}

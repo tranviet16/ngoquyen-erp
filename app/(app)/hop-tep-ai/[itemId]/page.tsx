@@ -17,6 +17,8 @@ import { getAcceptanceReview } from "@/lib/hop-tep-ai/acceptance-review-data";
 import { AcceptanceReview } from "./acceptance-review";
 import { getEstimateReview } from "@/lib/hop-tep-ai/estimate-review-data";
 import { EstimateReview } from "./estimate-review";
+import { getPriceQuoteReview } from "@/lib/hop-tep-ai/price-quote-review-data";
+import { PriceQuoteReview } from "./price-quote-review";
 import { ProposalFacts } from "./proposal-facts";
 
 /** Loại tệp hồ sơ dự án nhận làm bản scan. */
@@ -109,6 +111,19 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
         </div>
       );
     }
+    const quote = await getPriceQuoteReview(card.id);
+    if (quote) {
+      return (
+        <div className="space-y-3">
+          <p className="text-sm">
+            AI đã đọc chi tiết báo giá — chọn VAT, chọn vật tư (hoặc tạo vật tư mới) cho từng dòng rồi ghi vào trang Báo giá của NCC.
+          </p>
+          <PriceQuoteReview model={quote} />
+          <KeepSummaryButton itemId={card.id} />
+          {card.proposal && <ProposalFacts proposal={card.proposal} />}
+        </div>
+      );
+    }
     // Kết quả đọc chi tiết không dựng được trang duyệt (NCC / dự án đã bị xóa, hoặc kết quả hỏng): không ghi dòng được,
     // nhưng vẫn giữ được bản tóm tắt.
     return (
@@ -143,6 +158,11 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
         </p>
         {card.handoffKind === "deliveries" && (
           <p className="text-sm text-muted-foreground">Mỗi dòng đã ghi mang ghi chú “Hộp tệp AI #{card.id}”; sửa hay xóa dòng ở trang phiếu ngày của NCC.</p>
+        )}
+        {card.handoffKind === "price_quotes" && (
+          <p className="text-sm text-muted-foreground">
+            Mỗi giá đã ghi mang ghi chú “Hộp tệp AI #{card.id}: …”; sửa hay xóa ở trang Báo giá của NCC. Vật tư mới (mã VTBG-…) ở danh mục vật tư.
+          </p>
         )}
         {(card.handoffKind === "acceptances" || card.handoffKind === "estimates") && (
           <div className="space-y-1">

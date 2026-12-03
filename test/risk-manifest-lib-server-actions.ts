@@ -51,7 +51,7 @@ export const LIB_SERVER_ACTION_RISK_MANIFEST: readonly RiskManifestRecord[] = [
   action("lib-master-quick-create", "lib/master-data/quick-create-actions.ts", "P1", "administration", defined("master-data module access; administrator-only quick create")),
   action("lib-master-supplier", "lib/master-data/supplier-service.ts", "P1", "administration", defined("master-data module read access; administrator-only writes")),
   // Hộp tệp AI
-  action("lib-hop-tep-ai-inbox", "lib/hop-tep-ai/inbox-service.ts", "P1", "operations", defined("hop-tep-ai module create access to upload and read access to list; every AI read, confirm, hand-off and sync also requires the AI owner (AI_OWNER_USER_ID, an active administrator); an uploader may discard only their own file")),
+  action("lib-hop-tep-ai-inbox", "lib/hop-tep-ai/inbox-service.ts", "P1", "operations", defined("hop-tep-ai module create access to upload and read access to list; every AI read, confirm, hand-off and sync also requires the AI owner (AI_OWNER_USER_ID, an active administrator); recording supplier price quotes also requires the vat-tu-ncc module released with create access, and creating catalog items from a quote requires the master-data module released and the owner to be an active administrator; an uploader may discard only their own file")),
   // Tài chính
   action("lib-finance-journal", "lib/tai-chinh/journal-service.ts", "P0", "finance", defined("tai-chinh module read access; administrator-only writes, bulk upserts, bulk deletes, and auto-labelling")),
   action("lib-finance-pr-adjustment", "lib/tai-chinh/pr-adjustment-service.ts", "P0", "finance", defined("tai-chinh module read access; administrator-only writes, including bulk delete of imported adjustments")),

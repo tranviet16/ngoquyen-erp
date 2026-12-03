@@ -1,0 +1,326 @@
+/**
+ * Bản nháp báo giá NCC cho trang duyệt, dựng từ kết quả AI chép như in:
+ *   - kiểu số của cả tài liệu chọn theo các dòng (`chooseNumberStyle`); ô số đổi sang chữ kiểu Việt Nam
+ *     (`toVnNumberText`) — báo giá Excel thường viết kiểu Anh ("95,148", "18.0");
+ *   - mỗi dòng: SL, đơn giá in, %CK (không in = 0), thành tiền in trước / sau chiết khấu;
+ *   - kiểm số học, chỉ cảnh báo: SL × ĐG ≈ thành tiền in; SL × ĐG × (1 − CK) ≈ thành tiền sau CK in; tổng sau CK của
+ *     các dòng ≈ tổng in;
+ *   - giá ghi vào Báo giá là giá TRƯỚC VAT, sau chiết khấu: ĐG in × (1 − CK%) ÷ (1 + VAT%) khi giá in đã gồm VAT,
+ *     ĐG in × (1 − CK%) khi chưa gồm; làm tròn nửa lên tới đồng, tính bằng số nguyên lớn (không lệch vì số thực).
+ *     Phiếu ngày lưu giá trước VAT và trang Báo giá tự điền giá cho phiếu, nên giá đã gồm VAT sẽ bị tính thuế hai lần;
+ *   - gợi ý vật tư: đúng một vật tư đang dùng trùng tên (bỏ dấu, không phân biệt hoa thường, gộp khoảng trắng) và trùng
+ *     ĐVT (không phân biệt hoa thường) thì chọn sẵn; không thì mặc định "Tạo vật tư mới" với tên và ĐVT in;
+ *   - ngày hiệu lực mặc định là ngày báo giá ("Ngày 23 tháng 11 năm 2026", dd/mm/yyyy, ISO); không đọc được thì chủ chọn.
+ *
+ * Module thuần, dùng được ở client và server.
+ */
+
+import { foldVietnamese, parseNumberText, parseVatRate } from "@/lib/du-an/dt-hd-tt/invoice-pdf/parse-vn-number";
+import { normalizeRecordName } from "@/lib/master-data/name-match";
+import { formatPlain, parseSlipDate, type CatalogItem } from "./delivery-draft";
+import type { PriceQuoteExtractLine, PriceQuoteExtraction } from "./extract/price-quote-extract-schema";
+import { chooseNumberStyle, numberStyleWarning, toVnNumberText, unreadableCount, type NumberStyle, type NumberStyleScore } from "./number-style";
+
+/** Thuế suất VAT chủ chọn được khi giá in đã gồm VAT. */
+export const QUOTE_VAT_RATES = [0, 5, 8, 10] as const;
+export type QuoteVatRate = (typeof QUOTE_VAT_RATES)[number];
+export type QuoteVatChoice = { included: true; rate: QuoteVatRate } | { included: false };
+
+/** Giá ghi tối đa (cột Decimal(18, 2) < 1e16, chừa biên). */
+export const MAX_QUOTE_PRICE = 1e15;
+export const MAX_NEW_ITEM_NAME = 200;
+export const MAX_NEW_ITEM_UNIT = 30;
+
+export type QuoteItemChoice = { mode: "existing"; itemId: number | null } | { mode: "new"; name: string; unit: string };
+
+/** Một dòng đang sửa trên trang duyệt (số dạng chữ kiểu Việt Nam). */
+export interface QuoteDraftLine {
+  /** Vị trí của dòng trong kết quả đọc — gửi lên khi ghi để server lấy chữ in cho ghi chú. */
+  index: number;
+  /** Ghi dòng này (mặc định có). */
+  include: boolean;
+  printedName: string;
+  printedUnit: string;
+  qtyText: string;
+  priceText: string;
+  /** %CK như in, viết kiểu Việt Nam; "" khi không in (= 0). */
+  discountText: string;
+  amountText: string;
+  amountAfterText: string;
+  note: string;
+  item: QuoteItemChoice;
+  /** Giá ghi người duyệt gõ (kiểu Việt Nam); null = theo giá tính từ giá in, %CK và VAT. */
+  priceEdit: string | null;
+}
+
+export interface PriceQuoteDraft {
+  /** Ngày hiệu lực mặc định (ISO) = ngày báo giá; null khi không in hoặc không hiểu. */
+  effectiveDate: string | null;
+  dateText: string | null;
+  quoteNumber: string;
+  printedSupplierName: string | null;
+  printedSupplierTaxCode: string | null;
+  vatIncluded: "yes" | "no" | "unknown";
+  /** Thuế suất in thuộc 0 / 5 / 8 / 10 %; null khi không in hoặc ngoài danh sách. */
+  vatRate: QuoteVatRate | null;
+  printedVatRate: string | null;
+  printedTotal: number | null;
+  lines: QuoteDraftLine[];
+  warnings: string[];
+}
+
+const MONEY = { money: true } as const;
+/** Lệch tối đa giữa phép tính và số in (số in làm tròn tới đồng). */
+const ROUNDING_TOLERANCE = 1;
+
+type LineCells = Pick<QuoteDraftLine, "qtyText" | "priceText" | "discountText" | "amountText" | "amountAfterText">;
+
+export interface ParsedQuoteLine {
+  qty: number | null;
+  price: number | null;
+  discount: number | null;
+  amount: number | null;
+  amountAfter: number | null;
+}
+
+const ok = (n: number | null): n is number => n !== null && !Number.isNaN(n);
+
+/** Số của một dòng (chữ kiểu Việt Nam); `NaN` khi có chữ mà không đọc được. */
+export function parseQuoteLine(l: LineCells): ParsedQuoteLine {
+  return {
+    qty: parseNumberText(l.qtyText, "vn"),
+    price: parseNumberText(l.priceText, "vn", MONEY),
+    discount: parseNumberText(l.discountText, "vn"),
+    amount: parseNumberText(l.amountText, "vn", MONEY),
+    amountAfter: parseNumberText(l.amountAfterText, "vn", MONEY),
+  };
+}
+
+/** %CK dùng để tính: không in = 0; không đọc được hoặc ngoài 0–100 → null. */
+function discountOf(p: ParsedQuoteLine): number | null {
+  if (p.discount === null) return 0;
+  return ok(p.discount) && p.discount >= 0 && p.discount <= 100 ? p.discount : null;
+}
+
+/** Lệch số học của một dòng: [trước chiết khấu, sau chiết khấu]; null khi thiếu số để so. */
+function arithmetic(p: ParsedQuoteLine): { gross: [number, number] | null; net: [number, number] | null } {
+  if (!ok(p.qty) || !ok(p.price)) return { gross: null, net: null };
+  const gross = p.qty * p.price;
+  const discount = discountOf(p);
+  return {
+    gross: ok(p.amount) && Math.abs(gross - p.amount) > ROUNDING_TOLERANCE ? [gross, p.amount] : null,
+    net: ok(p.amountAfter) && discount !== null && Math.abs(gross * (1 - discount / 100) - p.amountAfter) > ROUNDING_TOLERANCE
+      ? [gross * (1 - discount / 100), p.amountAfter] : null,
+  };
+}
+
+function lineCells(l: PriceQuoteExtractLine, style: NumberStyle): LineCells {
+  return {
+    qtyText: toVnNumberText(l.quantity, style),
+    priceText: toVnNumberText(l.unitPrice, style, MONEY),
+    discountText: toVnNumberText((l.discountPercent ?? "").replace(/%\s*$/, ""), style),
+    amountText: toVnNumberText(l.amount, style, MONEY),
+    amountAfterText: toVnNumberText(l.amountAfterDiscount, style, MONEY),
+  };
+}
+
+/** Điểm của kiểu số `style` trên các dòng, chấm đúng như trang duyệt sẽ hiện (không dùng tổng in). */
+function scoreLines(lines: readonly PriceQuoteExtractLine[], style: NumberStyle): NumberStyleScore {
+  let unreadable = 0;
+  let mismatched = 0;
+  for (const l of lines) {
+    const p = parseQuoteLine(lineCells(l, style));
+    unreadable += unreadableCount([p.qty, p.price, p.discount, p.amount, p.amountAfter]);
+    const check = arithmetic(p);
+    if (check.gross || check.net) mismatched++;
+  }
+  return [unreadable, mismatched];
+}
+
+/** Khóa so ĐVT: không phân biệt hoa thường, gộp khoảng trắng. */
+const unitKey = (unit: string) => unit.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Khóa của một vật tư mới (tên chuẩn hóa + ĐVT) — hai dòng cùng khóa là cùng một vật tư. */
+export function newItemKey(name: string, unit: string): string {
+  return `${normalizeRecordName(name)}|${unitKey(unit)}`;
+}
+
+/** Vật tư gợi ý: đúng một vật tư đang dùng trùng tên (chuẩn hóa) và trùng ĐVT; không thì null. */
+export function suggestQuoteItem(name: string, unit: string, items: readonly CatalogItem[]): number | null {
+  const key = newItemKey(name, unit);
+  if (!normalizeRecordName(name)) return null;
+  const matches = items.filter((i) => newItemKey(i.name, i.unit) === key);
+  return matches.length === 1 ? matches[0].id : null;
+}
+
+/**
+ * Ngày của báo giá → ISO. Nhận ISO, dd/mm/yyyy và "Ngày 23 tháng 11 năm 2026", kể cả khi có chữ khác bao quanh (giờ
+ * in sau ngày). `null` khi không in; `"invalid"` khi không tìm được ngày có thật.
+ */
+export function parseQuoteDate(raw: string | null): string | null | "invalid" {
+  const direct = parseSlipDate(raw);
+  if (direct !== "invalid" || raw === null) return direct;
+  const folded = foldVietnamese(raw).replace(/\s+/g, " ");
+  const m = /ngay (\d{1,2}) thang (\d{1,2}) nam (\d{4})/.exec(folded) ?? /(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?!\d)/.exec(folded);
+  return m ? parseSlipDate(`${m[1]}/${m[2]}/${m[3]}`) : "invalid";
+}
+
+// Hằng số nguyên lớn dựng bằng BigInt() — tsconfig nhắm ES2017, không dùng được literal `1n`.
+const SCALE = BigInt(1_000_000);
+const HUNDRED = BigInt(100);
+const TWO = BigInt(2);
+
+/** Số không âm (tối đa 6 chữ số thập phân) → số nguyên lớn nhân 10^6. */
+function scaled(n: number): bigint {
+  const [int, frac = ""] = n.toFixed(6).split(".");
+  return BigInt(int) * SCALE + BigInt(frac.padEnd(6, "0"));
+}
+
+/**
+ * Giá trước VAT, sau chiết khấu, làm tròn nửa lên tới đồng: `price × (100 − discount) ÷ (100 + VAT)` (VAT = 0 khi giá
+ * in chưa gồm VAT). `price` ≥ 0, `discount` trong 0–100.
+ */
+export function preVatUnitPrice(price: number, discountPercent: number, vat: QuoteVatChoice): number {
+  const num = scaled(price) * (HUNDRED * SCALE - scaled(discountPercent));
+  const den = SCALE * (HUNDRED * SCALE + scaled(vat.included ? vat.rate : 0));
+  return Number((TWO * num + den) / (TWO * den));
+}
+
+/** Giá tính từ giá in, %CK và VAT đã chọn; null khi chưa chọn VAT hoặc thiếu / không đọc được số. */
+export function computedQuotePrice(l: LineCells, vat: QuoteVatChoice | null): number | null {
+  if (!vat) return null;
+  const p = parseQuoteLine(l);
+  const discount = discountOf(p);
+  if (!ok(p.price) || p.price < 0 || p.price >= MAX_QUOTE_PRICE || discount === null) return null;
+  return preVatUnitPrice(p.price, discount, vat);
+}
+
+/** Chữ của ô giá ghi: giá người duyệt gõ, không thì giá tính (kiểu Việt Nam); "" khi chưa tính được. */
+export function quotePriceText(l: QuoteDraftLine, vat: QuoteVatChoice | null): string {
+  if (l.priceEdit !== null) return l.priceEdit;
+  const computed = computedQuotePrice(l, vat);
+  return computed === null ? "" : formatPlain(computed);
+}
+
+/** Giá ghi đọc được (đồng nguyên, ≥ 0); null khi trống hoặc không hợp lệ. */
+export function quotePriceValue(l: QuoteDraftLine, vat: QuoteVatChoice | null): number | null {
+  const n = parseNumberText(quotePriceText(l, vat), "vn", MONEY);
+  return ok(n) && n >= 0 && Number.isInteger(n) && n < MAX_QUOTE_PRICE ? n : null;
+}
+
+/** Lý do chặn ghi của một dòng đã tick (rỗng = ghi được). `vat` null: chưa chọn VAT — trang báo một lần, không báo từng dòng. */
+export function quoteLineProblems(l: QuoteDraftLine, vat: QuoteVatChoice | null, items: ReadonlyMap<number, CatalogItem>): string[] {
+  const problems: string[] = [];
+  const text = quotePriceText(l, vat);
+  const price = parseNumberText(text, "vn", MONEY);
+  if (price === null) {
+    if (vat || l.priceEdit !== null) problems.push("chưa có giá ghi");
+  } else if (Number.isNaN(price)) problems.push(`không đọc được giá ghi «${text}»`);
+  else if (price < 0) problems.push("giá ghi phải ≥ 0");
+  else if (!Number.isInteger(price)) problems.push("giá ghi làm tròn tới đồng");
+  else if (price >= MAX_QUOTE_PRICE) problems.push("giá ghi quá lớn");
+  if (l.item.mode === "existing") {
+    if (l.item.itemId === null) problems.push("chưa chọn vật tư (hoặc tick Tạo vật tư mới)");
+    else if (!items.has(l.item.itemId)) problems.push("vật tư không còn trong danh mục");
+  } else {
+    if (!l.item.name.trim()) problems.push("thiếu tên vật tư mới");
+    else if (l.item.name.trim().length > MAX_NEW_ITEM_NAME) problems.push(`tên vật tư tối đa ${MAX_NEW_ITEM_NAME} ký tự`);
+    if (!l.item.unit.trim()) problems.push("thiếu ĐVT vật tư mới");
+    else if (l.item.unit.trim().length > MAX_NEW_ITEM_UNIT) problems.push(`ĐVT tối đa ${MAX_NEW_ITEM_UNIT} ký tự`);
+  }
+  return problems;
+}
+
+/** Cảnh báo không chặn của một dòng: số in không đọc được, %CK ngoài 0–100, sai lệch số học. */
+export function quoteLineWarnings(l: QuoteDraftLine): string[] {
+  const p = parseQuoteLine(l);
+  const warnings: string[] = [];
+  const cells: [number | null, string, string][] = [
+    [p.qty, "SL", l.qtyText], [p.price, "giá in", l.priceText], [p.discount, "%CK", l.discountText],
+    [p.amount, "thành tiền in", l.amountText], [p.amountAfter, "thành tiền sau CK in", l.amountAfterText],
+  ];
+  for (const [value, label, text] of cells) if (value !== null && Number.isNaN(value)) warnings.push(`không đọc được ${label} «${text}»`);
+  if (ok(p.discount) && discountOf(p) === null) warnings.push(`%CK «${l.discountText}» ngoài 0–100`);
+  const check = arithmetic(p);
+  if (check.gross) warnings.push(`SL × ĐG = ${formatPlain(check.gross[0])}, khác thành tiền in ${formatPlain(check.gross[1])}`);
+  if (check.net) warnings.push(`SL × ĐG × (1 − CK) = ${formatPlain(check.net[0])}, khác thành tiền sau CK in ${formatPlain(check.net[1])}`);
+  return warnings;
+}
+
+/** Tổng sau chiết khấu của các dòng (số in, không thì SL × ĐG × (1 − CK)) so với tổng in; null khi khớp hoặc không so được. */
+export function quoteTotalWarning(lines: readonly QuoteDraftLine[], printedTotal: number | null): string | null {
+  if (printedTotal === null || lines.length === 0) return null;
+  let sum = 0;
+  for (const l of lines) {
+    const p = parseQuoteLine(l);
+    const discount = discountOf(p);
+    if (ok(p.amountAfter)) sum += p.amountAfter;
+    else if (ok(p.qty) && ok(p.price) && discount !== null) sum += p.qty * p.price * (1 - discount / 100);
+    else return null;
+  }
+  if (Math.abs(sum - printedTotal) <= ROUNDING_TOLERANCE * lines.length) return null;
+  return `Tổng sau chiết khấu các dòng ${formatPlain(Math.round(sum))} khác tổng in ${formatPlain(printedTotal)}`;
+}
+
+/** Số dòng (theo kết quả đọc, từ 1) của các nhóm có cùng khóa, từ hai dòng trở lên. */
+function repeats(lines: readonly QuoteDraftLine[], keyOf: (l: QuoteDraftLine) => string | null): number[][] {
+  const groups = new Map<string, number[]>();
+  for (const l of lines) {
+    const key = keyOf(l);
+    if (key !== null) groups.set(key, [...(groups.get(key) ?? []), l.index + 1]);
+  }
+  return [...groups.values()].filter((n) => n.length > 1);
+}
+
+/**
+ * Lỗi chặn ghi giữa các dòng đã tick: hai dòng tạo cùng một vật tư mới (tên chuẩn hóa + ĐVT), hoặc hai dòng cùng gán
+ * một vật tư có sẵn (cùng ngày hiệu lực thì dòng ghi sau lặng lẽ thắng ở bước tự điền giá).
+ */
+export function repeatedItemProblems(lines: readonly QuoteDraftLine[]): string[] {
+  const news = repeats(lines, (l) => (l.item.mode === "new" && l.item.name.trim() ? newItemKey(l.item.name, l.item.unit) : null));
+  const existing = repeats(lines, (l) => (l.item.mode === "existing" && l.item.itemId !== null ? String(l.item.itemId) : null));
+  return [
+    ...news.map((n) => `dòng ${n.join(", ")} cùng tạo một vật tư mới (trùng tên và ĐVT) — mỗi vật tư một dòng`),
+    ...existing.map((n) => `dòng ${n.join(", ")} cùng gán một vật tư — mỗi vật tư một giá`),
+  ];
+}
+
+/** Tiền in đọc theo kiểu số `style` của tài liệu; null khi không in hoặc không đọc được. */
+function printedMoney(raw: string | null, style: NumberStyle): number | null {
+  const n = parseNumberText(raw, style, MONEY);
+  return ok(n) ? n : null;
+}
+
+export function buildPriceQuoteDraft(x: PriceQuoteExtraction, items: readonly CatalogItem[]): PriceQuoteDraft {
+  const warnings = [...x.warnings];
+  const parsedDate = parseQuoteDate(x.quoteDate);
+  if (parsedDate === "invalid") warnings.push(`Không hiểu ngày in «${x.quoteDate}» — chọn ngày hiệu lực.`);
+  const style = chooseNumberStyle((s) => scoreLines(x.lines, s));
+  if (style === "en") warnings.push(numberStyleWarning("báo giá"));
+  const rate = parseVatRate(x.vatRate, style);
+  const vatRate = rate !== null && rate !== "invalid" && rate.kind === "pct" && (QUOTE_VAT_RATES as readonly number[]).includes(rate.pct)
+    ? (rate.pct as QuoteVatRate) : null;
+  if (x.vatRate?.trim() && vatRate === null) warnings.push(`Thuế suất in «${x.vatRate}» không thuộc 0 / 5 / 8 / 10 % — chọn thuế suất.`);
+  return {
+    effectiveDate: parsedDate === "invalid" ? null : parsedDate,
+    dateText: x.quoteDate,
+    quoteNumber: (x.quoteNumber ?? "").trim(),
+    printedSupplierName: x.supplierName,
+    printedSupplierTaxCode: x.supplierTaxCode,
+    vatIncluded: x.vatIncluded,
+    vatRate,
+    printedVatRate: x.vatRate,
+    printedTotal: printedMoney(x.total, style),
+    lines: x.lines.map((l, index) => {
+      const name = (l.name ?? "").trim();
+      const unit = (l.unit ?? "").trim();
+      const suggested = suggestQuoteItem(name, unit, items);
+      return {
+        index, include: true, printedName: name, printedUnit: unit, ...lineCells(l, style), note: (l.note ?? "").trim(),
+        item: suggested !== null ? { mode: "existing", itemId: suggested } : { mode: "new", name, unit },
+        priceEdit: null,
+      };
+    }),
+    warnings,
+  };
+}

@@ -3,7 +3,8 @@
  * lời trên thẻ (kể cả "Không có trong danh sách" = null). Server kiểm lại mọi id với ERP rồi định tuyến:
  *
  *   - hóa đơn → `handOffInvoice` (sang luồng duyệt PR #46, cần dự án và PDF);
- *   - loại có bước đọc chi tiết (phiếu giao hàng cần thêm NCC) → lưu `confirmed`, xếp việc đọc chi tiết;
+ *   - loại có bước đọc chi tiết → lưu `confirmed`, xếp việc đọc chi tiết. Cần dự án, trừ báo giá NCC (báo giá thuộc
+ *     về NCC, không thuộc dự án); phiếu giao hàng và báo giá cần thêm một NCC trong danh mục;
  *   - loại khác → bàn giao "chỉ tóm tắt" (`summary_only`); "Lưu vào hồ sơ dự án" là bước riêng.
  *
  * Không phải file "use server"; quyền (chủ) do server action kiểm.
@@ -25,6 +26,14 @@ import { handOffImport } from "./handoff-import";
 import { handOffContract, type ContractHandoffResult } from "./handoff-contract";
 
 const CONFIRMABLE = DOC_TYPES.filter((t) => t !== "unreadable") as [Exclude<DocType, "unreadable">, ...Exclude<DocType, "unreadable">[]];
+
+/** Loại có bước đọc chi tiết mà không cần dự án: báo giá thuộc về NCC. */
+const PROJECT_OPTIONAL: ReadonlySet<DocType> = new Set(["price_quote"]);
+/** Loại ghi vào sổ / bảng giá của một NCC: phải chọn NCC trong danh mục trước khi đọc chi tiết. */
+const SUPPLIER_REQUIRED: Partial<Record<DocType, string>> = {
+  delivery_slip: "Phiếu giao hàng cần chọn nhà cung cấp trong danh mục",
+  price_quote: "Báo giá cần chọn nhà cung cấp trong danh mục",
+};
 
 export const COUNTERPARTY_ROLES = ["supplier", "contractor", "owner", "none"] as const;
 
@@ -126,7 +135,7 @@ export async function confirmItem(itemId: number, ownerId: string, payload: Conf
   if (!item || item.status !== "proposed" || item.handoff !== null || item.proposal === null) throw new Error(ITEM_GONE);
   const proposal = item.proposal as unknown as Proposal;
   const isExcel = item.mimeType === XLSX_MIME;
-  if (isExcel && !EXCEL_DOC_TYPES.includes(payload.docType)) throw new Error("Tệp Excel chỉ chuyển sang màn import hoặc giữ như văn bản khác");
+  if (isExcel && !EXCEL_DOC_TYPES.includes(payload.docType)) throw new Error("Tệp Excel chỉ chuyển sang màn import, ghi báo giá NCC hoặc giữ như văn bản khác");
   if (!isExcel && payload.docType === "import_excel") throw new Error("Chỉ bảng Excel khớp mẫu mới chuyển sang màn import");
 
   if (payload.docType === "import_excel") {
@@ -151,11 +160,10 @@ export async function confirmItem(itemId: number, ownerId: string, payload: Conf
     return { kind: "invoice", ...res };
   }
   if (detailReaderFor(payload.docType)) {
-    if (payload.projectId === null) throw new Error("Cần chọn dự án trước khi cho AI đọc chi tiết");
-    // Phiếu giao hàng ghi vào sổ phiếu ngày của một NCC: phải chọn NCC trong danh mục trước khi đọc chi tiết.
-    if (payload.docType === "delivery_slip" && (payload.counterpartyRole !== "supplier" || payload.counterpartyId === null)) {
-      throw new Error("Phiếu giao hàng cần chọn nhà cung cấp trong danh mục");
-    }
+    if (payload.projectId === null && !PROJECT_OPTIONAL.has(payload.docType)) throw new Error("Cần chọn dự án trước khi cho AI đọc chi tiết");
+    // Phiếu giao hàng ghi vào sổ phiếu ngày của một NCC, báo giá vào trang Báo giá của một NCC.
+    const supplierMissing = SUPPLIER_REQUIRED[payload.docType];
+    if (supplierMissing && (payload.counterpartyRole !== "supplier" || payload.counterpartyId === null)) throw new Error(supplierMissing);
     await recordConfirmation(itemId, ownerId, confirmed);
     await queueDetailRead(itemId, ownerId);
     return { kind: "detail_read" };

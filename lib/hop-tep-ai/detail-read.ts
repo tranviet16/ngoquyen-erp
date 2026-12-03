@@ -1,7 +1,11 @@
 /**
- * Bước đọc chi tiết của Hộp tệp AI (stage `extract`), dùng chung cho phase 5–7: sau khi chủ xác nhận loại tài
- * liệu và dự án, máy đọc (`opus`) chép số liệu theo schema của loại đó. Mỗi loại tài liệu đăng ký một
- * `DetailReader` vào `DETAIL_READERS` (phiếu giao hàng, biên bản nghiệm thu, dự toán ở `extract/`; hóa đơn dùng luồng đọc riêng của Sổ hóa đơn).
+ * Bước đọc chi tiết của Hộp tệp AI (stage `extract`): sau khi chủ xác nhận loại tài liệu (và dự án / NCC khi loại đó
+ * cần), máy đọc (`opus`) chép số liệu theo schema của loại đó. Mỗi loại tài liệu đăng ký một `DetailReader` vào
+ * `DETAIL_READERS` (phiếu giao hàng, biên bản nghiệm thu, dự toán, báo giá NCC ở `extract/`; hóa đơn dùng luồng đọc
+ * riêng của Sổ hóa đơn).
+ *
+ * Tài liệu gửi đi: PDF / JPG / PNG nguyên tệp; Excel chỉ với loại bật `readsExcel` — kiểm zip, đọc cả workbook rồi
+ * gửi bản CSV theo trần đọc chi tiết (`workbookBufferToDetailCsv`), bị cắt thì prompt nói rõ.
  *
  * Chuyển giai đoạn: lần đầu đổi `stage` sang `extract` và đặt lại số lượt (`readAttempts = 1`); các lần sau +1.
  * Kết quả ghi `extraction` theo compare-and-set (`finishRead`), chỉ khi còn NULL.
@@ -17,27 +21,39 @@ import { writeAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { countPdfPages } from "@/lib/ai-spool/pdf-pages";
 import { queueSpoolJob } from "@/lib/ai-spool/queue-job";
-import { DOCUMENT_FILE } from "./classify-queue";
+import { DOCUMENT_FILE, EXCEL_SUMMARY_FILE } from "./classify-queue";
+import { workbookBufferToDetailCsv } from "./excel-to-csv";
 import { INBOX_TABLE } from "./handoff-tx";
 import { inboxJobName, readingState, READING_MESSAGE, refundRead, staleBefore } from "./inbox-store";
-import { MAX_READ_ATTEMPTS, type DocType } from "./inbox-types";
+import { MAX_READ_ATTEMPTS, XLSX_MIME, type DocType } from "./inbox-types";
 import { readInboxFile } from "./inbox-upload";
 import { DELIVERY_READER } from "./extract/delivery-extract-prompt";
 import { ACCEPTANCE_READER } from "./extract/acceptance-extract-prompt";
 import { ESTIMATE_READER } from "./extract/estimate-extract-prompt";
+import { PRICE_QUOTE_READER } from "./extract/price-quote-extract-prompt";
 
 const LOG_TAG = "[hop-tep-ai/cli]";
 const DETAIL_BUDGET_USD = 1;
+
+/** Tài liệu gửi cho máy đọc, để prompt nói đúng về tệp. */
+export interface DetailPromptContext {
+  /** Tài liệu là bản CSV của một workbook Excel. */
+  excel: boolean;
+  /** Bản CSV đã bị cắt (quá số sheet / dòng / cột / dung lượng của trần đọc chi tiết). */
+  truncated: boolean;
+}
 
 export interface DetailReader {
   docType: DocType;
   /** Schema của `extraction` (zod) và bản JSON Schema gửi cho CLI. */
   schema: z.ZodType;
   jsonSchema: Record<string, unknown>;
-  prompt: (documentFile: string) => string;
+  prompt: (documentFile: string, context: DetailPromptContext) => string;
   promptVersion: string;
   /** PDF dài hơn thì từ chối trước khi trừ lượt (máy đọc không có poppler). */
   maxPdfPages: number;
+  /** Đọc được tệp Excel (gửi bản CSV của cả workbook). Chỉ loại tài liệu bật cờ này mới nhận Excel. */
+  readsExcel?: boolean;
   /**
    * Câu báo khi tài liệu quá dài cho máy đọc (PDF quá số trang; lần đọc hết giờ / chạm trần chi phí / hết lượt): chỉ
    * đường khác cho loại tài liệu này. Không có thì dùng câu chung.
@@ -53,6 +69,7 @@ export const DETAIL_READERS: Partial<Record<DocType, DetailReader>> = {
   delivery_slip: DELIVERY_READER,
   acceptance: ACCEPTANCE_READER,
   estimate: ESTIMATE_READER,
+  price_quote: PRICE_QUOTE_READER,
 };
 
 /** Loại tài liệu có bước đọc chi tiết, cho thẻ xác nhận (client không import được registry này). */
@@ -94,6 +111,27 @@ export async function claimDetailRead(itemId: number, now: Date, confirmed: Pris
   return again.count === 1;
 }
 
+/**
+ * Tài liệu gửi cho máy đọc chi tiết (mọi từ chối xảy ra trước khi trừ lượt): PDF quá số trang của loại tài liệu bị
+ * từ chối; Excel chỉ với loại `readsExcel` — bản CSV của cả workbook sau khi kiểm zip.
+ */
+async function detailDocument(
+  reader: DetailReader, mimeType: string, storedPath: string,
+): Promise<{ document: string; data: Buffer; context: DetailPromptContext }> {
+  if (mimeType === XLSX_MIME) {
+    if (!reader.readsExcel) throw new Error("Loại tài liệu này chưa đọc chi tiết được từ tệp Excel");
+    const csv = workbookBufferToDetailCsv(await readInboxFile(storedPath));
+    return { document: EXCEL_SUMMARY_FILE, data: Buffer.from(csv.text, "utf8"), context: { excel: true, truncated: csv.truncated } };
+  }
+  const document = DOCUMENT_FILE[mimeType];
+  if (!document) throw new Error("Loại tệp này chưa cho AI đọc được");
+  const data = await readInboxFile(storedPath);
+  if (mimeType === "application/pdf" && (await countPdfPages(data)) > reader.maxPdfPages) {
+    throw new Error(reader.tooLongMessage ? `PDF quá ${reader.maxPdfPages} trang — ${reader.tooLongMessage}` : `PDF quá ${reader.maxPdfPages} trang — xử lý tay`);
+  }
+  return { document, data, context: { excel: false, truncated: false } };
+}
+
 /** Xếp một lần đọc chi tiết cho tệp đã xác nhận. Ném Error tiếng Việt khi không xếp được. */
 export async function queueDetailRead(itemId: number, ownerId: string): Promise<{ job: string }> {
   const item = await prisma.aiInboxFile.findUnique({
@@ -113,17 +151,12 @@ export async function queueDetailRead(itemId: number, ownerId: string): Promise<
   } else if (item.status !== "proposed") {
     throw new Error("Tệp này đã được đọc chi tiết");
   }
-  const document = DOCUMENT_FILE[item.mimeType];
-  if (!document) throw new Error("Loại tệp này chưa cho AI đọc được");
-  const data = await readInboxFile(item.storedPath);
-  if (item.mimeType === "application/pdf" && (await countPdfPages(data)) > reader.maxPdfPages) {
-    throw new Error(reader.tooLongMessage ? `PDF quá ${reader.maxPdfPages} trang — ${reader.tooLongMessage}` : `PDF quá ${reader.maxPdfPages} trang — xử lý tay`);
-  }
+  const { document, data, context } = await detailDocument(reader, item.mimeType, item.storedPath);
 
   const job = inboxJobName(item.id, now);
   const jobJson = {
     version: 1, kind: "inbox", job, model: "opus", promptVersion: reader.promptVersion,
-    prompt: reader.prompt(document), schema: reader.jsonSchema, document, maxBudgetUsd: DETAIL_BUDGET_USD,
+    prompt: reader.prompt(document, context), schema: reader.jsonSchema, document, maxBudgetUsd: DETAIL_BUDGET_USD,
   };
   const attemptsBefore = firstRead ? 0 : item.readAttempts;
   await queueSpoolJob({

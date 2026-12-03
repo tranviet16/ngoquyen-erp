@@ -65,6 +65,7 @@ export function handoffHref(itemId: number, kind: string | null, handoff: Prisma
   if (kind === "deliveries" && projectId && num(h.supplierId)) return `/vat-tu-ncc/${num(h.supplierId)}/ngay?projectId=${projectId}`;
   if (kind === "acceptances" && projectId) return `/du-an/${projectId}/nghiem-thu`;
   if (kind === "estimates" && projectId) return `/du-an/${projectId}/du-toan`;
+  if (kind === "price_quotes" && num(h.supplierId)) return `/vat-tu-ncc/${num(h.supplierId)}/bao-gia`;
   return kind ? `/hop-tep-ai/${itemId}` : null;
 }
 

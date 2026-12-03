@@ -10,12 +10,14 @@ export const INBOX_STAGES = ["classify", "extract"] as const;
 export type InboxStage = (typeof INBOX_STAGES)[number];
 
 export const HANDOFF_KINDS = [
-  "invoice_pdf", "import_run", "contract_scan", "project_record", "deliveries", "acceptances", "estimates", "summary_only",
+  "invoice_pdf", "import_run", "contract_scan", "project_record", "deliveries", "acceptances", "estimates", "price_quotes", "summary_only",
 ] as const;
 export type HandoffKind = (typeof HANDOFF_KINDS)[number];
 
 /** Loại tài liệu AI phân loại. `unreadable`: AI không đọc được tài liệu. */
-export const DOC_TYPES = ["invoice", "import_excel", "delivery_slip", "contract", "acceptance", "estimate", "other", "unreadable"] as const;
+export const DOC_TYPES = [
+  "invoice", "import_excel", "delivery_slip", "contract", "acceptance", "estimate", "price_quote", "other", "unreadable",
+] as const;
 export type DocType = (typeof DOC_TYPES)[number];
 
 export const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -38,6 +40,7 @@ export const DOC_TYPE_LABELS: Record<DocType, string> = {
   contract: "Hợp đồng",
   acceptance: "Biên bản nghiệm thu",
   estimate: "Dự toán",
+  price_quote: "Báo giá nhà cung cấp",
   other: "Văn bản khác",
   unreadable: "Không đọc được",
 };
@@ -50,6 +53,7 @@ export const HANDOFF_KIND_LABELS: Record<HandoffKind, string> = {
   deliveries: "Phiếu giao hàng",
   acceptances: "Nghiệm thu",
   estimates: "Dự toán",
+  price_quotes: "Báo giá NCC",
   summary_only: "Chỉ tóm tắt",
 };
 
