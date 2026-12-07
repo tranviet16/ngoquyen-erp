@@ -76,7 +76,9 @@ export function DetectTemplateButton({ itemId }: { itemId: number }) {
           const res = await detectExcelTemplates([itemId]);
           if (!res.ok) return res;
           const r = res.results[0];
-          return r?.result === "error" ? { ok: false as const, message: r.message ?? "Không nhận diện được tệp" } : { ok: true as const };
+          return r?.result === "error" || r?.result === "bank_ledger_unreadable"
+            ? { ok: false as const, message: r.message ?? "Không nhận diện được tệp" }
+            : { ok: true as const };
         }, "Đã nhận diện — tải lại trang để xem kết quả.")}
         disabled={pending}
       >

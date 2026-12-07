@@ -34,6 +34,13 @@ describe("classifySchema", () => {
     expect(CLASSIFY_JSON_SCHEMA).toMatchObject({ type: "object" });
     expect(JSON.stringify(CLASSIFY_JSON_SCHEMA)).toContain('"maxLength":600');
   });
+
+  it("AI không trả được sổ ngân hàng: loại đó chỉ đến từ chữ ký tệp", () => {
+    const docTypes = (CLASSIFY_JSON_SCHEMA as unknown as { properties: { docType: { enum: string[] } } }).properties.docType.enum;
+    expect(docTypes).toContain("invoice");
+    expect(docTypes).not.toContain("bank_ledger");
+    expect(classifySchema.safeParse({ ...valid, docType: "bank_ledger" }).success).toBe(false);
+  });
 });
 
 describe("classify prompt", () => {

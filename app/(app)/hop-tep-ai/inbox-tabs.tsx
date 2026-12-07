@@ -9,7 +9,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import type { OwnerItemView, OwnerTab } from "@/lib/hop-tep-ai/inbox-queries";
-import { detectExcelTemplates, requestInboxRead } from "@/lib/hop-tep-ai/inbox-service";
+import { detectExcelTemplates, requestInboxRead, type DetectOutcome } from "@/lib/hop-tep-ai/inbox-service";
 import { MAX_READ_ATTEMPTS, MAX_READ_BATCH } from "@/lib/hop-tep-ai/inbox-types";
 import { OwnerInboxTable } from "./inbox-list";
 
@@ -57,7 +57,14 @@ export function InboxTabs({ items, readDisabledReason }: { items: OwnerItemView[
         return;
       }
       const names = new Map(items.map((i) => [i.id, i.filename]));
-      const text: Record<string, string> = { matched: "khớp mẫu — chờ xác nhận", no_template: "không khớp mẫu — có thể cho AI đọc bản tóm tắt", unreadable: "không mở được", error: "lỗi" };
+      const text: Record<DetectOutcome["result"], string> = {
+        matched: "khớp mẫu — chờ xác nhận",
+        no_template: "không khớp mẫu — có thể cho AI đọc bản tóm tắt",
+        bank_ledger: "sổ ngân hàng — chờ mở đối chiếu (tab «Chờ xác nhận»)",
+        bank_ledger_unreadable: "giống sổ kế toán nhưng không đọc được",
+        unreadable: "không mở được",
+        error: "lỗi",
+      };
       setMessages(res.results.map((r) => `${names.get(r.id) ?? `#${r.id}`}: ${text[r.result]}${r.message ? ` (${r.message})` : ""}`));
       setSelected(new Set());
       router.refresh();

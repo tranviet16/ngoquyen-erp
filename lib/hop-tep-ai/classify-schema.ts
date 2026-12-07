@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod";
-import { DOC_TYPES } from "./inbox-types";
+import { AI_DOC_TYPES } from "./inbox-types";
 
 const confidence = z.enum(["high", "medium", "low"]);
 const evidence = z.array(z.string().max(200)).max(3);
@@ -13,7 +13,8 @@ const idOrNull = z.number().int().positive().nullable();
 const text = (max: number) => z.string().max(max).nullable();
 
 export const classifySchema = z.object({
-  docType: z.enum(DOC_TYPES),
+  /** Không có `bank_ledger`: loại đó chỉ đến từ chữ ký tệp. */
+  docType: z.enum(AI_DOC_TYPES),
   docTypeConfidence: confidence,
   project: z.object({
     id: idOrNull,

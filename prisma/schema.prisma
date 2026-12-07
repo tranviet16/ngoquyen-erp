@@ -315,6 +315,8 @@ model Project {
 
   supplierQuoteDocuments SupplierQuoteDocument[]
 
+  bankDescriptionRules BankDescriptionRuleProject[]
+
   // Partial unique enforced via raw SQL: projects_code_active_unique WHERE "deletedAt" IS NULL
   @@index([code])
   @@index([entityId])
@@ -908,6 +910,43 @@ model AiInboxFile {
   @@index([uploaderId, createdAt])
   @@index([fileSha256])
   @@map("ai_inbox_files")
+}
+
+// Quy tắc suy công trình từ diễn giải dòng chi ngân hàng (đối chiếu chi NCC của Hộp tệp AI). Danh sách có thứ tự,
+// quy tắc đầu tiên khớp thắng. Cụm từ lưu đã chuẩn hóa (NFC, chữ thường, gộp khoảng trắng, giữ dấu).
+// CHECK viết tay: outcome, cụm từ là mảng (any 1–5, all ≤ 3, exclude ≤ 3), độ dài label / note.
+// Partial index via raw SQL: bank_description_rules_position_live_idx (position, id) WHERE "deletedAt" IS NULL
+model BankDescriptionRule {
+  id             Int       @id @default(autoincrement())
+  position       Int
+  anyPhrases     Json
+  allPhrases     Json      @default("[]")
+  excludePhrases Json      @default("[]")
+  outcome        String // project | out_of_scope
+  label          String? // nhãn nhóm ngoài phạm vi, ≤ 60
+  note           String? // ghi chú hiện cạnh các dòng quy tắc bắt, ≤ 200
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  projects BankDescriptionRuleProject[]
+
+  @@map("bank_description_rules")
+}
+
+// Dự án của một quy tắc: dự án chính (related = false) hoặc "cùng họ" (chỉ khớp sang khi cần).
+model BankDescriptionRuleProject {
+  ruleId    Int
+  projectId Int
+  related   Boolean @default(false)
+
+  rule    BankDescriptionRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  project Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([ruleId, projectId])
+  @@index([projectId])
+  @@map("bank_description_rule_projects")
 }
 
 // Một dòng thực tế nhập (thành tiền gồm VAT), gắn đầu mối.

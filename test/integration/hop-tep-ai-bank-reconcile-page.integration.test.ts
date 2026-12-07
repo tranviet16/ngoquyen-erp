@@ -1,0 +1,114 @@
+/**
+ * Integration test: trang một tệp của Hộp tệp AI với sổ ngân hàng (Postgres tạm, kho tệp thật, ACL thật, phiên giả
+ * lập; trang server được render ra HTML tĩnh). Sổ tổng hợp, NCC đánh số, số tiền giả.
+ *  - chủ: tệp vừa nhận diện có thẻ "Mở bảng đối chiếu" thay cho thẻ xác nhận; tệp đã mở có báo cáo đủ mục và không có
+ *    link "Mở nơi đã chuyển" (trỏ về chính trang này);
+ *  - người tải lên mở cùng URL chỉ thấy trạng thái;
+ *  - tệp không có dòng chi TK 331 ra trạng thái rỗng; sổ một tài khoản không có mục chiều ngược.
+ */
+import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
+import { mkdirSync, rmSync } from "node:fs";
+import { cloneElement, createElement, Fragment, isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+const h = vi.hoisted(() => {
+  const port = /@(?:127\.0\.0\.1|localhost):(\d+)\//.exec(process.env.DATABASE_URL ?? "")?.[1];
+  if (!port || ["5433", "5434"].includes(port)) throw new Error(`Chỉ chạy trên Postgres tạm ở localhost, không bao giờ 5433/5434 — đang là cổng ${port ?? "?"}`);
+  const base = `${process.env.TEMP ?? process.env.TMPDIR ?? "/tmp"}/nq-hop-tep-ai-bank-page-${process.pid}`;
+  process.env.UPLOAD_DIR = `${base}/uploads`;
+  process.env.AI_SPOOL_DIR = `${base}/spool`;
+  return { base, spool: `${base}/spool` };
+});
+
+import { authMock, clearSession } from "@/test/helpers/session-mock";
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
+vi.mock("@/lib/auth", () => ({ auth: authMock }));
+vi.mock("@/lib/notification/sse-emitter", () => ({ broadcastToUser: vi.fn() }));
+
+import { env } from "@/lib/env";
+import { truncateAll, closeTestDb } from "@/test/helpers/test-db";
+import { detectExcelTemplates } from "@/lib/hop-tep-ai/inbox-service";
+import InboxItemPage from "@/app/(app)/hop-tep-ai/[itemId]/page";
+import { ENTRIES, openedLedger, seedBankWorld, uploadLedger } from "@/test/helpers/bank-reconcile-world";
+import { OWNER, STAFF, as } from "@/test/helpers/hop-tep-ai-world";
+
+const isAsync = (fn: unknown): fn is (props: unknown) => Promise<ReactNode> =>
+  typeof fn === "function" && fn.constructor.name === "AsyncFunction";
+
+/** Chạy các server component async (trang, nhánh chủ, báo cáo) để phần còn lại render được bằng react-dom/server. */
+async function resolveTree(node: ReactNode): Promise<ReactNode> {
+  if (Array.isArray(node)) return Promise.all(node.map(resolveTree));
+  if (!isValidElement(node)) return node;
+  const el = node as ReactElement<{ children?: ReactNode }>;
+  if (isAsync(el.type)) return resolveTree(await el.type(el.props));
+  if (el.props.children === undefined) return el;
+  const children = await resolveTree(el.props.children);
+  return cloneElement(el, undefined, ...(Array.isArray(children) ? children : [children]));
+}
+
+async function pageHtml(itemId: number): Promise<string> {
+  const tree = await InboxItemPage({ params: Promise.resolve({ itemId: String(itemId) }) });
+  return renderToStaticMarkup(createElement(Fragment, null, await resolveTree(tree)));
+}
+
+describe("Hộp tệp AI — trang tệp sổ ngân hàng (integration)", () => {
+  beforeEach(async () => {
+    clearSession();
+    env.AI_READ_MODE = "cli";
+    env.AI_OWNER_USER_ID = OWNER;
+    rmSync(h.base, { recursive: true, force: true });
+    mkdirSync(h.spool, { recursive: true });
+    await truncateAll();
+    await seedBankWorld();
+  });
+  afterAll(async () => {
+    rmSync(h.base, { recursive: true, force: true });
+    await closeTestDb();
+  });
+
+  it("chủ: tệp vừa nhận diện có thẻ «Mở bảng đối chiếu», không có thẻ xác nhận loại khác", async () => {
+    const id = await uploadLedger();
+    expect(await detectExcelTemplates([id])).toMatchObject({ ok: true, results: [{ id, result: "bank_ledger" }] });
+    const html = await pageHtml(id);
+    expect(html).toContain("Mở bảng đối chiếu");
+    expect(html).toContain("Sổ tiền gửi ngân hàng (gộp mọi tài khoản)");
+    expect(html).not.toMatch(/>Xác nhận</);
+    expect(html).not.toContain("Trả tiền vật tư");
+  });
+
+  it("chủ: tệp đã mở có báo cáo đủ mục, NCC đã xóa có ghi chú, không có link «Mở nơi đã chuyển»", async () => {
+    const id = await openedLedger();
+    const html = await pageHtml(id);
+    for (const text of [
+      "Đối chiếu chi NCC", "Đã đọc đủ dòng — tổng phát sinh và số dư khớp", "Tổng hợp theo công trình", "Chưa ghi nhận",
+      "Chi TK 331 chưa xếp loại", "Có ở Chi tiền Dự án, chưa có ở sổ công nợ NCC", "Sau ngày dữ liệu ERP", "Đã ghi sổ",
+      "ERP có, sổ ngân hàng không có", "Ngoài phạm vi", "Quy tắc diễn giải (2)", "Cách đọc", "Thanh toán phí dịch vụ", "NCC #2 (đã xóa)",
+    ]) expect(html).toContain(text);
+    expect(html).not.toContain("Mở nơi đã chuyển");
+  });
+
+  it("người tải lên mở cùng URL chỉ thấy trạng thái tệp", async () => {
+    const id = await openedLedger();
+    as(STAFF);
+    const html = await pageHtml(id);
+    expect(html).toContain("Đã chuyển");
+    expect(html).not.toContain("Đối chiếu chi NCC");
+    expect(html).not.toContain("Trả tiền vật tư");
+  });
+
+  it("tệp không có dòng chi TK 331: trạng thái rỗng, không có mục đối chiếu", async () => {
+    const id = await openedLedger({ entries: ENTRIES.filter((e) => e.tk !== 33105) });
+    const html = await pageHtml(id);
+    expect(html).toContain("Tệp này không có khoản chi TK 331 nên không có gì để đối chiếu với NCC.");
+    expect(html).not.toContain("Tổng hợp theo công trình");
+  });
+
+  it("sổ chi tiết một tài khoản: không có mục chiều ngược, chỉ có câu giải thích", async () => {
+    const id = await openedLedger({ title: "Sổ chi tiết TK 1121" });
+    const html = await pageHtml(id);
+    expect(html).toContain("Sổ chi tiết một tài khoản");
+    expect(html).toContain("Tệp là sổ một tài khoản");
+    expect(html).not.toContain("ERP có, sổ ngân hàng không có");
+  });
+});

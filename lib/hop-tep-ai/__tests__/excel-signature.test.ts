@@ -10,6 +10,8 @@ import { listAdapters } from "@/lib/import/adapters/adapter-registry";
 import { syntheticWorkbookBuffer } from "@/lib/import/adapters/du-an-dt-hd-tt/__tests__/synthetic-workbook-fixture";
 import { matchTemplates, readWorkbookHead, SIGNATURE_ADAPTERS } from "../excel-signature";
 import { checkXlsxZip } from "../zip-guard";
+import { inspectBankLedgerHead } from "../bank-reconcile/bank-ledger-layout";
+import { ledgerBuffer, SAMPLE_ENTRIES } from "./bank-ledger-fixture";
 
 function wbBuffer(sheets: Record<string, unknown[][]>): Buffer {
   const wb = XLSX.utils.book_new();
@@ -92,6 +94,18 @@ describe("matchTemplates — workbook dựng tối thiểu", () => {
   it("workbook của đội (đủ 10 sheet) không kéo theo mẫu dự toán / cân đối dù có sheet trùng tên", () => {
     const head = readWorkbookHead(BUILT["du-an-dt-hd-tt"]());
     expect(matchTemplates(head).map((m) => m.adapter)).toEqual(["du-an-dt-hd-tt"]);
+  });
+});
+
+describe("sổ kế toán (sổ ngân hàng / sổ chi tiết TK) và mẫu import loại trừ nhau", () => {
+  it("sổ ngân hàng và sổ chi tiết TK (TCVN3 và Unicode) không khớp mẫu import nào", () => {
+    for (const f of [{}, { encoding: "unicode" as const }, { title: "Sổ chi tiết TK" }]) {
+      expect(adaptersOf(ledgerBuffer({ ...f, entries: SAMPLE_ENTRIES }))).toEqual([]);
+    }
+  });
+
+  it.each(Object.keys(BUILT))("mẫu import %s không bị nhận là sổ kế toán", (adapter) => {
+    expect(inspectBankLedgerHead(readWorkbookHead(BUILT[adapter]()))).toBeNull();
   });
 });
 

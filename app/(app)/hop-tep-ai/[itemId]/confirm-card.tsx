@@ -20,8 +20,9 @@ import { ContractPicker } from "./contract-picker";
 import type { ContractChoice } from "@/lib/hop-tep-ai/handoff-contract";
 import { ProposalFacts } from "./proposal-facts";
 
-type ConfirmableType = Exclude<DocType, "unreadable">;
-const CONFIRMABLE = DOC_TYPES.filter((t): t is ConfirmableType => t !== "unreadable");
+// Sổ ngân hàng chỉ đến từ chữ ký tệp và mở bằng "Mở bảng đối chiếu", không chọn được ở đây.
+type ConfirmableType = Exclude<DocType, "unreadable" | "bank_ledger">;
+const CONFIRMABLE = DOC_TYPES.filter((t): t is ConfirmableType => t !== "unreadable" && t !== "bank_ledger");
 
 type Role = Proposal["counterparty"]["role"];
 const ROLES: Role[] = ["supplier", "contractor", "owner", "none"];

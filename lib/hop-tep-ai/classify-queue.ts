@@ -36,6 +36,8 @@ export interface ClassifyCandidates {
   entities: readonly EntityCandidate[];
 }
 
+export const BANK_LEDGER_NOT_FOR_AI = "Tệp là sổ kế toán — bấm Nhận diện mẫu, không gửi cho AI";
+
 /** Tên tệp tài liệu khi gửi bản tóm tắt CSV của một workbook Excel. */
 export const EXCEL_SUMMARY_FILE = "tai-lieu.csv";
 
@@ -49,12 +51,14 @@ interface ClassifyDocument {
 /**
  * Tài liệu gửi cho máy đọc (mọi từ chối đều xảy ra trước khi trừ lượt):
  *   - PDF quá 5 trang thì cắt; PDF hỏng / có mật khẩu bị từ chối;
- *   - Excel: kiểm zip và chữ ký lại ngay lúc này — khớp mẫu import thì không cho AI đọc (dùng "Nhận diện mẫu"),
- *     không khớp thì gửi bản tóm tắt CSV (CLI không đọc được .xlsx).
+ *   - Excel: kiểm zip và chữ ký lại ngay lúc này — sổ kế toán (kể cả thiếu cột) hay khớp mẫu import thì không cho
+ *     AI đọc (dùng "Nhận diện mẫu"; sổ kế toán chứa dòng tiền công ty, không bao giờ gửi cho AI), không khớp thì gửi
+ *     bản tóm tắt CSV (CLI không đọc được .xlsx).
  */
 async function classifyDocument(mimeType: string, storedPath: string): Promise<ClassifyDocument> {
   if (mimeType === XLSX_MIME) {
     const inspection = await inspectExcel(storedPath);
+    if (inspection.kind === "bank_ledger" || inspection.kind === "bank_ledger_unreadable") throw new Error(BANK_LEDGER_NOT_FOR_AI);
     if (inspection.kind === "matched") throw new Error("Tệp khớp mẫu import — bấm Nhận diện mẫu, không cần AI");
     if (inspection.kind === "unreadable") throw new Error(inspection.reason);
     const csv = workbookToCsv(inspection.workbook);

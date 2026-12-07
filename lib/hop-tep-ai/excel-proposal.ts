@@ -5,8 +5,11 @@
  *   - Không khớp mẫu: AI đọc bản tóm tắt CSV, nhưng kết quả chỉ được là `price_quote` (báo giá NCC — loại Excel duy
  *     nhất có bước đọc chi tiết), `other` hoặc `unreadable`.
  *   - Zip không qua kiểm tra: `unreadable` kèm lý do.
+ *   - Sổ kế toán (tiêu đề và tên cột): `bank_ledger`, chỉ mở bảng đối chiếu chi NCC; không phải loại chủ chọn được.
  */
 
+import type { BankLedgerLayout } from "./bank-reconcile/bank-ledger-layout";
+import { BANK_BOOK_KIND_LABELS } from "./bank-reconcile/bank-reconcile-types";
 import { DOC_TYPE_LABELS, type DocType } from "./inbox-types";
 import type { ExcelTemplateMatch, Proposal } from "./proposal-resolve";
 
@@ -36,6 +39,12 @@ export function excelTemplateProposal(matches: ExcelTemplateMatch[]): Proposal {
   const labels = matches.map((m) => m.label).join("; ");
   const summary = matches.length === 1 ? `Bảng Excel theo mẫu import: ${labels}` : `Bảng Excel khớp nhiều mẫu import: ${labels} — chọn đúng mẫu`;
   return { ...baseProposal("import_excel", summary, matches.flatMap((m) => (m.warning ? [m.warning] : []))), excel: { matches } };
+}
+
+export function bankLedgerProposal(layout: BankLedgerLayout): Proposal {
+  const encoding = layout.encoding === "tcvn3" ? "mã TCVN3" : "Unicode";
+  const summary = `${BANK_BOOK_KIND_LABELS[layout.bookKind]} xuất từ phần mềm kế toán (${encoding}) — mở bảng đối chiếu chi NCC`;
+  return { ...baseProposal("bank_ledger", summary, []), bankLedger: { bookKind: layout.bookKind, encoding: layout.encoding, title: layout.title } };
 }
 
 export function excelUnreadableProposal(reason: string): Proposal {

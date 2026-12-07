@@ -127,13 +127,14 @@ export async function requestInboxRead(ids: number[]): Promise<ActionResult<{ re
 
 export interface DetectOutcome {
   id: number;
-  result: "matched" | "no_template" | "unreadable" | "error";
+  result: "bank_ledger" | "bank_ledger_unreadable" | "matched" | "no_template" | "unreadable" | "error";
   message?: string;
 }
 
 /**
- * Chủ nhận diện mẫu import cho tối đa 20 tệp Excel: kiểm zip rồi so chữ ký sheet — không tốn lượt AI, không chạy
- * lúc nhân viên tải lên. Khớp mẫu thì tệp sang "Chờ xác nhận"; không khớp thì cho AI đọc bản tóm tắt được.
+ * Chủ nhận diện mẫu import cho tối đa 20 tệp Excel: kiểm zip, sổ kế toán, rồi so chữ ký sheet — không tốn lượt AI,
+ * không chạy lúc nhân viên tải lên. Sổ kế toán hay khớp mẫu thì tệp sang "Chờ xác nhận"; không khớp thì cho AI đọc
+ * bản tóm tắt được.
  */
 export async function detectExcelTemplates(ids: number[]): Promise<ActionResult<{ results: DetectOutcome[] }>> {
   return runInboxAction(LOG_TAG, async () => {
@@ -145,7 +146,7 @@ export async function detectExcelTemplates(ids: number[]): Promise<ActionResult<
     for (const id of [...new Set(ids.map((i) => toItemId(i)))]) {
       try {
         const r = await detectExcelTemplate(id, userId);
-        results.push({ id, result: r.kind, message: r.kind === "unreadable" ? r.reason : undefined });
+        results.push({ id, result: r.kind, message: r.kind === "unreadable" || r.kind === "bank_ledger_unreadable" ? r.reason : undefined });
       } catch (err) {
         results.push({ id, result: "error", message: itemErrorMessage(err, "Không nhận diện được tệp") });
       }

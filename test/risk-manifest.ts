@@ -109,6 +109,18 @@ const API_RISK_MANIFEST: readonly RiskManifestRecord[] = [
     recovery: standardRecovery,
   },
   {
+    id: "api-hop-tep-ai-bank-reconcile-export",
+    kind: "api-route",
+    path: "app/api/hop-tep-ai/[itemId]/bank-reconcile-export/route.ts",
+    operation: "GET",
+    tier: "P0",
+    dataClassification: "confidential",
+    owners: { technical: "application", business: "operations", release: "release" },
+    authorization: { reference: "hop-tep-ai bank reconciliation workbook downloaded only by the AI owner (others, and files not opened for reconciliation, get 404), read-only, audited", status: "defined" },
+    requiredTests: ["allow", "deny", "cross-scope", "audit", "recovery"],
+    recovery: standardRecovery,
+  },
+  {
     id: "api-notification-list",
     kind: "api-route",
     path: "app/api/notifications/route.ts",
