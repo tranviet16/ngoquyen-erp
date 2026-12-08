@@ -42,7 +42,7 @@ Bằng chứng: `reports/debate-evidence-packet.md`, prototype `research/reconci
 | 2 | [Phân loại, quy tắc công trình, bộ khớp thuần](./phase-02-khop-thuan-va-quy-tac.md) | 1,75d | Done |
 | 3 | [Migration, nhận diện, bàn giao, dịch vụ quy tắc](./phase-03-luu-tru-va-noi-hop-tep.md) | 2d | Done |
 | 4 | [Trang báo cáo, bảng quy tắc, tài liệu](./phase-04-trang-bao-cao-va-quy-tac.md) | 2d | Done |
-| 5 | [Xuất Excel báo cáo và phát hành](./phase-05-xuat-excel-va-phat-hanh.md) | 0,75d | Code xong — chờ phát hành |
+| 5 | [Xuất Excel báo cáo và phát hành](./phase-05-xuat-excel-va-phat-hanh.md) | 0,75d | Đã phát hành 08/12 (`883329c`) — chờ chủ nghiệm thu |
 
 Phụ thuộc: 1 → 2 → 3 → 4 → 5, làm tuần tự trên một nhánh, một PR. Phase 1–2 là code thuần, không chạm DB. Không có hai phase sửa cùng một tệp, trừ `bank-reconcile-report.tsx` (tạo ở phase 4, phase 5 thêm nút) và `docs/user-guide/hop-tep-ai.md` (phase 4 viết §4f, phase 5 thêm một câu).
 
