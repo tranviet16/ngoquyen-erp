@@ -59,7 +59,7 @@ Ngữ cảnh: `app/api/hop-tep-ai/[itemId]/file/route.ts` (khuôn route của H�
 ## Tiêu chí hoàn thành
 
 - [x] Tổng tiền "Chưa ghi nhận" trong Excel bằng tổng trên trang của cùng tệp, cùng thời điểm.
-- [ ] Production (chờ chủ cho phép phát hành): migration chạy sau sao lưu; chủ nghiệm thu trên tệp thật; danh sách "Chưa ghi nhận" theo công trình khớp hiểu biết của chủ (số liệu có thể khác lần chạy 07/12 vì ERP đã nhập thêm).
+- [ ] Production (đã phát hành 08/12 lúc 08:55, `883329c`; migration chạy sau sao lưu `erp-prod-20261208-0844.dump`; biên bản ở "Đợt 6" của `plans/261201-1051-hop-tep-ai-claude-cli/reports/trien-khai-production-hop-tep-ai.md`. Còn chờ chủ nghiệm thu): chủ nghiệm thu trên tệp thật; danh sách "Chưa ghi nhận" theo công trình khớp hiểu biết của chủ (số liệu có thể khác lần chạy 07/12 vì ERP đã nhập thêm).
 
 ## Rủi ro
 

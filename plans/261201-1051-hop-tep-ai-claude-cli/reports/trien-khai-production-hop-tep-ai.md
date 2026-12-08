@@ -1,6 +1,6 @@
 # Triển khai Hộp tệp AI và nhập hóa đơn PDF lên production — 02/12/2026
 
-Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59. Từ 10:12 chạy `9f2efd2`, gồm thêm hai bản sửa #62 và #63 (xem "Đợt 2"). Từ 08:37 ngày 03/12 chạy `8260606`, gồm #68 và #69 (xem "Đợt 3"). Từ 16:17 cùng ngày chạy `993500c`, gồm #71 (xem "Đợt 4"). Từ 20:18 chạy `bf36964`, gồm #73 (xem "Đợt 5").
+Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59. Từ 10:12 chạy `9f2efd2`, gồm thêm hai bản sửa #62 và #63 (xem "Đợt 2"). Từ 08:37 ngày 03/12 chạy `8260606`, gồm #68 và #69 (xem "Đợt 3"). Từ 16:17 cùng ngày chạy `993500c`, gồm #71 (xem "Đợt 4"). Từ 20:18 chạy `bf36964`, gồm #73 (xem "Đợt 5"). Từ 08:55 ngày 08/12 chạy `883329c`, gồm #75 (xem "Đợt 6").
 
 - Hai migration chỉ-thêm đã áp: `20261201100000_du_an_hoa_don_pdf` và `20261201120000_hop_tep_ai`.
 - Lúc phát hành, AI vẫn tắt: env không có `AI_READ_MODE`, nên compose dùng mặc định `off`. AI bật ở chế độ `cli` lúc 14:13 cùng ngày (xem "Việc còn lại").
@@ -295,16 +295,60 @@ Kết quả, kiểm chỉ đọc:
 
 Chưa kiểm: nhãn "giá theo báo giá" trên trang duyệt phiếu giao của Hộp tệp AI. Việc này cần một phiếu giao không in giá.
 
+## Đợt 6 — 08/12/2026 08:55, `883329c`
+
+Từ 08:55:02 ngày 08/12, production chạy `ngoquyen-erp-vietpc:883329c` (image `e4f0f94dd1e1`). Đợt này có #75: Hộp tệp AI nhận sổ ngân hàng xuất từ phần mềm kế toán và đối chiếu chi trả NCC với sổ công nợ theo công trình, không gọi AI. Kế hoạch ở `plans/261207-0237-hop-tep-ai-doi-chieu-chi-ngan-hang/`.
+
+#75 làm những việc sau:
+- **Đọc sổ:** nhận "Sổ tiền gửi Ngân hàng" và "Sổ chi tiết TK" mã TCVN3. Sổ phải khớp tổng đầu kỳ, cuối kỳ và số dư từng dòng, không thì bị từ chối kèm lý do. Chỉ giữ dòng Chi đối ứng TK 331.
+- **Báo cáo đối chiếu** ở trang tệp, chỉ chủ xem, dựng lại mỗi lần mở và không lưu. Các mục: "Chưa ghi nhận" theo công trình, "Chưa xếp loại", chỉ có ở trang chi công trình, sau ngày dữ liệu ERP, "Đã ghi sổ", ngoài phạm vi. Với sổ tiền gửi còn có chiều ngược: khoản ERP trong kỳ không có dòng ngân hàng.
+- **Quy tắc diễn giải → công trình** do chủ quản lý. Quy tắc đầu tiên khớp được dùng. Mỗi lần lưu phải khớp bản xem trước do máy chủ kiểm.
+- **Tải Excel** cùng các mục và tổng như trang. Mỗi lần tải ghi một dòng audit `export`.
+
+Migration `20261207120000_hop_tep_ai_bank_reconciliation` mở rộng ràng buộc `ai_inbox_files_handoff_kind_check` thêm `'bank_reconciliation'` và thêm hai bảng quy tắc `bank_description_rules`, `bank_description_rule_projects`. Migration này chỉ thêm, không đổi dữ liệu nào.
+
+Các bước:
+
+1. **Kiểm trước.**
+   - CI của #75 xanh đủ 11 check, kể cả `image-build`. Chủ cho merge; #75 vào `main` lúc 08:42:53 thành `883329c`.
+   - Đọc production, chỉ đọc: 67/67 migration, 0 lỗi; hai bảng quy tắc chưa có; ràng buộc `handoffKind` chưa có `bank_reconciliation`; 8 tệp trong Hộp tệp AI.
+   - Hàng đợi AI trống, worker `idle`.
+2. **Backup:** `erp-prod-20261208-0844.dump`, 7 MB, SHA-256 bắt đầu bằng `FC9EE8667B2AC5AE`. Uploads 8 tệp, `UPLOADS OK`.
+3. **Build** từ worktree build, detached ở `883329c`, từ 08:47 đến 08:54. Package không đổi so với `bf36964`, nên không chạy lại `npm ci`.
+4. **Migrate.**
+   - `migrate status` báo đúng một bản chờ.
+   - `migrate deploy` lúc 08:54:46.
+   - `migrate status` sau đó báo "Database schema is up to date".
+5. **Thay container** lúc 08:54:52. Container khởi động lúc 08:55:02 và `/api/health` ok ở lần hỏi đầu tiên sau đó, nên ứng dụng ngừng chưa tới 20 giây.
+
+Các bước 3 đến 5 chạy trong một script. Script dừng ở lỗi đầu tiên và tự quay về `bf36964` nếu có bước hỏng.
+
+Kiểm sau triển khai:
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Container | `883329c`, đang chạy, 0 lần khởi động lại |
+| Worker AI | `status.json` ghi nhịp lúc 08:55:47 (sau lần thay container), trạng thái `idle`, hàng đợi trống |
+| CSDL | 68/68 migration, 0 lỗi; có hai bảng quy tắc, 0 quy tắc; ràng buộc `handoffKind` có `bank_reconciliation`; 8 tệp như trước triển khai |
+| HTTP | `/api/health` ok; `/login` 200 trên loopback và qua `vietpc:3001`; `/hop-tep-ai`, `/hop-tep-ai/1` và route tải Excel trả 307 khi chưa đăng nhập |
+| Log app | Không có lỗi từ lúc khởi động |
+
+Chưa kiểm:
+- phiên đã đăng nhập;
+- trang đối chiếu, khung quy tắc và nút Tải Excel trên trình duyệt;
+- tiêu chí "trang tệp khoảng 1.150 dòng mở dưới 2 giây trên VIETPC". Việc này cần sổ thật, nên đo khi nghiệm thu.
+
 ## Rollback (chưa cần dùng)
 
 - **App:** chạy lệnh sau từ worktree build: `docker compose -p ngoquyen-prod -f docker/docker-compose.erp-vietpc.yml --env-file <prod env> up -d --no-build`. Chọn `RELEASE_TAG` tùy muốn quay về đâu:
-  - `993500c` bỏ đợt 5;
-  - `8260606` bỏ đợt 4 và 5;
-  - `9f2efd2` bỏ đợt 3 đến 5;
-  - `c954258` bỏ đợt 2 đến 5;
-  - `ff3faa4` bỏ cả năm đợt.
+  - `bf36964` bỏ đợt 6;
+  - `993500c` bỏ đợt 5 và 6;
+  - `8260606` bỏ đợt 4 đến 6;
+  - `9f2efd2` bỏ đợt 3 đến 6;
+  - `c954258` bỏ đợt 2 đến 6;
+  - `ff3faa4` bỏ cả sáu đợt.
 
-  Cả năm image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
+  Cả sáu image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
 - **Quay về trước đợt 3:** bản cũ đọc kết quả phiếu giao bằng schema `.strict()`. Vì vậy, tệp đã đọc bằng lời nhắc v2 (có thêm `date`, `subtotal`, `vatRate`, `vatAmount`) sẽ không mở được trang duyệt cho tới khi lên lại `8260606`. Các dòng phiếu và bút toán `thue_hd` đã ghi vẫn là dòng bình thường với bản cũ.
 - **Quay về trước đợt 4:** đây là kết quả đọc code của `8260606`, chưa chạy thử.
   - Bản cũ không biết loại `price_quote`. Tệp đã ở dạng báo giá sẽ hiện nhãn loại trống và không duyệt hay ghi được.
@@ -314,10 +358,14 @@ Chưa kiểm: nhãn "giá theo báo giá" trên trang duyệt phiếu giao của
   - Bản cũ bỏ qua hai bảng chứng từ. Tab "Báo giá ↔ Thực nhập" và hai nút đổi ngày, điền giá biến mất.
   - Ngày báo giá đã đổi, giá đã điền và các bút toán `lay_hang` là dòng bình thường, giữ nguyên.
   - Báo giá ghi trong lúc chạy bản cũ không bắt buộc công trình và không có chứng từ.
+- **Quay về trước đợt 6:** đây là kết quả đọc code của `bf36964`, chưa chạy thử.
+  - Bản cũ đọc `handoffKind` mà không kiểm giá trị. Tệp đã mở đối chiếu hiện "Đã chuyển" với nhãn trống và không có báo cáo.
+  - Hai bảng quy tắc bị bỏ qua; quy tắc chủ đã nhập vẫn còn khi lên lại `883329c`.
+  - Lúc phát hành, production chưa có tệp sổ ngân hàng nào, nên quay về trước khi chủ tải sổ lên không ảnh hưởng tệp nào.
 - **CSDL:** giữ schema.
-  - Code cũ bỏ qua hai bảng và cột mới của đợt 1, và hai bảng của đợt 5.
-  - Ràng buộc mới của đợt 4 chỉ thêm một giá trị. Chỉ dựng lại ràng buộc cũ khi chưa có dòng nào mang `price_quotes`; cách làm ghi ở đầu migration.
-  - Chỉ khôi phục bản dump (08:48 cho đợt 1, `erp-prod-20261203-1606.dump` cho đợt 4, `erp-prod-20261203-1952.dump` cho đợt 5) khi chính migration làm hỏng schema (`docs/operations/deploy.md`).
+  - Code cũ bỏ qua hai bảng và cột mới của đợt 1, hai bảng của đợt 5 và hai bảng quy tắc của đợt 6.
+  - Ràng buộc mới của đợt 4 và đợt 6 mỗi đợt chỉ thêm một giá trị. Chỉ dựng lại ràng buộc cũ khi chưa có dòng nào mang giá trị mới (`price_quotes`, `bank_reconciliation`); cách làm ghi ở đầu migration.
+  - Chỉ khôi phục bản dump (08:48 cho đợt 1, `erp-prod-20261203-1606.dump` cho đợt 4, `erp-prod-20261203-1952.dump` cho đợt 5, `erp-prod-20261208-0844.dump` cho đợt 6) khi chính migration làm hỏng schema (`docs/operations/deploy.md`).
 
 ## Việc còn lại
 
@@ -329,6 +377,12 @@ Chưa kiểm: nhãn "giá theo báo giá" trên trang duyệt phiếu giao của
   - Sửa dữ liệu tệp #1 qua giao diện (xem "Đợt 3").
 - ~~**Nghiệm thu đợt 4**~~: tệp #3 đã bỏ. Phiếu báo giá được tải lại thành tệp #4, đọc và ghi với loại `price_quotes`: 52 mức giá, vật tư `VTBG-0001` đến `VTBG-0052`.
 - **Nghiệm thu đợt 5:** đọc một phiếu giao không in giá và kiểm nhãn "giá theo báo giá" trên trang duyệt.
+- **Nghiệm thu đợt 6:**
+  - Chủ tải sổ ngân hàng thật lên và mở đối chiếu.
+  - Chủ nhập các quy tắc ban đầu qua bản xem trước.
+  - So danh sách "Chưa ghi nhận" theo công trình với hiểu biết của chủ, rồi tải Excel.
+  - Đo thời gian mở trang tệp, mục tiêu dưới 2 giây.
+  - Ghi số liệu nghiệm thu (chỉ số đếm) vào đây.
 - **Docker Desktop / WSL trên máy production:**
   - Mọi thay đổi `.wslconfig`, cài đặt Docker Desktop hay tắt WSL đều làm production ngừng, nên làm ngoài giờ làm việc.
   - Cân nhắc tắt Resource Saver.
