@@ -34,6 +34,7 @@ const API_MODULES = {
   "app/api/du-an/[id]/hop-dong/[contractId]/scan/[scanId]/route.ts": "du-an",
   "app/api/du-an/[id]/hoa-don-pdf/[pdfId]/route.ts": "du-an",
   "app/api/hop-tep-ai/[itemId]/file/route.ts": "hop-tep-ai",
+  "app/api/hop-tep-ai/[itemId]/bank-reconcile-export/route.ts": "hop-tep-ai",
 } as const;
 
 const PAYMENT_LAYOUT_MODULES = {
@@ -269,6 +270,26 @@ describe("module release entrypoint contract", () => {
       "lib/hop-tep-ai/estimate-draft.ts",
       "lib/hop-tep-ai/estimate-commit.ts",
       "lib/hop-tep-ai/estimate-review-data.ts",
+      // Đối chiếu chi NCC từ sổ ngân hàng: chỉ server action trong bank-reconcile-actions.ts được lộ ra client.
+      "lib/text/tcvn3.ts",
+      "lib/hop-tep-ai/bank-reconcile/bank-reconcile-types.ts",
+      "lib/hop-tep-ai/bank-reconcile/bank-ledger-layout.ts",
+      "lib/hop-tep-ai/bank-reconcile/bank-ledger-parse.ts",
+      "lib/hop-tep-ai/bank-reconcile/scope-classify.ts",
+      "lib/hop-tep-ai/bank-reconcile/description-rules.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-types.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-work.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-match.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-combo-passes.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-hints.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-explain.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-report-types.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-erp-source.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-data.ts",
+      "lib/hop-tep-ai/bank-reconcile/handoff-bank-ledger.ts",
+      "lib/hop-tep-ai/bank-reconcile/rule-service.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-view.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-export-sheets.ts",
     ]) {
       expect(source(path), path).not.toMatch(/^\s*["']use server["'];/);
     }

@@ -17,7 +17,7 @@ Quyền:
 |---|---|
 | Tải tệp lên, xem tệp mình đã tải | Người được cấp quyền **tạo** ở module Hộp tệp AI |
 | Bỏ tệp của mình khi tệp chưa được xử lý | Người tải lên |
-| Cho AI đọc, xem đề xuất, xác nhận, duyệt và ghi phiếu giao hàng / biên bản nghiệm thu / dự toán / báo giá nhà cung cấp, lưu vào hồ sơ dự án | Chỉ tài khoản chủ doanh nghiệp |
+| Cho AI đọc, xem đề xuất, xác nhận, duyệt và ghi phiếu giao hàng / biên bản nghiệm thu / dự toán / báo giá nhà cung cấp, lưu vào hồ sơ dự án, đối chiếu sổ ngân hàng và quản lý quy tắc diễn giải | Chỉ tài khoản chủ doanh nghiệp |
 
 Module mới mở ở trạng thái **Đang phát triển**: chỉ admin vào được cho tới khi admin bật ở trang phát hành module. Sau đó admin cấp quyền cho từng người ở trang phân quyền.
 
@@ -62,6 +62,7 @@ Ghi chú:
 
 - AI chỉ đọc **5 trang đầu** của PDF để phân loại.
 - Tệp Excel xem mục 4a: nhận diện mẫu trước, không tốn lượt AI.
+- Sổ ngân hàng xuất từ phần mềm kế toán không bao giờ được gửi cho AI, kể cả khi chưa nhận diện (xem §4f).
 - Hai người tải cùng một tệp: chủ thấy dòng **Trùng nội dung với #n**.
 - AI chỉ chạy khi hệ thống ở chế độ máy đọc (`cli`). Ở chế độ khác, nút **Cho AI đọc** bị tắt và trang ghi lý do.
 
@@ -80,6 +81,7 @@ Tệp Excel (.xlsx) hiện **Chờ nhận diện mẫu**. Tick các tệp Excel 
 | Quản lý Dự án Xây dựng | Có thể tạo công trình mới; thẻ hiện mã công trình đọc trong tệp |
 | Tài chính NQ 2025 | |
 | SL - DT | |
+| Sổ tiền gửi Ngân hàng / Sổ chi tiết TK (phần mềm kế toán, kể cả mã TCVN3) | Không phải mẫu import: tệp thành **Sổ ngân hàng (phần mềm kế toán)** và mở bảng đối chiếu chi NCC — xem §4f |
 
 Kết quả:
 
@@ -88,6 +90,7 @@ Kết quả:
 - **Mẫu chỉ nhập cho công trình cố định** (MNTC-GD1): thẻ hiện dòng "Công trình:" đọc trong tệp và cảnh báo nếu dự án người tải gợi ý khác. Phải tick **Tệp này đúng là của công trình MNTC-GD1** thì mới xác nhận được.
 - **Không khớp mẫu nào:** tệp ở lại với ghi chú **Không khớp mẫu — cho AI đọc bản tóm tắt được**. Bấm **Cho AI đọc** để AI đọc bản tóm tắt (tối đa 10 sheet × 60 dòng đầu — chỉ để biết tệp là loại gì); AI chỉ xếp được tệp là **Báo giá nhà cung cấp** (xem §4e), **Văn bản khác** hoặc không đọc được.
 - **Tệp hỏng hoặc bất thường** (nghi zip bomb, quá 500 mục, giải nén quá 50 MB): tệp sang tab **Chưa rõ** kèm lý do; bỏ tệp hoặc import tay.
+- **Sổ ngân hàng:** tệp sang tab **Chờ xác nhận** với nút **Mở bảng đối chiếu** (§4f). Tệp giống sổ kế toán nhưng thiếu cột thì ở lại với ghi chú **Giống sổ kế toán nhưng thiếu cột: …** — xuất lại đủ cột; tệp này không gửi cho AI được.
 
 Bảng Excel cũng có thể xác nhận là **Báo giá nhà cung cấp** hoặc **Văn bản khác** (chỉ giữ bản tóm tắt). Hồ sơ dự án chỉ nhận PDF, JPG, PNG, nên tệp Excel không có nút **Lưu vào hồ sơ dự án**.
 
@@ -223,10 +226,50 @@ Cả báo giá được ghi trong một lần — vật tư mới, các giá, v�
 
 ---
 
+## 4f. Chủ Doanh Nghiệp: Sổ Ngân Hàng — Đối Chiếu Chi NCC
+
+Mục đích: tìm khoản chi ngân hàng trả nhà cung cấp (TK 331) mà sổ công nợ vật tư chưa ghi, theo công trình. Hệ thống **không dùng AI** cho việc này: sổ ngân hàng không bao giờ được gửi cho máy đọc.
+
+**Xuất tệp.** Ở phần mềm kế toán, luôn xuất **Sổ tiền gửi Ngân hàng** **từ đầu năm đến hiện tại**, dạng .xlsx (mã chữ TCVN3 của phần mềm cũ đọc được). Mỗi lần tải tệp mới thì bỏ tệp cũ ở danh sách — trang tệp cũ cũng báo **đã có tệp sổ ngân hàng mới hơn**. **Sổ chi tiết TK** của một tài khoản cũng đọc được, nhưng không có mục "ERP có, sổ ngân hàng không có" (chỉ sổ gộp mọi tài khoản mới cho biết một khoản chắc chắn không đi qua ngân hàng).
+
+**Mở bảng đối chiếu.**
+
+1. Tải tệp lên, tick tệp ở tab **Chờ cho AI đọc**, bấm **Nhận diện mẫu Excel**. Tệp được nhận là **Sổ ngân hàng (phần mềm kế toán)** và sang tab **Chờ xác nhận**. Tệp này không xác nhận thành loại khác được.
+2. Mở tệp, bấm **Mở bảng đối chiếu**. Hệ thống đọc cả tệp và kiểm **tổng phát sinh** và **số dư** (đầu kỳ + Thu − Chi = cuối kỳ, số dư từng ngày liền mạch). Lệch thì báo lý do và không mở — xuất lại tệp.
+3. Tệp sang tab **Đã chuyển**; trang của tệp từ đây là bảng đối chiếu. Không có gì được ghi vào sổ công nợ hay trang Chi tiền Dự án.
+
+**Trang đối chiếu** tính lại mỗi lần mở với dữ liệu ERP lúc đó: nhập thêm khoản còn thiếu vào sổ công nợ thì lần mở sau dòng đó thành **Đã ghi sổ**, không cần thao tác gì thêm. Đầu trang ghi loại sổ, kỳ, số dòng chi TK 331, **số dư cuối kỳ** (để so với app ngân hàng), ngày dữ liệu ERP (khoản thanh toán vật tư mới nhất) và các cảnh báo (quy tắc không còn dự án, tệp mới hơn, dòng NCC hoàn tiền và dòng Chi âm TK 331 — bút toán đảo — không đối chiếu). Bảng **Tổng hợp theo công trình** cho số UNC và tổng tiền theo từng mục. Mỗi dòng chi TK 331 nằm ở đúng một mục:
+
+| Mục | Nghĩa |
+|---|---|
+| **Chưa ghi nhận** | Không thấy ở sổ công nợ NCC lẫn trang Chi tiền Dự án — cần nhập. Nhóm theo công trình; cột **Gợi ý** chỉ dòng ERP gần bằng để kiểm tay. |
+| **Chi TK 331 chưa xếp loại** | Diễn giải không theo cách viết trả NCC và không quy tắc nào bắt. |
+| **Có ở Chi tiền Dự án, chưa có ở sổ công nợ NCC** | Khoản có ở trang Chi tiền Dự án (UNC so cột chuyển khoản, PC so cột tiền mặt) nhưng sổ công nợ NCC chưa có. |
+| **Sau ngày dữ liệu ERP** | Ngày UNC sau khoản thanh toán vật tư mới nhất trong ERP — có thể chỉ là chưa kịp nhập. |
+| **Đã ghi sổ** (thu gọn) | Sổ công nợ có dòng thanh toán cùng công trình, bằng TT hoặc HĐ, gần ngày. Sổ ngân hàng không ghi NCC nên mục này không khẳng định đúng NCC; dòng tô màu (lệch nhiều ngày, khác công trình, số tròn dễ nhầm) xếp đầu, nên liếc lại. |
+| **ERP có, sổ ngân hàng không có** | Chỉ với Sổ tiền gửi Ngân hàng: khoản thanh toán NCC trong ERP, ngày trong kỳ của tệp, không khớp UNC nào — thường là đội trả tiền mặt hoặc ghi khác ngày. Nhóm theo Chủ thể rồi công trình. |
+| **Ngoài phạm vi** (thu gọn) | Điện, nước và các nhóm do quy tắc "ngoài phạm vi" bắt; có tổng theo nhóm và xem được từng dòng. |
+
+**Quy tắc diễn giải.** Công trình của một UNC suy ra từ diễn giải theo bảng quy tắc ở cuối trang, dùng chung cho mọi tệp. Quy tắc xét từ trên xuống, **quy tắc đầu tiên khớp thắng**; so khớp không phân biệt hoa thường, giữ dấu.
+
+- Một quy tắc gồm **Chứa một trong** (1–5 cụm, mỗi dòng một cụm), **Chứa thêm** (bắt buộc có, tối đa 3), **Không chứa** (tối đa 3), và kết quả: **Trả NCC cho công trình** (1–5 dự án, mọi trạng thái kể cả tạm dừng / đã xong; dự án đánh dấu **cùng họ** chỉ dùng để khớp chéo) hoặc **Ngoài phạm vi đối chiếu** (cần nhãn nhóm, mỗi cụm dài ít nhất 4 ký tự để không che khoản trả NCC thật).
+- Lần đầu: ở nhóm **Chưa rõ công trình** của mục Chưa ghi nhận hay ở mục **Chưa xếp loại**, bấm **Thêm quy tắc** cạnh một dòng — diễn giải được điền vào form; rút gọn còn cụm đặc trưng (vd. tên công trình viết tắt).
+- Bấm **Xem trước**: bảng hiện, ở **từng** tệp sổ ngân hàng đang mở, số dòng quy tắc bắt, tổng tiền và nhóm chuyển từ → sang. **Lưu quy tắc** chỉ bật sau khi xem trước; sửa form thì phải xem trước lại. Dữ liệu ERP hay quy tắc đổi giữa lúc xem và lúc lưu thì hệ thống báo **Số liệu đã đổi — xem trước lại**.
+- **↑ / ↓** đổi thứ tự, **Xóa** bỏ quy tắc. Dự án chính của quy tắc bị xóa thì quy tắc bị bỏ qua và trang cảnh báo.
+
+**Tải Excel.** Nút **Tải Excel** ở đầu trang tải đúng số liệu trang đang hiện, tính lại lúc bấm: sheet Tổng hợp, Chưa ghi nhận (kèm hai nhóm chưa khớp khác, có cột trạng thái), Chưa xếp loại, Đã ghi sổ, ERP có — NH không có (chỉ với Sổ tiền gửi) và Cách đọc. Tệp có số tiền thật và diễn giải ngân hàng: chỉ gửi cho người nhập liệu cần nhập bổ sung, không chuyển tiếp rộng. Mỗi lần tải được ghi nhật ký.
+
+**Đọc lại tệp.** Khi bộ đọc sổ được nâng cấp, trang báo bản đọc đã cũ và có nút **Đọc lại tệp**.
+
+**Lưu giữ.** Tệp và bản đọc (chỉ các dòng chi TK 331 và các số kiểm tra, không phải cả sổ) được giữ như mọi tệp của Hộp tệp AI, kể cả bản sao lưu đêm 30 ngày. Bỏ tệp thì bản đọc bị xóa.
+
+---
+
 ## 5. Bỏ Tệp
 
 - Chủ bỏ được tệp ở mọi bước. Tệp đang chờ máy đọc thì việc đọc được rút lại; kết quả về muộn bị bỏ qua.
 - Bỏ tệp đã chuyển chỉ gỡ khỏi Hộp tệp AI: hóa đơn ở Sổ hóa đơn, tài liệu ở tab Hợp Đồng, dòng ở sổ phiếu ngày, tab Nghiệm thu, tab Dự toán, giá ở trang Báo giá của NCC và vật tư đã tạo giữ nguyên.
+- Bỏ tệp sổ ngân hàng đã mở thì xóa luôn bản đọc của tệp; quy tắc diễn giải giữ nguyên.
 
 ---
 

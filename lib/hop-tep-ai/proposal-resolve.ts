@@ -13,6 +13,7 @@
 
 import { findSimilarNames } from "@/lib/master-data/name-match";
 import { matchSupplierByMst, type SupplierLite } from "@/lib/du-an/dt-hd-tt/invoice-pdf/supplier-match";
+import type { BankBookKind, LedgerEncoding } from "./bank-reconcile/bank-reconcile-types";
 import type { Classification } from "./classify-schema";
 import type { Confidence, DocType } from "./inbox-types";
 
@@ -65,6 +66,8 @@ export interface Proposal extends Record<string, unknown> {
   dropped: DroppedId[];
   /** Tệp Excel khớp mẫu import (nhận diện bằng chữ ký sheet, không qua AI). */
   excel?: ExcelTemplateProposal;
+  /** Sổ kế toán xuất từ phần mềm kế toán (nhận diện bằng tiêu đề và tên cột, không qua AI). */
+  bankLedger?: { bookKind: BankBookKind; encoding: LedgerEncoding; title: string };
 }
 
 /** Một mẫu import khớp với workbook, kèm điều chủ cần biết trước khi chuyển sang màn preview. */

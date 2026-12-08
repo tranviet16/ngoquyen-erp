@@ -18,6 +18,7 @@ export const NON_ID_PRIMARY_KEYS: Partial<Record<Prisma.ModelName, readonly stri
   ModulePermission: ["userId", "moduleKey"],
   ProjectPermission: ["userId", "projectId"],
   RolePermission: ["roleId", "moduleKey"],
+  BankDescriptionRuleProject: ["ruleId", "projectId"],
 };
 
 /**

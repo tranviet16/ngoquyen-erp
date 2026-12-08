@@ -1,0 +1,148 @@
+/**
+ * Bảng dòng chi TK 331 của trang đối chiếu (server component): dòng chưa khớp nhóm theo công trình, dòng chưa xếp
+ * loại, dòng chỉ có ở Chi tiền Dự án, dòng đã ghi sổ (có cờ xếp đầu). Diễn giải và tên hiện dạng chữ thường.
+ */
+
+import Link from "next/link";
+import type { ReactNode } from "react";
+import type { BankReconcileReport } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-report-types";
+import { explainMatch } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-explain";
+import type { PayableResult } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-types";
+import {
+  flaggedFirst, groupByProject, hintText, isFlagged, money, nameOf, openReason, projectCode, projectLabel, recordedReason, viDate,
+} from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view";
+import { AddRuleButton } from "./bank-rule-form";
+
+export const TH = "px-2 py-1 text-left font-medium";
+export const TD = "px-2 py-1 align-top";
+export const NUM = "px-2 py-1 text-right align-top tabular-nums";
+
+export function TableFrame({ head, children }: { head: ReactNode; children: ReactNode }) {
+  return (
+    <div className="max-h-[32rem] overflow-auto rounded border">
+      <table className="w-full text-xs">
+        <thead className="sticky top-0 bg-background"><tr className="border-b">{head}</tr></thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Thứ tự hiện ra (1, 2, …) của mỗi quy tắc, theo id. */
+export type RuleNumbers = ReadonlyMap<number, number>;
+
+function ruleText(r: PayableResult, numbers: RuleNumbers): string {
+  if (r.ruleId === null) return "—";
+  return `#${numbers.get(r.ruleId) ?? r.ruleId}`;
+}
+
+/** Dòng chưa khớp hoặc chưa xếp loại: ngày, số tiền, diễn giải, quy tắc, ghi chú, gợi ý. */
+function OpenTable({ rows, report, numbers, addRule }: { rows: PayableResult[]; report: BankReconcileReport; numbers: RuleNumbers; addRule: boolean }) {
+  return (
+    <TableFrame head={<>
+      <th className={TH}>Ngày</th><th className={TH}>Số CT</th><th className={`${TH} text-right`}>Số tiền</th><th className={TH}>Diễn giải</th>
+      <th className={TH}>Quy tắc</th><th className={TH}>Ghi chú</th><th className={TH}>Gợi ý</th>{addRule && <th className={TH} />}
+    </>}>
+      {rows.map((r) => (
+        <tr key={r.payable.row} className="border-b">
+          <td className={`${TD} whitespace-nowrap`}>{viDate(r.payable.date)}</td>
+          <td className={TD}>{r.payable.voucher}</td>
+          <td className={NUM}>{money(r.payable.amount)}</td>
+          <td className={TD}>{r.payable.desc}</td>
+          <td className={TD}>{ruleText(r, numbers)}</td>
+          <td className={TD}>{openReason(r, report.cutoff) || "—"}</td>
+          <td className={TD}>{r.hints.length === 0 ? "—" : r.hints.map((h, i) => <div key={i}>{hintText(h, report)}</div>)}</td>
+          {addRule && <td className={TD}><AddRuleButton desc={r.payable.desc} /></td>}
+        </tr>
+      ))}
+    </TableFrame>
+  );
+}
+
+/** Dòng chưa khớp nhóm theo công trình suy ra; nhóm "Chưa rõ công trình" có nút "Thêm quy tắc" ở từng dòng. */
+export function OpenRowsByProject({ rows, report, numbers }: { rows: PayableResult[]; report: BankReconcileReport; numbers: RuleNumbers }) {
+  return (
+    <>
+      {groupByProject(rows, report.projects).map((g) => (
+        <div key={g.key} className="space-y-1">
+          <h4 className="font-medium">{g.label} <span className="text-xs font-normal text-muted-foreground">— {g.rows.length} UNC · {money(g.amount)}</span></h4>
+          <OpenTable rows={g.rows} report={report} numbers={numbers} addRule={g.key === "unknown"} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+export function UnclassifiedTable({ rows, report, numbers }: { rows: PayableResult[]; report: BankReconcileReport; numbers: RuleNumbers }) {
+  return <OpenTable rows={rows} report={report} numbers={numbers} addRule />;
+}
+
+/** Dòng ngoài phạm vi, để mở xem từng dòng. */
+export function OutOfScopeRows({ rows, numbers }: { rows: PayableResult[]; numbers: RuleNumbers }) {
+  return (
+    <TableFrame head={<><th className={TH}>Ngày</th><th className={`${TH} text-right`}>Số tiền</th><th className={TH}>Diễn giải</th><th className={TH}>Nhóm</th><th className={TH}>Quy tắc</th></>}>
+      {rows.map((r) => (
+        <tr key={r.payable.row} className="border-b">
+          <td className={`${TD} whitespace-nowrap`}>{viDate(r.payable.date)}</td>
+          <td className={NUM}>{money(r.payable.amount)}</td>
+          <td className={TD}>{r.payable.desc}</td>
+          <td className={TD}>{r.outLabel ?? "Ngoài phạm vi"}</td>
+          <td className={TD}>{ruleText(r, numbers)}</td>
+        </tr>
+      ))}
+    </TableFrame>
+  );
+}
+
+export function CashPageTable({ rows, report }: { rows: PayableResult[]; report: BankReconcileReport }) {
+  return (
+    <TableFrame head={<>
+      <th className={TH}>Ngày UNC</th><th className={`${TH} text-right`}>Số tiền</th><th className={TH}>Diễn giải</th><th className={TH}>Công trình</th>
+      <th className={TH}>Dòng Chi tiền Dự án</th><th className={TH}>Lý do</th>
+    </>}>
+      {rows.map((r) => (
+        <tr key={r.payable.row} className="border-b">
+          <td className={`${TD} whitespace-nowrap`}>{viDate(r.payable.date)}</td>
+          <td className={NUM}>{money(r.payable.amount)}</td>
+          <td className={TD}>{r.payable.desc}</td>
+          <td className={TD}>{projectLabel(r.candidates, report.projects)}</td>
+          <td className={TD}>{r.erp ? `#${r.erp.ids.join(", #")} · ${projectCode(r.erp.projectId, report.projects)} · ${viDate(r.erp.date)}` : "—"}</td>
+          <td className={TD}>{explainMatch(r) ?? "—"}</td>
+        </tr>
+      ))}
+    </TableFrame>
+  );
+}
+
+function SupplierCell({ id, report }: { id: number | null; report: BankReconcileReport }) {
+  if (id === null) return <>—</>;
+  const s = report.suppliers[id];
+  if (!s || s.deleted) return <>{nameOf(id, report.suppliers, "NCC")}</>;
+  return <Link href={`/vat-tu-ncc/${id}/thanh-toan`} className="hover:underline">{s.name}</Link>;
+}
+
+/** Dòng đã ghi sổ: dòng có cờ (lệch nhiều ngày, khác công trình, số tròn dễ nhầm) xếp đầu và tô màu. */
+export function RecordedTable({ rows, report }: { rows: PayableResult[]; report: BankReconcileReport }) {
+  return (
+    <TableFrame head={<>
+      <th className={TH}>Ngày UNC</th><th className={`${TH} text-right`}>Số tiền</th><th className={TH}>Diễn giải</th><th className={TH}>NCC</th>
+      <th className={TH}>Công trình ERP</th><th className={TH}>Ngày ERP</th><th className={`${TH} text-right`}>TT</th><th className={`${TH} text-right`}>HĐ</th>
+      <th className={TH}>Chủ thể</th><th className={TH}>Lý do</th>
+    </>}>
+      {flaggedFirst(rows).map((r) => (
+        <tr key={r.payable.row} className={`border-b ${isFlagged(r) ? "bg-amber-50 dark:bg-amber-500/10" : ""}`}>
+          <td className={`${TD} whitespace-nowrap`}>{viDate(r.payable.date)}</td>
+          <td className={NUM}>{money(r.payable.amount)}</td>
+          <td className={TD}>{r.payable.desc}</td>
+          <td className={TD}><SupplierCell id={r.erp?.supplierId ?? null} report={report} /></td>
+          <td className={TD}>{r.erp ? projectCode(r.erp.projectId, report.projects) : "—"}</td>
+          <td className={`${TD} whitespace-nowrap`}>{r.erp ? viDate(r.erp.date) : "—"}</td>
+          <td className={NUM}>{r.erp ? money(r.erp.tt) : "—"}</td>
+          <td className={NUM}>{r.erp ? money(r.erp.hd) : "—"}</td>
+          <td className={TD}>{r.erp ? nameOf(r.erp.entityId, report.entities, "Chủ thể") : "—"}</td>
+          <td className={TD}>{recordedReason(r)}</td>
+        </tr>
+      ))}
+    </TableFrame>
+  );
+}

@@ -50,6 +50,7 @@ describe("auditRecordId", () => {
       auditRecordId("ModulePermission", { level: "read", moduleKey: "du-an", userId: "u1" }),
     ).toBe("u1:du-an");
     expect(auditRecordId("ProjectPermission", { projectId: 3, userId: "u1" })).toBe("u1:3");
+    expect(auditRecordId("BankDescriptionRuleProject", { related: false, projectId: 9, ruleId: 4 })).toBe("4:9");
   });
 
   it("returns null when a key part is missing", () => {

@@ -1,0 +1,88 @@
+/**
+ * Dựng báo cáo "Đối chiếu chi NCC" của một tệp sổ ngân hàng đã mở: bản đọc lưu trong `extraction` + dữ liệu ERP lúc
+ * này + quy tắc diễn giải đang hoạt động → bộ khớp thuần → view model kèm tên. Chỉ đọc; dựng lại mỗi lần mở, nên
+ * thêm thanh toán trong ERP hay sửa quy tắc thì lần mở sau thấy ngay.
+ *
+ * Không phải file "use server"; quyền (chủ) do trang / route gọi kiểm.
+ */
+
+import "server-only";
+import { prisma } from "@/lib/prisma";
+import { bankLedgerExtractionSchema, type BankLedgerRead } from "./bank-reconcile-types";
+import { prepareRules } from "./description-rules";
+import { BANK_HANDOFF_KIND, isStaleRead } from "./handoff-bank-ledger";
+import { reconcile } from "./reconcile-match";
+import {
+  loadActiveRules, loadCutoff, loadEntityNames, loadErpSlice, loadProjects, loadSupplierNames, reconcileInputOf, rulesUpdatedAt,
+} from "./reconcile-erp-source";
+import type { BankReconcileLoad, RuleView } from "./reconcile-report-types";
+
+export const STALE_READ_MESSAGE = "Bản đọc của tệp đã cũ so với bộ đọc hiện tại — bấm «Đọc lại tệp»";
+
+/** Bản đọc hợp lệ của tệp, hoặc lý do không dùng được. */
+export function storedRead(extraction: unknown): { ok: true; read: BankLedgerRead } | { ok: false; error: string; canReread: boolean } {
+  const parsed = bankLedgerExtractionSchema.safeParse(extraction);
+  if (!parsed.success || isStaleRead(parsed.data)) return { ok: false, error: STALE_READ_MESSAGE, canReread: true };
+  return { ok: true, read: parsed.data };
+}
+
+interface HandoffPeriod {
+  bookKind?: unknown;
+  periodFrom?: unknown;
+  periodTo?: unknown;
+}
+
+/** Tệp sổ cùng loại, đã mở, phủ kỳ dài hơn (bắt đầu không muộn hơn, kết thúc sau). Đọc `handoff`, không đọc bản đọc. */
+async function newerFileOf(itemId: number, read: BankLedgerRead): Promise<{ id: number; filename: string } | null> {
+  if (read.periodFrom === null || read.periodTo === null) return null;
+  const others = await prisma.aiInboxFile.findMany({
+    where: { status: "handed_off", handoffKind: BANK_HANDOFF_KIND, id: { not: itemId } },
+    select: { id: true, filename: true, handoff: true },
+    orderBy: { id: "desc" },
+  });
+  const hit = others.find((o) => {
+    const h = (o.handoff ?? {}) as HandoffPeriod;
+    return h.bookKind === read.bookKind && typeof h.periodFrom === "string" && typeof h.periodTo === "string"
+      && h.periodFrom <= read.periodFrom! && h.periodTo > read.periodTo!;
+  });
+  return hit ? { id: hit.id, filename: hit.filename } : null;
+}
+
+export async function getBankReconcileReport(itemId: number, now = new Date()): Promise<BankReconcileLoad> {
+  const item = await prisma.aiInboxFile.findUnique({
+    where: { id: itemId }, select: { id: true, filename: true, status: true, handoffKind: true, extraction: true },
+  });
+  if (!item || item.status !== "handed_off" || item.handoffKind !== BANK_HANDOFF_KIND) {
+    return { ok: false, error: "Tệp chưa mở bảng đối chiếu chi NCC", canReread: false };
+  }
+  const stored = storedRead(item.extraction);
+  if (!stored.ok) return stored;
+  const read = stored.read;
+
+  const [rules, projects, { cutoff, latestByProject }, slice, entities, updatedAt, newerFile] = await Promise.all([
+    loadActiveRules(), loadProjects(), loadCutoff(now), loadErpSlice(read), loadEntityNames(), rulesUpdatedAt(), newerFileOf(itemId, read),
+  ]);
+  const result = reconcile({ ...reconcileInputOf(read, slice, cutoff, projects.liveIds), rules });
+  const skipped = new Set(prepareRules(rules, projects.liveIds).skippedRuleIds);
+  const ruleViews: RuleView[] = rules.map((r) => ({ ...r, skipped: skipped.has(r.id) }));
+
+  const supplierIds = [
+    ...slice.erpPayments.map((x) => x.supplierId),
+    ...result.rows.flatMap((r) => r.hints.flatMap((h) => ("supplierId" in h ? [h.supplierId] : []))),
+  ];
+  return {
+    ok: true,
+    report: {
+      item: { id: item.id, filename: item.filename },
+      ledger: {
+        bookKind: read.bookKind, encoding: read.encoding, title: read.title, periodFrom: read.periodFrom, periodTo: read.periodTo,
+        rowCount: read.rowCount, payableCount: read.payables.length, refundCount: read.refundCount, reversalCount: read.reversalCount,
+        skippedCount: read.skippedCount,
+        totals: read.totals, accountSummary: read.accountSummary,
+      },
+      cutoff, latestByProject, reverseEnabled: read.bookKind === "bank_all", result,
+      projects: projects.refs, suppliers: await loadSupplierNames(supplierIds), entities,
+      rules: ruleViews, rulesUpdatedAt: updatedAt, newerFile,
+    },
+  };
+}

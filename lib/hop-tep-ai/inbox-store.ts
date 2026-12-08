@@ -110,7 +110,7 @@ const READING_STATUSES: readonly InboxStatus[] = ["reading", "extracting"];
  * qua vì dòng đã đổi trạng thái.
  */
 export async function discardInboxItem(itemId: number, actor: { userId: string; isOwner: boolean }, now: Date): Promise<void> {
-  const row = await prisma.aiInboxFile.findUnique({ where: { id: itemId }, select: { status: true, uploaderId: true, readStartedAt: true } });
+  const row = await prisma.aiInboxFile.findUnique({ where: { id: itemId }, select: { status: true, uploaderId: true, readStartedAt: true, handoffKind: true } });
   if (!row || row.status === "discarded") throw new Error("Tệp không còn trong Hộp tệp AI — tải lại trang");
   if (!actor.isOwner && !(row.uploaderId === actor.userId && row.status === "uploaded")) {
     throw new Error("Chỉ bỏ được tệp của mình khi tệp chưa được xử lý");
@@ -121,11 +121,13 @@ export async function discardInboxItem(itemId: number, actor: { userId: string; 
     if (state === "running") throw new Error("Tệp đang được xếp đọc — chờ một lát (hoặc 10 phút) rồi bỏ");
     if (state === "waiting_worker" && row.readStartedAt) await removeQueuedJob(inboxJobName(itemId, row.readStartedAt));
   }
-  // Compare-and-set theo trạng thái (và mốc giành quyền) vừa đọc: dòng đổi giữa chừng thì báo tải lại.
+  // Compare-and-set theo trạng thái (và mốc giành quyền) vừa đọc: dòng đổi giữa chừng thì báo tải lại. Bản đọc của
+  // sổ ngân hàng chứa dòng tiền công ty: bỏ tệp thì xóa luôn bản đọc.
+  const clearLedger = row.handoffKind === "bank_reconciliation";
   const result = await bypassAudit(() =>
     prisma.aiInboxFile.updateMany({
-      where: { id: itemId, status, readStartedAt: row.readStartedAt },
-      data: { status: "discarded", discardedAt: now },
+      where: { id: itemId, status, readStartedAt: row.readStartedAt, handoffKind: row.handoffKind },
+      data: { status: "discarded", discardedAt: now, ...(clearLedger ? { extraction: Prisma.DbNull } : {}) },
     }),
   );
   if (result.count !== 1) throw new Error("Tệp vừa đổi trạng thái — tải lại trang");

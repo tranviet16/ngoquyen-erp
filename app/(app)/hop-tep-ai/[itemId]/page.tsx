@@ -20,6 +20,8 @@ import { EstimateReview } from "./estimate-review";
 import { getPriceQuoteReview, SUPPLIER_GONE } from "@/lib/hop-tep-ai/price-quote-review-data";
 import { PriceQuoteReview } from "./price-quote-review";
 import { ProposalFacts } from "./proposal-facts";
+import { BankLedgerConfirm } from "./bank-reconcile/bank-ledger-confirm";
+import { BankReconcileReport } from "./bank-reconcile/bank-reconcile-report";
 
 /** Loại tệp hồ sơ dự án nhận làm bản scan. */
 const SCANNABLE = new Set(["application/pdf", "image/jpeg", "image/png"]);
@@ -149,6 +151,9 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
       </div>
     );
   }
+  if (card.status === "proposed" && card.proposal?.docType === "bank_ledger" && card.proposal.bankLedger) {
+    return <BankLedgerConfirm itemId={card.id} bankLedger={card.proposal.bankLedger} />;
+  }
   if (card.status === "proposed" && card.proposal) {
     const confirmedType = typeof card.confirmed?.docType === "string" ? (card.confirmed.docType as DocType) : null;
     const retryDetail = card.stage === "extract" && detailReaderFor(confirmedType);
@@ -160,6 +165,8 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
       </>
     );
   }
+  // Tệp sổ ngân hàng đã mở: trang này chính là nơi đã chuyển, nên không có link "Mở nơi đã chuyển".
+  if (card.status === "handed_off" && card.handoffKind === "bank_reconciliation") return <BankReconcileReport itemId={card.id} />;
   if (card.status === "handed_off") {
     const projectId = card.confirmed?.projectId;
     return (

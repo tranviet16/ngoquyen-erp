@@ -26,7 +26,11 @@ import { EXCEL_DOC_TYPES } from "./excel-proposal";
 import { handOffImport } from "./handoff-import";
 import { handOffContract, type ContractHandoffResult } from "./handoff-contract";
 
-const CONFIRMABLE = DOC_TYPES.filter((t) => t !== "unreadable") as [Exclude<DocType, "unreadable">, ...Exclude<DocType, "unreadable">[]];
+/** Không có `unreadable` và `bank_ledger`: sổ ngân hàng chỉ mở bảng đối chiếu, không xác nhận thành loại nào. */
+type ConfirmableType = Exclude<DocType, "unreadable" | "bank_ledger">;
+const CONFIRMABLE = DOC_TYPES.filter((t): t is ConfirmableType => t !== "unreadable" && t !== "bank_ledger") as [ConfirmableType, ...ConfirmableType[]];
+
+export const BANK_LEDGER_NOT_CONFIRMABLE = "Tệp là sổ ngân hàng — bấm «Mở bảng đối chiếu», không xác nhận thành loại khác";
 
 /** Loại ghi vào sổ / bảng giá của một NCC: phải chọn NCC trong danh mục trước khi đọc chi tiết. */
 const SUPPLIER_REQUIRED: Partial<Record<DocType, string>> = {
@@ -133,6 +137,7 @@ export async function confirmItem(itemId: number, ownerId: string, payload: Conf
   const item = await prisma.aiInboxFile.findUnique({ where: { id: itemId }, select: { status: true, proposal: true, handoff: true, mimeType: true } });
   if (!item || item.status !== "proposed" || item.handoff !== null || item.proposal === null) throw new Error(ITEM_GONE);
   const proposal = item.proposal as unknown as Proposal;
+  if (proposal.docType === "bank_ledger") throw new Error(BANK_LEDGER_NOT_CONFIRMABLE);
   const isExcel = item.mimeType === XLSX_MIME;
   if (isExcel && !EXCEL_DOC_TYPES.includes(payload.docType)) throw new Error("Tệp Excel chỉ chuyển sang màn import, ghi báo giá NCC hoặc giữ như văn bản khác");
   if (!isExcel && payload.docType === "import_excel") throw new Error("Chỉ bảng Excel khớp mẫu mới chuyển sang màn import");
