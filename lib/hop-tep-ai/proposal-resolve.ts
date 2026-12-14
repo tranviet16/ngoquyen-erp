@@ -67,7 +67,8 @@ export interface Proposal extends Record<string, unknown> {
   /** Tệp Excel khớp mẫu import (nhận diện bằng chữ ký sheet, không qua AI). */
   excel?: ExcelTemplateProposal;
   /** Sổ kế toán xuất từ phần mềm kế toán (nhận diện bằng tiêu đề và tên cột, không qua AI). */
-  bankLedger?: { bookKind: BankBookKind; encoding: LedgerEncoding; title: string };
+  /** `wholeBook` vắng ở đề xuất ghi trước khi bộ đọc nhận "Sổ chi tiết tài khoản". */
+  bankLedger?: { bookKind: BankBookKind; wholeBook?: boolean; encoding: LedgerEncoding; title: string };
 }
 
 /** Một mẫu import khớp với workbook, kèm điều chủ cần biết trước khi chuyển sang màn preview. */

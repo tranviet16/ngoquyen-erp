@@ -26,7 +26,7 @@ let excelRow = 10;
 /** Một UNC trả NCC; `where` là tên khu trong diễn giải ("" = chưa rõ công trình). */
 export function unc(date: string, amount: number, where = "khu đông", over: Partial<BankPayable> = {}): BankPayable {
   excelRow++;
-  return { row: excelRow, date, voucher: `UNC${excelRow}`, channel: "bank", tk: "33105", amount, desc: `Trả tiền vật tư NCC #1 ${where}`.trim(), ...over };
+  return { row: excelRow, date, voucher: `UNC${excelRow}`, channel: "bank", tk: "33105", amount, desc: `Trả tiền vật tư NCC #1 ${where}`.trim(), payee: null, objectCode: null, ...over };
 }
 
 export const erp = (id: number, date: string, projectId: number, tt: number, hd = tt, supplierId = 1): ErpPayment => ({
@@ -41,7 +41,7 @@ export function run(
   payables: BankPayable[], erpPayments: ErpPayment[], cashPayments: CashPagePayment[] = [], over: Partial<ReconcileInput> = {},
 ): ReconcileResult {
   return reconcile({
-    payables, rules: RULES, liveProjectIds: new Set([EAST, WEST, SOUTH]), erpPayments, cashPayments,
+    payables, parties: new Map(), rules: RULES, liveProjectIds: new Set([EAST, WEST, SOUTH]), erpPayments, cashPayments,
     cutoff: "2026-06-30", period: { from: "2026-01-01", to: "2026-06-30" }, reverseEnabled: true, ...over,
   });
 }
@@ -86,7 +86,7 @@ export function generated(nUnc: number, nErp: number, seed: number): ReconcileIn
     const area = int(0, AREAS.length - 1);
     const roll = rand();
     const desc = roll < 0.05 ? "Nộp tiền điện tháng" : roll < 0.15 ? `Trả tiền vật tư NCC #${int(1, 50)}` : `Trả tiền vật tư ${AREAS[area]} NCC #${int(1, 50)}`;
-    return { row: 10 + i, date: isoDay(int(0, 330)), voucher: `UNC${i}`, channel: rand() < 0.9 ? "bank" : "cash", tk: "33105", amount: amount(), desc };
+    return { row: 10 + i, date: isoDay(int(0, 330)), voucher: `UNC${i}`, channel: rand() < 0.9 ? "bank" : "cash", tk: "33105", amount: amount(), desc, payee: null, objectCode: null };
   });
   const erpPayments: ErpPayment[] = Array.from({ length: nErp }, (_, i) => {
     const src = rand() < 0.6 ? payables[int(0, nUnc - 1)] : null;
@@ -99,7 +99,7 @@ export function generated(nUnc: number, nErp: number, seed: number): ReconcileIn
     id: 5000 + i, date: isoDay(int(0, 330)), projectId: int(1, AREAS.length), bankVnd: rand() < 0.7 ? amount() : 0, cashVnd: rand() < 0.5 ? amount() : 0,
   }));
   return {
-    payables, rules: GENERATED_RULES, liveProjectIds: new Set(AREAS.map((_, i) => i + 1)), erpPayments, cashPayments,
+    payables, parties: new Map(), rules: GENERATED_RULES, liveProjectIds: new Set(AREAS.map((_, i) => i + 1)), erpPayments, cashPayments,
     cutoff: "2026-11-15", period: { from: "2026-01-01", to: "2026-11-30" }, reverseEnabled: true,
   };
 }

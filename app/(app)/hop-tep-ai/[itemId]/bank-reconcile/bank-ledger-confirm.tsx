@@ -10,13 +10,13 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { openBankReconciliation } from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-actions";
-import { BANK_BOOK_KIND_LABELS, type BankBookKind, type LedgerEncoding } from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-types";
+import { bookLabelOf, type BankBookKind, type LedgerEncoding } from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-types";
 
 const ENCODING_LABELS: Record<LedgerEncoding, string> = { tcvn3: "TCVN3 (phần mềm kế toán cũ)", unicode: "Unicode" };
 
 export function BankLedgerConfirm({ itemId, bankLedger }: {
   itemId: number;
-  bankLedger: { bookKind: BankBookKind; encoding: LedgerEncoding; title: string };
+  bankLedger: { bookKind: BankBookKind; wholeBook?: boolean; encoding: LedgerEncoding; title: string };
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -35,7 +35,7 @@ export function BankLedgerConfirm({ itemId, bankLedger }: {
   return (
     <div className="space-y-3 rounded-lg border p-4 text-sm">
       <div className="space-y-1">
-        <p><span className="font-medium">Loại tệp:</span> {BANK_BOOK_KIND_LABELS[bankLedger.bookKind]}</p>
+        <p><span className="font-medium">Loại tệp:</span> {bookLabelOf({ bookKind: bankLedger.bookKind, wholeBook: bankLedger.wholeBook ?? false })}</p>
         <p><span className="font-medium">Tiêu đề trên tệp:</span> {bankLedger.title || "—"}</p>
         <p className="text-muted-foreground">Mã chữ: {ENCODING_LABELS[bankLedger.encoding]} · kỳ và số dòng hiện sau khi mở.</p>
       </div>

@@ -289,7 +289,13 @@ describe("module release entrypoint contract", () => {
       "lib/hop-tep-ai/bank-reconcile/handoff-bank-ledger.ts",
       "lib/hop-tep-ai/bank-reconcile/rule-service.ts",
       "lib/hop-tep-ai/bank-reconcile/reconcile-view.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-view-party.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-view-totals.ts",
       "lib/hop-tep-ai/bank-reconcile/reconcile-export-sheets.ts",
+      "lib/hop-tep-ai/bank-reconcile/payee-normalize.ts",
+      "lib/hop-tep-ai/bank-reconcile/payable-scope.ts",
+      "lib/hop-tep-ai/bank-reconcile/mapping-service.ts",
+      "lib/hop-tep-ai/bank-reconcile/reconcile-context.ts",
     ]) {
       expect(source(path), path).not.toMatch(/^\s*["']use server["'];/);
     }

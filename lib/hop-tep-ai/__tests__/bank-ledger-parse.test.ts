@@ -17,7 +17,7 @@ describe("nhận diện mã hóa và loại sổ", () => {
   it("sổ ngân hàng TCVN3 → tcvn3 / bank_all; cột tìm theo tên", () => {
     const layout = detectBankLedger(headOf({ entries: SAMPLE_ENTRIES }));
     expect(layout).toMatchObject({ encoding: "tcvn3", bookKind: "bank_all", title: "Sổ tiền gửi Ngân hàng", headerRow: 4 });
-    expect(layout?.columns).toEqual({ date: 0, voucher: 1, desc: 2, account: 3, thu: 7, chi: 8, balance: 9 });
+    expect(layout?.columns).toEqual({ date: 0, voucher: 1, desc: 2, account: 3, thu: 7, chi: 8, balance: 9, payee: null });
   });
 
   it("sổ ngân hàng Unicode → unicode", () => {
@@ -43,7 +43,7 @@ describe("nhận diện mã hóa và loại sổ", () => {
     expect(inspectBankLedgerHead(readWorkbookHead(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer))).toBeNull();
     const head = headOf({ entries: SAMPLE_ENTRIES, dropColumn: "Chi" });
     expect(detectBankLedger(head)).toBeNull();
-    expect(inspectBankLedgerHead(head)).toEqual({ kind: "missing_columns", title: "Sổ tiền gửi Ngân hàng", missing: ["Chi"] });
+    expect(inspectBankLedgerHead(head)).toEqual({ kind: "missing_columns", title: "Sổ tiền gửi Ngân hàng", missing: ["Chi / PS có"] });
   });
 
   it("dòng tiêu đề cột lệch xuống 1 dòng vẫn nhận", () => {

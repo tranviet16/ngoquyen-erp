@@ -7,7 +7,7 @@
  */
 
 import type { BankPayable } from "./bank-reconcile-types";
-import type { PayableScope } from "./description-rules";
+import type { PartyScope } from "./payable-scope";
 import type {
   ErpMatch, PayableResult, PayableStatus, ProjectTotal, ReconcileHint, ReconcileInput, ReverseItem,
 } from "./reconcile-types";
@@ -88,7 +88,7 @@ function reverseItems(input: ReconcileInput, openLedger: readonly LedgerRow[], c
 const projectKey = (candidates: readonly number[]) => (candidates.length > 0 ? candidates.join("|") : "unknown");
 
 export function buildResults(a: {
-  input: ReconcileInput; payables: readonly BankPayable[]; scopes: readonly PayableScope[]; targets: readonly Target[];
+  input: ReconcileInput; payables: readonly BankPayable[]; scopes: readonly PartyScope[]; targets: readonly Target[];
   ledger: readonly LedgerRow[]; cash: readonly CashRow[];
 }): { rows: PayableResult[]; reverse: ReverseItem[]; projectTotals: ProjectTotal[] } {
   const statusOf = (t: Target): PayableStatus => t.match?.status ?? (t.p.date <= a.input.cutoff ? "missing" : "after_cutoff");
@@ -98,18 +98,24 @@ export function buildResults(a: {
 
   const rows: PayableResult[] = a.payables.map((p, i) => {
     const scope = a.scopes[i];
+    const party = a.input.parties.get(p.row);
     const base = {
       payable: p, candidates: [] as number[], related: [] as number[], ruleId: null as number | null, note: null as string | null,
       outLabel: null as string | null, reason: null, gapDays: null, erp: null, hints: [] as ReconcileHint[],
       flags: { lateGap: false, otherProject: false, grouped: false, split: false, ambiguousRound: false },
+      supplierId: party?.supplierId ?? null, payeeMappingId: party?.payeeMappingId ?? null, otherSupplier: false,
+      projectSource: null, projectConflict: false, scopeConflict: false,
     };
-    if (scope.kind === "out_of_scope") return { ...base, status: "out_of_scope", ruleId: scope.ruleId, outLabel: scope.label };
+    if (scope.kind === "out_of_scope") {
+      return { ...base, status: "out_of_scope", ruleId: scope.ruleId, outLabel: scope.label, scopeConflict: scope.scopeConflict };
+    }
     if (scope.kind === "unclassified") return { ...base, status: "unclassified" };
     const t = byPayable.get(p)!;
     const status = statusOf(t);
     const m = t.match;
     return {
       ...base, status, candidates: t.candidates, related: t.related, ruleId: scope.ruleId, note: scope.note,
+      projectSource: scope.projectSource, projectConflict: scope.projectConflict, otherSupplier: m?.otherSupplier ?? false,
       reason: m?.reason ?? null, gapDays: m?.gap ?? null, erp: m ? erpOf(m) : null,
       hints: [...t.hints, ...(OPEN.includes(status) ? hintsFor(t, openTargets, openLedger) : [])],
       flags: {

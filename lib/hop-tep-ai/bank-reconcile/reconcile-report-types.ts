@@ -5,6 +5,7 @@
 
 import type { BankBookKind, BankLedgerRead, LedgerEncoding } from "./bank-reconcile-types";
 import type { RuleOutcome } from "./description-rules";
+import type { CodeSummary, PayeeSummary } from "./payee-normalize";
 import type { ReconcileResult } from "./reconcile-types";
 
 export interface ProjectRef {
@@ -36,10 +37,51 @@ export interface RuleView {
   skipped: boolean;
 }
 
+/** Gán người nhận còn sống. Tên NCC tra ở `suppliers`. */
+export interface PayeeMappingView {
+  id: number;
+  payeeKey: string;
+  /** Cách viết lần đầu lưu, để hiện. */
+  payeeLabel: string;
+  outcome: "supplier" | "not_supplier";
+  supplierId: number | null;
+  note: string | null;
+  updatedAt: string;
+}
+
+/** Gán mã đối tượng còn sống. Tên công trình tra ở `projects`. */
+export interface CodeMappingView {
+  id: number;
+  code: string;
+  outcome: "project" | "no_project";
+  projectId: number | null;
+  note: string | null;
+  updatedAt: string;
+}
+
+/** Người nhận chưa gán của tệp, kèm NCC trùng tên (chỉ để chọn sẵn ở ô gán, chưa có hiệu lực). */
+export interface UnmappedPayee extends PayeeSummary {
+  exactSupplierId: number | null;
+}
+
+/** Khu "Gán người nhận": chỉ có khi tệp có cột người nhận. */
+export interface MappingPanelData {
+  unmappedPayees: UnmappedPayee[];
+  unmappedCodes: CodeSummary[];
+  payees: PayeeMappingView[];
+  codes: CodeMappingView[];
+  /** NCC chưa xóa mềm, để chọn. */
+  supplierOptions: { id: number; name: string }[];
+}
+
 export interface BankReconcileReport {
   item: { id: number; filename: string };
   ledger: {
     bookKind: BankBookKind;
+    /** Sổ phủ mọi tài khoản ngân hàng (có chiều ngược). */
+    wholeBook: boolean;
+    /** Tệp có cột người nhận ("Ông bà"). */
+    hasPayee: boolean;
     encoding: LedgerEncoding;
     title: string;
     periodFrom: string | null;
@@ -56,8 +98,16 @@ export interface BankReconcileReport {
   cutoff: string | null;
   /** Ngày thanh toán vật tư mới nhất theo từng dự án (≤ hôm nay). */
   latestByProject: Record<number, string>;
-  /** Chiều ngược (ERP có, sổ không có) chỉ có nghĩa với sổ gộp mọi tài khoản ngân hàng. */
+  /** Chiều ngược (ERP có, sổ không có) chỉ có nghĩa với sổ phủ mọi tài khoản ngân hàng. */
   reverseEnabled: boolean;
+  /**
+   * Mốc chuyển đổi công nợ vật tư (ISO, bao gồm): UNC chưa khớp có ngày ≤ mốc tách sang mục chỉ xem. null khi chưa có
+   * mốc hoặc mốc lỗi (`cutoverError`) — khi đó không tách.
+   */
+  cutover: string | null;
+  cutoverError: string | null;
+  /** Khu gán người nhận / mã đối tượng; null khi tệp không có cột người nhận. */
+  mapping: MappingPanelData | null;
   result: ReconcileResult;
   projects: Record<number, ProjectRef>;
   suppliers: Record<number, NameRef>;

@@ -24,6 +24,16 @@ export const ENTRIES: LedgerEntry[] = [
 ];
 export const LATER: LedgerEntry = { date: " 25/01/2026", voucher: "UNC", desc: "Trả tiền vật tư - khu Đông", tk: 33105, chi: 3_000_000 };
 
+/** Tên NCC giả trùng đúng tên người nhận đầu của `PAYEE_ENTRIES`; test cần tạo NCC này. */
+export const TWIN_SUPPLIER = "Công ty Vật tư A";
+
+/** Sổ chi tiết tài khoản (mọi tài khoản ngân hàng) có cột người nhận; người nhận đầu trùng tên `TWIN_SUPPLIER`. */
+export const PAYEE_ENTRIES: LedgerEntry[] = [
+  { date: " 05/01/2026", voucher: "UNC", desc: "Trả tiền vật tư - khu Đông", tk: "33105:CT.A", chi: 30_000_000, payee: TWIN_SUPPLIER },
+  { date: " 06/01/2026", voucher: "UNC", desc: "Trả tiền vật tư - Đường mới", tk: "33105:DT.B", chi: 7_770_000, payee: "Người nhận B" },
+  { date: " 07/01/2026", voucher: "UNC", desc: "Trả tiền vật tư - khu Nam", tk: "33105", chi: 20_000_000, payee: "Người nhận C" },
+];
+
 export interface BankWorld extends InboxWorld { p3: number; s2: number; ledger: Record<string, number>; }
 
 /**

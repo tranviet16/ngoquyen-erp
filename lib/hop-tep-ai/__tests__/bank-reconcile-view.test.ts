@@ -26,7 +26,8 @@ const ALL_STATUSES: PayableStatus[] = [
 describe("chia mục", () => {
   it("mọi trạng thái thuộc đúng một mục; bốn kiểu đã ghi sổ chung một mục", () => {
     const sections = new Set(ALL_STATUSES.map(sectionOf));
-    expect([...sections].sort()).toEqual([...SECTION_KEYS].sort());
+    // "Trước mốc chuyển đổi" chia theo ngày và mốc, không theo trạng thái.
+    expect([...sections].sort()).toEqual(SECTION_KEYS.filter((k) => k !== "before_cutover").sort());
     expect(ALL_STATUSES.filter((s) => sectionOf(s) === "recorded")).toHaveLength(4);
   });
 

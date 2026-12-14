@@ -1,7 +1,8 @@
 /**
- * Dựng báo cáo "Đối chiếu chi NCC" của một tệp sổ ngân hàng đã mở: bản đọc lưu trong `extraction` + dữ liệu ERP lúc
- * này + quy tắc diễn giải đang hoạt động → bộ khớp thuần → view model kèm tên. Chỉ đọc; dựng lại mỗi lần mở, nên
- * thêm thanh toán trong ERP hay sửa quy tắc thì lần mở sau thấy ngay.
+ * Dựng báo cáo "Đối chiếu chi NCC" của một tệp sổ ngân hàng đã mở: bản đọc lưu trong `extraction` + ngữ cảnh chung
+ * (`loadReconcileContext`: dữ liệu ERP lúc này, quy tắc diễn giải, gán người nhận / mã, mốc chuyển đổi) → bộ khớp
+ * thuần → view model kèm tên. Chỉ đọc; dựng lại mỗi lần mở, nên thêm thanh toán trong ERP, sửa quy tắc hay lưu gán
+ * thì lần mở sau thấy ngay.
  *
  * Không phải file "use server"; quyền (chủ) do trang / route gọi kiểm.
  */
@@ -11,11 +12,11 @@ import { prisma } from "@/lib/prisma";
 import { bankLedgerExtractionSchema, type BankLedgerRead } from "./bank-reconcile-types";
 import { prepareRules } from "./description-rules";
 import { BANK_HANDOFF_KIND, isStaleRead } from "./handoff-bank-ledger";
+import { codesOf, exactSupplierOf, payeesOf } from "./payee-normalize";
+import { loadReconcileContext, type ReconcileBase } from "./reconcile-context";
 import { reconcile } from "./reconcile-match";
-import {
-  loadActiveRules, loadCutoff, loadEntityNames, loadErpSlice, loadProjects, loadSupplierNames, reconcileInputOf, rulesUpdatedAt,
-} from "./reconcile-erp-source";
-import type { BankReconcileLoad, RuleView } from "./reconcile-report-types";
+import { loadEntityNames, loadSupplierNames, rulesUpdatedAt } from "./reconcile-erp-source";
+import type { BankReconcileLoad, MappingPanelData, RuleView } from "./reconcile-report-types";
 
 export const STALE_READ_MESSAGE = "Bản đọc của tệp đã cũ so với bộ đọc hiện tại — bấm «Đọc lại tệp»";
 
@@ -48,6 +49,25 @@ async function newerFileOf(itemId: number, read: BankLedgerRead): Promise<{ id: 
   return hit ? { id: hit.id, filename: hit.filename } : null;
 }
 
+/** NCC chưa xóa mềm, để chọn ở ô gán. */
+async function liveSuppliers(): Promise<{ id: number; name: string }[]> {
+  const rows = await prisma.supplier.findMany({ where: { deletedAt: null }, select: { id: true, name: true } });
+  return rows.sort((a, b) => a.name.localeCompare(b.name, "vi") || a.id - b.id);
+}
+
+/** Người nhận / mã của tệp chưa có gán, và các gán đã lưu. */
+function mappingPanelOf(read: BankLedgerRead, mappings: ReconcileBase["mappings"], suppliers: { id: number; name: string }[]): MappingPanelData {
+  const mappedKeys = new Set(mappings.payees.map((m) => m.payeeKey));
+  const mappedCodes = new Set(mappings.codes.map((m) => m.code));
+  return {
+    unmappedPayees: payeesOf(read.payables).filter((p) => !mappedKeys.has(p.key)).map((p) => ({ ...p, exactSupplierId: exactSupplierOf(p.key, suppliers) })),
+    unmappedCodes: codesOf(read.payables).filter((c) => !mappedCodes.has(c.code)),
+    payees: mappings.payees,
+    codes: mappings.codes,
+    supplierOptions: suppliers,
+  };
+}
+
 export async function getBankReconcileReport(itemId: number, now = new Date()): Promise<BankReconcileLoad> {
   const item = await prisma.aiInboxFile.findUnique({
     where: { id: itemId }, select: { id: true, filename: true, status: true, handoffKind: true, extraction: true },
@@ -59,28 +79,34 @@ export async function getBankReconcileReport(itemId: number, now = new Date()): 
   if (!stored.ok) return stored;
   const read = stored.read;
 
-  const [rules, projects, { cutoff, latestByProject }, slice, entities, updatedAt, newerFile] = await Promise.all([
-    loadActiveRules(), loadProjects(), loadCutoff(now), loadErpSlice(read), loadEntityNames(), rulesUpdatedAt(), newerFileOf(itemId, read),
+  const [ctx, entities, updatedAt, newerFile, suppliers] = await Promise.all([
+    loadReconcileContext(read, now), loadEntityNames(), rulesUpdatedAt(), newerFileOf(itemId, read),
+    read.hasPayee ? liveSuppliers() : Promise.resolve(null),
   ]);
-  const result = reconcile({ ...reconcileInputOf(read, slice, cutoff, projects.liveIds), rules });
+  const { rules, projects, cutoff, latestByProject, slice, mappings, cutover } = ctx;
+  const result = reconcile(ctx.input);
   const skipped = new Set(prepareRules(rules, projects.liveIds).skippedRuleIds);
   const ruleViews: RuleView[] = rules.map((r) => ({ ...r, skipped: skipped.has(r.id) }));
 
   const supplierIds = [
     ...slice.erpPayments.map((x) => x.supplierId),
     ...result.rows.flatMap((r) => r.hints.flatMap((h) => ("supplierId" in h ? [h.supplierId] : []))),
+    ...result.rows.flatMap((r) => (r.supplierId === null ? [] : [r.supplierId])),
+    ...mappings.payees.flatMap((m) => (m.supplierId === null ? [] : [m.supplierId])),
   ];
   return {
     ok: true,
     report: {
       item: { id: item.id, filename: item.filename },
       ledger: {
-        bookKind: read.bookKind, encoding: read.encoding, title: read.title, periodFrom: read.periodFrom, periodTo: read.periodTo,
+        bookKind: read.bookKind, wholeBook: read.wholeBook, hasPayee: read.hasPayee,
+        encoding: read.encoding, title: read.title, periodFrom: read.periodFrom, periodTo: read.periodTo,
         rowCount: read.rowCount, payableCount: read.payables.length, refundCount: read.refundCount, reversalCount: read.reversalCount,
         skippedCount: read.skippedCount,
         totals: read.totals, accountSummary: read.accountSummary,
       },
-      cutoff, latestByProject, reverseEnabled: read.bookKind === "bank_all", result,
+      cutoff, latestByProject, reverseEnabled: read.wholeBook, cutover: cutover.date, cutoverError: cutover.error,
+      mapping: suppliers === null ? null : mappingPanelOf(read, mappings, suppliers), result,
       projects: projects.refs, suppliers: await loadSupplierNames(supplierIds), entities,
       rules: ruleViews, rulesUpdatedAt: updatedAt, newerFile,
     },

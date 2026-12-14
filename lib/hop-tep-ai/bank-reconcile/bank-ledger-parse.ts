@@ -1,7 +1,11 @@
 /**
  * Đọc một sổ kế toán (bố cục đã nhận diện ở `bank-ledger-layout.ts`) thành bản đọc có trần: chỉ giữ các dòng chi
- * TK 331 (trả NCC), cùng các con số để kiểm tệp đọc đủ — tổng phát sinh khai báo và số dư (đầu kỳ + Thu − Chi =
- * cuối kỳ, và số dư lũy kế cuối mỗi ngày khớp).
+ * TK 331 (trả NCC) kèm người nhận và mã đối tượng, các dòng hoàn tiền / bút toán đảo TK 331, cùng các con số để kiểm
+ * tệp đọc đủ — tổng phát sinh khai báo và số dư (đầu kỳ + Thu − Chi = cuối kỳ, và số dư lũy kế cuối mỗi ngày khớp khi
+ * tệp có cột số dư).
+ *
+ * TK đối ứng của mẫu mới mang mã đối tượng ("33105:<MÃ>" hoặc "33105.<MÃ>"): ô được giải mã theo mã chữ của tệp
+ * TRƯỚC khi tách, vì mã có chữ "Đ" (TCVN3 lưu là "§").
  *
  * Số dư cuối ngày, không phải từng dòng: phần mềm kế toán hiện các dòng trong một ngày theo thứ tự khác thứ tự nó
  * tính số dư lũy kế (đã kiểm trên tệp thật: mọi ngày đều là một hoán vị đúng, nhưng hàng chục dòng lệch nếu so từng
@@ -20,10 +24,10 @@ import { countResidue } from "@/lib/text/tcvn3";
 import { readWorkbookHead } from "../excel-signature";
 import { inspectBankLedgerHead, ledgerText, type BankLedgerLayout, type LedgerColumn } from "./bank-ledger-layout";
 import {
-  BANK_LEDGER_LIMITS, BANK_LEDGER_PARSER_VERSION, type BankLedgerRead, type BankPayable, type PayableChannel,
+  BANK_LEDGER_LIMITS, BANK_LEDGER_PARSER_VERSION, type BankCounterEntry, type BankLedgerRead, type BankPayable, type PayableChannel,
 } from "./bank-reconcile-types";
 
-export const LEDGER_TOO_LARGE = "Sổ quá dài — xuất từng năm (tối đa 20.000 dòng, 40 cột, 2.000 khoản chi TK 331)";
+export const LEDGER_TOO_LARGE = "Sổ quá dài — xuất từng năm (tối đa 20.000 dòng, 40 cột, 2.000 khoản chi TK 331, 500 dòng hoàn tiền / đảo TK 331)";
 
 type Cells = Partial<Record<LedgerColumn, XLSX.CellObject>>;
 
@@ -111,6 +115,25 @@ export function channelOf(voucher: string): PayableChannel {
 /** TK đối ứng phải trả người bán (331x), không gồm thuế GTGT phải nộp (3331x). */
 export const isPayableAccount = (tk: string): boolean => tk.startsWith("331") && !tk.startsWith("3331");
 
+const COUNTER_ACCOUNT = /^(\d+)\s*(?:[:.]\s*([\s\S]*))?$/;
+
+/**
+ * Tách ô TK đối ứng (đã giải mã) thành phần số và mã đối tượng: "33105:CT.A" → 33105 / "CT.A" (mã giữ mọi dấu chấm
+ * sau dấu tách đầu tiên). Ô không bắt đầu bằng số thì giữ nguyên (cắt 20 ký tự), không có mã.
+ */
+export function splitCounterAccount(text: string): { tk: string; objectCode: string | null } {
+  const m = COUNTER_ACCOUNT.exec(text.trim());
+  if (!m) return { tk: text.trim().slice(0, 20), objectCode: null };
+  const code = (m[2] ?? "").trim();
+  return { tk: m[1].slice(0, 20), objectCode: code === "" ? null : code.slice(0, BANK_LEDGER_LIMITS.objectCodeChars) };
+}
+
+/** Chữ một ô đã giải mã, gộp khoảng trắng; null khi trống. */
+const nameText = (s: string, max: number): string | null => {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t === "" ? null : t.slice(0, max);
+};
+
 /** Dòng nhãn ở đầu sổ: số dư đầu kỳ, tổng phát sinh, số dư cuối kỳ (không có ngày). */
 function labelOf(desc: string): "opening" | "totals" | "closing" | null {
   const n = normHeader(desc);
@@ -142,6 +165,7 @@ export function parseBankLedger(workbook: XLSX.WorkBook, layout: BankLedgerLayou
   let rowCount = 0;
   let refundCount = 0;
   let reversalCount = 0;
+  const counterEntries: BankCounterEntry[] = [];
   let residueRows = 0;
   let periodFrom: string | null = null;
   let periodTo: string | null = null;
@@ -193,7 +217,7 @@ export function parseBankLedger(workbook: XLSX.WorkBook, layout: BankLedgerLayou
     days.set(date.iso, day);
     if (countResidue(desc) > 0) residueRows++;
 
-    const tk = cellText(cells.account);
+    const { tk, objectCode } = splitCounterAccount(text(cellText(cells.account)));
     if (chi > 0) {
       const acc = byAccount.get(tk) ?? { count: 0, chi: 0 };
       acc.count++;
@@ -201,15 +225,27 @@ export function parseBankLedger(workbook: XLSX.WorkBook, layout: BankLedgerLayou
       byAccount.set(tk, acc);
     }
     if (!isPayableAccount(tk)) continue;
-    if (thu > 0) refundCount++;
-    // Chi âm (bút toán đảo / ghi âm) không đối chiếu được như một khoản trả; đếm để trang cảnh báo, không bỏ im lặng.
-    if (chi < 0) reversalCount++;
+    const payee = nameText(text(cellText(cells.payee)), BANK_LEDGER_LIMITS.payeeChars);
+    // Hoàn tiền (Thu) và Chi âm (bút toán đảo / ghi âm) không đối chiếu như một khoản trả; giữ từng dòng để trang cảnh
+    // báo và để nhận ra UNC đã bị trả lại hay đảo, không bỏ im lặng.
+    const counter = (amount: number, kind: BankCounterEntry["kind"]) => {
+      if (counterEntries.length >= BANK_LEDGER_LIMITS.counterEntries) throw new Error(LEDGER_TOO_LARGE);
+      counterEntries.push({ row: excelRow, date: date.iso, amount, kind, payee, objectCode });
+    };
+    if (thu > 0) {
+      refundCount++;
+      counter(thu, "refund");
+    }
+    if (chi < 0) {
+      reversalCount++;
+      counter(-chi, "reversal");
+    }
     if (chi <= 0) continue;
     if (payables.length >= BANK_LEDGER_LIMITS.payables) throw new Error(LEDGER_TOO_LARGE);
     const voucher = cellText(cells.voucher).slice(0, 40);
     payables.push({
-      row: excelRow, date: date.iso, voucher, channel: channelOf(voucher), tk: tk.slice(0, 20), amount: chi,
-      desc: desc.slice(0, BANK_LEDGER_LIMITS.descChars),
+      row: excelRow, date: date.iso, voucher, channel: channelOf(voucher), tk, amount: chi,
+      desc: desc.slice(0, BANK_LEDGER_LIMITS.descChars), payee, objectCode,
     });
   }
 
@@ -231,6 +267,8 @@ export function parseBankLedger(workbook: XLSX.WorkBook, layout: BankLedgerLayou
   return {
     version: BANK_LEDGER_PARSER_VERSION,
     bookKind: layout.bookKind,
+    wholeBook: layout.wholeBook,
+    hasPayee: layout.columns.payee !== null,
     encoding: layout.encoding,
     title: layout.title,
     periodFrom,
@@ -241,6 +279,7 @@ export function parseBankLedger(workbook: XLSX.WorkBook, layout: BankLedgerLayou
     payables,
     refundCount,
     reversalCount,
+    counterEntries,
     residueRows,
     skipped,
     skippedCount,
