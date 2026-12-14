@@ -33,6 +33,8 @@ export interface TargetMatch {
   gap: number;
   ledger: LedgerRow[] | null;
   cash: CashRow | null;
+  /** UNC có NCC (gán người nhận) mà khớp dòng sổ của NCC khác. */
+  otherSupplier: boolean;
 }
 
 /** Một UNC trong phạm vi đối chiếu. `known` = có công trình suy ra. */
@@ -42,9 +44,15 @@ export interface Target {
   candidates: number[];
   related: number[];
   known: boolean;
+  /** NCC theo gán người nhận đã lưu: các lượt thử dòng sổ của NCC này trước. */
+  supplierId: number | null;
   match: TargetMatch | null;
   hints: ReconcileHint[];
 }
+
+/** UNC có NCC mà một trong các dòng sổ đã khớp thuộc NCC khác. */
+export const otherSupplierOf = (t: Pick<Target, "supplierId">, rows: readonly Pick<LedgerRow, "supplierId">[]): boolean =>
+  t.supplierId !== null && rows.some((r) => r.supplierId !== t.supplierId);
 
 /**
  * Gộp dòng chỉ-TT và chỉ-HĐ cùng NCC × dự án × ngày thành một khoản (TT = tổng TT, HĐ = tổng HĐ). Kết quả sắp theo

@@ -21,11 +21,12 @@ function reportOf(result: ReconcileResult, over: Partial<BankReconcileReport> = 
   return {
     item: { id: 9, filename: "so-ngan-hang.xlsx" },
     ledger: {
-      bookKind: "bank_all", encoding: "tcvn3", title: "Sổ tiền gửi Ngân hàng", periodFrom: "2026-01-01", periodTo: "2026-06-30",
+      bookKind: "bank_all", wholeBook: true, hasPayee: false, encoding: "tcvn3", title: "Sổ tiền gửi Ngân hàng", periodFrom: "2026-01-01", periodTo: "2026-06-30",
       rowCount: 40, payableCount: result.rows.length, refundCount: 0, reversalCount: 0, skippedCount: 0, accountSummary: [],
       totals: { declaredThu: 0, declaredChi: 0, parsedThu: 0, parsedChi: 0, openingBalance: 0, closingBalance: 0, balanceBreaks: 0 },
     },
-    cutoff: "2026-06-30", latestByProject: { [EAST]: "2026-03-01" }, reverseEnabled: true, result, projects: PROJECTS,
+    cutoff: "2026-06-30", latestByProject: { [EAST]: "2026-03-01" }, reverseEnabled: true, cutover: null, cutoverError: null, mapping: null,
+    result, projects: PROJECTS,
     suppliers: { 1: { id: 1, name: "NCC #1", deleted: false } }, entities: { 1: { id: 1, name: "Chủ thể #1", deleted: false } },
     rules: RULES.map((r) => ({ ...r, skipped: false })), rulesUpdatedAt: null, newerFile: null, ...over,
   };
@@ -98,6 +99,30 @@ describe("bản Excel đối chiếu chi NCC", () => {
     const cells = wb.SheetNames.flatMap((n) => rowsOf(wb, n).flat().map(String));
     expect(cells).not.toContain(ELECTRICITY);
     expect(rowsOf(wb, "Chưa xếp loại").slice(1).map((r) => r[3])).toEqual([SERVICE]);
+  });
+
+  it("tệp có người nhận: thêm cột Người nhận, NCC (theo gán), Mã; tệp không có thì không", () => {
+    const party = ["Người nhận", "NCC (theo gán)", "Mã"];
+    const header = (report: BankReconcileReport, sheet: string) => rowsOf(roundTrip(buildReconcileWorkbook(report, new Date())), sheet)[0];
+    const withPayee = reportOf(sample());
+    withPayee.ledger.hasPayee = true;
+    for (const sheet of ["Chưa ghi nhận", "Chưa xếp loại", "Đã ghi sổ"]) {
+      expect(header(withPayee, sheet)).toEqual(expect.arrayContaining(party));
+      expect(header(reportOf(sample()), sheet)).not.toEqual(expect.arrayContaining(["Người nhận"]));
+    }
+  });
+
+  it("có mốc chuyển đổi: dòng chưa khớp trước mốc mang trạng thái riêng, sheet tổng hợp có cột «Trước mốc»", () => {
+    const result = sample();
+    const wb = roundTrip(buildReconcileWorkbook(reportOf(result, { cutover: "2026-03-05" }), new Date()));
+    const open = rowsOf(wb, "Chưa ghi nhận").slice(1);
+    expect(open.filter((r) => r[0] === "Trước mốc chuyển đổi").map((r) => r[4])).toEqual([7_300_000]);
+    expect(open.filter((r) => r[0] === "Chưa ghi nhận")).toHaveLength(2);
+    const summary = rowsOf(wb, "Tổng hợp");
+    expect(summary[1]).toEqual(expect.arrayContaining(["Trước mốc (UNC)", "Trước mốc (tiền)"]));
+    const total = summary.find((r) => r[0] === "Tổng")!;
+    expect(total[summary[1].indexOf("Trước mốc (tiền)")]).toBe(7_300_000);
+    expect(total[summary[1].indexOf("Chưa ghi nhận (tiền)")]).toBe(13_900_000 - 7_300_000);
   });
 
   it("tên tệp theo ngày cuối kỳ, hoặc số tệp khi không rõ kỳ", () => {

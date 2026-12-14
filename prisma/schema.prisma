@@ -265,6 +265,8 @@ model Supplier {
 
   quoteDocuments SupplierQuoteDocument[]
 
+  bankPayeeMappings BankPayeeMapping[]
+
   // Partial unique enforced via raw SQL: suppliers_name_active_unique WHERE "deletedAt" IS NULL
   @@index([name])
   @@map("suppliers")
@@ -316,6 +318,8 @@ model Project {
   supplierQuoteDocuments SupplierQuoteDocument[]
 
   bankDescriptionRules BankDescriptionRuleProject[]
+
+  bankObjectCodeMappings BankObjectCodeMapping[]
 
   // Partial unique enforced via raw SQL: projects_code_active_unique WHERE "deletedAt" IS NULL
   @@index([code])
@@ -947,6 +951,46 @@ model BankDescriptionRuleProject {
   @@id([ruleId, projectId])
   @@index([projectId])
   @@map("bank_description_rule_projects")
+}
+
+// Gán người nhận ("Ông bà" của sổ ngân hàng, đã chuẩn hóa) → NCC hoặc "không phải NCC", do chủ AI lưu. Một người nhận
+// có tối đa một gán còn sống: unique một phần ("payeeKey") WHERE "deletedAt" IS NULL (raw SQL); CHECK outcome /
+// supplierId / độ dài (raw SQL).
+model BankPayeeMapping {
+  id          Int       @id @default(autoincrement())
+  payeeKey    String // tên đã chuẩn hóa (NFC, chữ thường, gộp khoảng trắng, giữ dấu), 1–120 ký tự
+  payeeLabel  String // cách viết lần đầu gặp, để hiện
+  outcome     String // supplier | not_supplier
+  supplierId  Int?
+  note        String? // ≤ 200
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  supplier Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+
+  @@index([supplierId])
+  @@map("bank_payee_mappings")
+}
+
+// Gán mã đối tượng (sau TK 331 của sổ ngân hàng, đã chuẩn hóa) → công trình hoặc "không mang công trình", do chủ AI
+// lưu. Một mã có tối đa một gán còn sống: unique một phần ("code") WHERE "deletedAt" IS NULL (raw SQL).
+model BankObjectCodeMapping {
+  id          Int       @id @default(autoincrement())
+  code        String // mã đã chuẩn hóa (bỏ khoảng trắng, chữ hoa), 1–60 ký tự
+  outcome     String // project | no_project
+  projectId   Int?
+  note        String? // ≤ 200
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@index([projectId])
+  @@map("bank_object_code_mappings")
 }
 
 // Một dòng thực tế nhập (thành tiền gồm VAT), gắn đầu mối.

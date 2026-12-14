@@ -91,8 +91,8 @@ describe("Hộp tệp AI — đối chiếu chi NCC từ sổ ngân hàng (integ
       proposal: { docType: "bank_ledger", bankLedger: { bookKind: "bank_all", encoding: "tcvn3", title: "Sổ tiền gửi Ngân hàng" } },
     });
     const broken = await uploadLedger({ dropColumn: "Chi" }, "thieu-cot.xlsx");
-    expect(await detectExcelTemplates([broken])).toEqual({ ok: true, results: [{ id: broken, result: "bank_ledger_unreadable", message: "Giống sổ kế toán nhưng thiếu cột: Chi" }] });
-    expect(await inboxRow(broken)).toMatchObject({ status: "uploaded", proposal: null, readError: "Giống sổ kế toán nhưng thiếu cột: Chi" });
+    expect(await detectExcelTemplates([broken])).toEqual({ ok: true, results: [{ id: broken, result: "bank_ledger_unreadable", message: "Giống sổ kế toán nhưng thiếu cột: Chi / PS có" }] });
+    expect(await inboxRow(broken)).toMatchObject({ status: "uploaded", proposal: null, readError: "Giống sổ kế toán nhưng thiếu cột: Chi / PS có" });
   });
 
   it("không xác nhận thành loại khác; không loại tệp nào xác nhận được thành bank_ledger", async () => {

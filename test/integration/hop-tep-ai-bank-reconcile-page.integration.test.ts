@@ -4,7 +4,8 @@
  *  - chủ: tệp vừa nhận diện có thẻ "Mở bảng đối chiếu" thay cho thẻ xác nhận; tệp đã mở có báo cáo đủ mục và không có
  *    link "Mở nơi đã chuyển" (trỏ về chính trang này);
  *  - người tải lên mở cùng URL chỉ thấy trạng thái;
- *  - tệp không có dòng chi TK 331 ra trạng thái rỗng; sổ một tài khoản không có mục chiều ngược.
+ *  - tệp không có dòng chi TK 331 ra trạng thái rỗng; sổ một tài khoản không có mục chiều ngược;
+ *  - sổ chi tiết tài khoản có người nhận: khu gán, cột người nhận / NCC theo gán, chiều ngược, mục trước mốc chuyển đổi.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
 import { mkdirSync, rmSync } from "node:fs";
@@ -30,7 +31,9 @@ import { env } from "@/lib/env";
 import { truncateAll, closeTestDb } from "@/test/helpers/test-db";
 import { detectExcelTemplates } from "@/lib/hop-tep-ai/inbox-service";
 import InboxItemPage from "@/app/(app)/hop-tep-ai/[itemId]/page";
-import { ENTRIES, openedLedger, seedBankWorld, uploadLedger } from "@/test/helpers/bank-reconcile-world";
+import { prisma } from "@/lib/prisma";
+import { saveBankPayeeMappings } from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-actions";
+import { ENTRIES, openedLedger, PAYEE_ENTRIES, seedBankWorld, TWIN_SUPPLIER, uploadLedger, type BankWorld } from "@/test/helpers/bank-reconcile-world";
 import { OWNER, STAFF, as } from "@/test/helpers/hop-tep-ai-world";
 
 const isAsync = (fn: unknown): fn is (props: unknown) => Promise<ReactNode> =>
@@ -53,6 +56,7 @@ async function pageHtml(itemId: number): Promise<string> {
 }
 
 describe("Hộp tệp AI — trang tệp sổ ngân hàng (integration)", () => {
+  let w: BankWorld;
   beforeEach(async () => {
     clearSession();
     env.AI_READ_MODE = "cli";
@@ -60,7 +64,7 @@ describe("Hộp tệp AI — trang tệp sổ ngân hàng (integration)", () => 
     rmSync(h.base, { recursive: true, force: true });
     mkdirSync(h.spool, { recursive: true });
     await truncateAll();
-    await seedBankWorld();
+    w = await seedBankWorld();
   });
   afterAll(async () => {
     rmSync(h.base, { recursive: true, force: true });
@@ -110,5 +114,26 @@ describe("Hộp tệp AI — trang tệp sổ ngân hàng (integration)", () => 
     expect(html).toContain("Sổ chi tiết một tài khoản");
     expect(html).toContain("Tệp là sổ một tài khoản");
     expect(html).not.toContain("ERP có, sổ ngân hàng không có");
+    expect(html).toContain("Chưa có mốc chuyển đổi công nợ vật tư");
+    expect(html).not.toContain("Gán người nhận và mã đối tượng");
+  });
+
+  it("sổ chi tiết tài khoản có người nhận: khu gán, cột NCC theo gán, chiều ngược, mục trước mốc chuyển đổi", async () => {
+    await prisma.importRun.create({
+      data: {
+        fileName: "chuyen-doi.xlsx", fileHash: "x", adapter: "vat-tu-chuyen-doi", status: "committed", createdBy: OWNER, committedAt: new Date(),
+        reviewJson: { expected: { cutoverDate: "2026-01-06" } },
+      },
+    });
+    await prisma.supplier.create({ data: { name: TWIN_SUPPLIER } });
+    const id = await openedLedger({ format: "account_detail", entries: PAYEE_ENTRIES }, "so-chi-tiet.xlsx");
+    expect(await saveBankPayeeMappings(id, [{ payee: "Người nhận C", outcome: "supplier", supplierId: w.s1 }])).toMatchObject({ ok: true });
+    const html = await pageHtml(id);
+    for (const text of [
+      "Sổ chi tiết tài khoản (mọi tài khoản ngân hàng)", "Gán người nhận và mã đối tượng", "Người nhận chưa gán (2)",
+      "trùng tên — kiểm rồi lưu", "Xem các gán đã lưu", "NCC (theo gán)", "Mốc chuyển đổi 06/01/2026",
+      "Trước mốc chuyển đổi — chỉ xem, đối chiếu tay", "ERP có, sổ ngân hàng không có", "DT.B (mã chưa gán)",
+    ]) expect(html).toContain(text);
+    expect(html).not.toContain("Tệp là sổ một tài khoản");
   });
 });

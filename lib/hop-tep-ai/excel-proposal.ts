@@ -9,7 +9,7 @@
  */
 
 import type { BankLedgerLayout } from "./bank-reconcile/bank-ledger-layout";
-import { BANK_BOOK_KIND_LABELS } from "./bank-reconcile/bank-reconcile-types";
+import { bookLabelOf } from "./bank-reconcile/bank-reconcile-types";
 import { DOC_TYPE_LABELS, type DocType } from "./inbox-types";
 import type { ExcelTemplateMatch, Proposal } from "./proposal-resolve";
 
@@ -43,8 +43,11 @@ export function excelTemplateProposal(matches: ExcelTemplateMatch[]): Proposal {
 
 export function bankLedgerProposal(layout: BankLedgerLayout): Proposal {
   const encoding = layout.encoding === "tcvn3" ? "mã TCVN3" : "Unicode";
-  const summary = `${BANK_BOOK_KIND_LABELS[layout.bookKind]} xuất từ phần mềm kế toán (${encoding}) — mở bảng đối chiếu chi NCC`;
-  return { ...baseProposal("bank_ledger", summary, []), bankLedger: { bookKind: layout.bookKind, encoding: layout.encoding, title: layout.title } };
+  const summary = `${bookLabelOf(layout)} xuất từ phần mềm kế toán (${encoding}) — mở bảng đối chiếu chi NCC`;
+  return {
+    ...baseProposal("bank_ledger", summary, []),
+    bankLedger: { bookKind: layout.bookKind, wholeBook: layout.wholeBook, encoding: layout.encoding, title: layout.title },
+  };
 }
 
 export function excelUnreadableProposal(reason: string): Proposal {

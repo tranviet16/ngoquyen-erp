@@ -2,15 +2,19 @@
  * Dựng các mục của trang "Đối chiếu chi NCC" (và bản Excel) từ báo cáo: chia dòng chi TK 331 vào đúng một mục, nhóm
  * theo công trình suy ra, nhãn công trình / NCC, câu gợi ý, câu cờ của dòng đã khớp, nhóm chiều ngược và thống kê
  * theo quy tắc. Module thuần.
+ *
+ * Mốc chuyển đổi: UNC chưa khớp ("Chưa ghi nhận", "Sau ngày dữ liệu ERP") có ngày ≤ mốc tách sang mục "Trước mốc
+ * chuyển đổi" (công nợ trước mốc đã chốt bằng số dư chuyển đổi — chỉ xem, đối chiếu tay). Trạng thái của bộ khớp không
+ * đổi; chỉ cách chia mục đổi. Không có mốc thì không tách.
  */
 
 import { formatNumber } from "@/lib/utils/format";
-import { explainMatch, explainOpen } from "./reconcile-explain";
+import { explainMatch, explainOpen, explainOtherSupplier, explainProject } from "./reconcile-explain";
 import type { NameRef, ProjectRef } from "./reconcile-report-types";
-import type { PayableResult, PayableStatus, ProjectTotal, ReconcileHint, ReverseItem } from "./reconcile-types";
+import type { PayableResult, PayableStatus, ReconcileHint, ReverseItem } from "./reconcile-types";
 
 /** Các mục chứa dòng chi TK 331, theo thứ tự trên trang. Mỗi dòng nằm trong đúng một mục. */
-export const SECTION_KEYS = ["missing", "unclassified", "cash_page_only", "after_cutoff", "recorded", "out_of_scope"] as const;
+export const SECTION_KEYS = ["missing", "unclassified", "cash_page_only", "after_cutoff", "before_cutover", "recorded", "out_of_scope"] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
 export function sectionOf(status: PayableStatus): SectionKey {
@@ -25,9 +29,16 @@ export function sectionOf(status: PayableStatus): SectionKey {
   }
 }
 
-export function splitSections(rows: readonly PayableResult[]): Record<SectionKey, PayableResult[]> {
+/** UNC chưa khớp có ngày ≤ mốc chuyển đổi (ngày mốc tính là trước mốc). */
+export const isBeforeCutover = (r: PayableResult, cutover: string | null): boolean =>
+  cutover !== null && (r.status === "missing" || r.status === "after_cutoff") && r.payable.date <= cutover;
+
+export const sectionOfRow = (r: PayableResult, cutover: string | null): SectionKey =>
+  isBeforeCutover(r, cutover) ? "before_cutover" : sectionOf(r.status);
+
+export function splitSections(rows: readonly PayableResult[], cutover: string | null = null): Record<SectionKey, PayableResult[]> {
   const out = Object.fromEntries(SECTION_KEYS.map((k) => [k, [] as PayableResult[]])) as Record<SectionKey, PayableResult[]>;
-  for (const r of rows) out[sectionOf(r.status)].push(r);
+  for (const r of rows) out[sectionOfRow(r, cutover)].push(r);
   return out;
 }
 
@@ -100,17 +111,27 @@ export function openReason(r: PayableResult, cutoff: string | null): string {
   const open = cutoff !== null
     ? explainOpen(r.status, cutoff)
     : r.status === "after_cutoff" ? "ERP chưa có khoản thanh toán vật tư nào" : null;
-  return [r.note, open].filter(Boolean).join(" · ");
+  return [r.note, explainProject(r), open].filter(Boolean).join(" · ");
 }
 
-/** Dòng đã khớp cần liếc lại: lệch nhiều ngày, khác công trình, hay số tròn dễ khớp nhầm. */
-export const isFlagged = (r: PayableResult): boolean => r.flags.lateGap || r.flags.otherProject || r.flags.ambiguousRound;
+/**
+ * Dòng đã khớp cần liếc lại: lệch nhiều ngày, khác công trình, số tròn dễ khớp nhầm, khớp dòng của NCC khác NCC đã
+ * gán, hay mã đối tượng và quy tắc cho hai công trình khác nhau.
+ */
+export const isFlagged = (r: PayableResult): boolean =>
+  r.flags.lateGap || r.flags.otherProject || r.flags.ambiguousRound || r.otherSupplier || r.projectConflict;
 
-/** Lý do khớp kèm câu cờ, vd. "bằng HĐ, lệch 5 ngày · lệch hơn 3 ngày". */
-export function recordedReason(r: PayableResult): string {
+/** Lý do khớp kèm câu cờ, vd. "bằng HĐ, lệch 5 ngày · lệch hơn 3 ngày". Có `suppliers` thì câu NCC khác mang tên. */
+export function recordedReason(r: PayableResult, suppliers?: Readonly<Record<number, NameRef>>): string {
   const parts = [explainMatch(r) ?? "—"];
   if (r.flags.lateGap) parts.push("lệch hơn 3 ngày");
   if (r.flags.ambiguousRound) parts.push("số tròn, có nhiều dòng ERP cùng số — dễ khớp nhầm");
+  if (r.otherSupplier) {
+    const id = r.erp?.supplierId ?? null;
+    parts.push(explainOtherSupplier(id === null ? "NCC khác" : suppliers ? nameOf(id, suppliers, "NCC") : `NCC #${id}`));
+  }
+  const project = explainProject(r);
+  if (r.projectConflict && project) parts.push(project);
   return parts.join(" · ");
 }
 
@@ -123,6 +144,12 @@ export interface ReverseEntityGroup {
   projects: { projectId: number; items: ReverseItem[]; tt: number; hd: number }[];
   tt: number;
   hd: number;
+}
+
+/** Chiều ngược chia theo mốc chuyển đổi: khoản ERP ngày ≤ mốc (công nợ đã chốt bằng số dư chuyển đổi) và sau mốc. */
+export function splitReverse(items: readonly ReverseItem[], cutover: string | null): { before: ReverseItem[]; after: ReverseItem[] } {
+  if (cutover === null) return { before: [], after: [...items] };
+  return { before: items.filter((it) => it.date <= cutover), after: items.filter((it) => it.date > cutover) };
 }
 
 /** Chiều ngược nhóm theo Chủ thể rồi công trình (theo id, tất định). */
@@ -146,29 +173,6 @@ export function groupReverse(items: readonly ReverseItem[]): ReverseEntityGroup[
 export interface CountAmount {
   count: number;
   amount: number;
-}
-
-/** Các cột trạng thái của bảng tổng hợp theo công trình (trang và Excel). Không có cột chênh lệch thô. */
-export const TOTAL_COLUMNS: { label: string; statuses: readonly PayableStatus[] }[] = [
-  { label: "Đã ghi sổ", statuses: ["recorded", "recorded_other_project", "recorded_grouped", "recorded_split"] },
-  { label: "Chỉ ở Chi tiền Dự án", statuses: ["cash_page_only"] },
-  { label: "Chưa ghi nhận", statuses: ["missing"] },
-  { label: "Sau ngày dữ liệu ERP", statuses: ["after_cutoff"] },
-];
-
-/** Số UNC và tổng tiền của một công trình ở các trạng thái cho trước; không truyền trạng thái thì lấy tất cả. */
-export function totalCell(total: ProjectTotal, statuses?: readonly PayableStatus[]): CountAmount {
-  const keys = statuses ?? (Object.keys(total.byStatus) as PayableStatus[]);
-  return keys.reduce((acc, s) => {
-    const c = total.byStatus[s];
-    return c ? { count: acc.count + c.count, amount: acc.amount + c.amount } : acc;
-  }, { count: 0, amount: 0 });
-}
-
-/** Ngày thanh toán vật tư mới nhất trong ERP của các công trình suy ra ("YYYY-MM-DD"), null khi chưa có. */
-export function latestPaymentOf(total: ProjectTotal, latest: Readonly<Record<number, string>>): string | null {
-  const dates = total.candidates.map((id) => latest[id]).filter((d): d is string => typeof d === "string").sort();
-  return dates.length > 0 ? dates[dates.length - 1] : null;
 }
 
 /** Số dòng và tổng tiền mỗi quy tắc bắt trong tệp này (mọi trạng thái). */

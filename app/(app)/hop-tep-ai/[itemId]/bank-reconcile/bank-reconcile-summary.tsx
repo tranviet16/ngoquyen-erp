@@ -6,10 +6,11 @@
 import type { ReactNode } from "react";
 import type { BankReconcileReport } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-report-types";
 import { explainReverse } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-explain";
-import type { PayableResult } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-types";
+import type { PayableResult, ReverseItem } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-types";
 import {
-  groupReverse, latestPaymentOf, money, nameOf, outOfScopeByLabel, projectLabel, projectName, TOTAL_COLUMNS, totalCell, viDate,
+  groupReverse, money, nameOf, outOfScopeByLabel, projectLabel, projectName, viDate,
 } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view";
+import { latestPaymentOf, totalCell, totalColumns } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view-totals";
 import { NUM, TableFrame, TD, TH } from "./bank-reconcile-tables";
 
 export function Section({ title, count, amount, open = true, className = "", children }: {
@@ -28,10 +29,11 @@ export function Section({ title, count, amount, open = true, className = "", chi
 
 /** Số UNC và tổng tiền theo trạng thái cho từng công trình suy ra; không có cột chênh lệch thô. */
 export function ProjectTotalsTable({ report }: { report: BankReconcileReport }) {
+  const columns = totalColumns(report.result.rows, report.cutover);
   return (
     <TableFrame head={<>
       <th className={TH}>Công trình</th><th className={`${TH} text-right`}>UNC</th><th className={`${TH} text-right`}>Tổng tiền</th>
-      {TOTAL_COLUMNS.map((c) => <th key={c.label} className={`${TH} text-right`}>{c.label}</th>)}
+      {columns.map((c) => <th key={c.label} className={`${TH} text-right`}>{c.label}</th>)}
       <th className={TH}>Thanh toán gần nhất trong ERP</th>
     </>}>
       {report.result.projectTotals.map((t) => {
@@ -42,8 +44,8 @@ export function ProjectTotalsTable({ report }: { report: BankReconcileReport }) 
             <td className={TD} title={t.candidates.map((id) => projectName(id, report.projects)).join("; ")}>{projectLabel(t.candidates, report.projects)}</td>
             <td className={NUM}>{all.count}</td>
             <td className={NUM}>{money(all.amount)}</td>
-            {TOTAL_COLUMNS.map((c) => {
-              const v = totalCell(t, c.statuses);
+            {columns.map((c) => {
+              const v = c.cell(t);
               return <td key={c.label} className={NUM}>{v.count > 0 ? <>{v.count} · {money(v.amount)}</> : "—"}</td>;
             })}
             <td className={TD}>{latest ? viDate(latest) : "—"}</td>
@@ -55,10 +57,10 @@ export function ProjectTotalsTable({ report }: { report: BankReconcileReport }) 
 }
 
 /** Chiều ngược nhóm theo Chủ thể rồi công trình. */
-export function ReverseTables({ report }: { report: BankReconcileReport }) {
+export function ReverseTables({ report, items }: { report: BankReconcileReport; items: readonly ReverseItem[] }) {
   return (
     <>
-      {groupReverse(report.result.reverse).map((g) => (
+      {groupReverse(items).map((g) => (
         <div key={g.entityId} className="space-y-1">
           <h4 className="font-medium">
             {nameOf(g.entityId, report.entities, "Chủ thể")}

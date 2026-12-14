@@ -10,27 +10,38 @@
  *
  * Khác bản một lần có chủ đích: dòng chưa rõ công trình chỉ tự khớp khi số tiền lẻ và lệch ≤ 3 ngày (không vào
  * lượt tổ hợp); dòng có cách viết lạ mà có quy tắc công trình thì vào phạm vi; 1:N có trần 12 dòng mỗi NCC.
- * Mỗi dòng ERP chỉ dùng một lần; đầu vào được sắp trước (UNC theo ngày, dòng Excel; ERP theo ngày, id), nên
- * đổi thứ tự đầu vào không đổi kết quả.
+ *
+ * UNC có NCC (người nhận đã gán, `input.parties`): ở mỗi lượt và mỗi cửa sổ, dòng sổ của chính NCC đó được thử
+ * trước; không có thì khớp như cũ với mọi NCC và gắn cờ "khớp dòng của NCC khác" — khoản đã ghi dưới NCC khác không
+ * bị đẩy thành "Chưa ghi nhận". Mọi giới hạn cửa sổ giữ nguyên. Không có gán nào thì kết quả y như trước.
+ *
+ * Mỗi dòng ERP chỉ dùng một lần; đầu vào được sắp trước (UNC theo ngày, dòng Excel; ERP theo ngày, id), nên đổi thứ
+ * tự đầu vào không đổi kết quả.
  */
 
-import { inferProject, prepareRules } from "./description-rules";
+import { prepareRules } from "./description-rules";
+import { scopeOf } from "./payable-scope";
 import { manyToOnePass, oneToManyPass } from "./reconcile-combo-passes";
 import { buildResults } from "./reconcile-hints";
 import type { ReconcileInput, ReconcileResult } from "./reconcile-types";
-import { dayNumber, isOdd, ledgerWindow, matchedBy, mergeLedger, type CashRow, type LedgerRow, type Target } from "./reconcile-work";
+import {
+  dayNumber, isOdd, ledgerWindow, matchedBy, mergeLedger, otherSupplierOf, type CashRow, type LedgerRow, type Target,
+} from "./reconcile-work";
 
-function eligible(t: Target, x: LedgerRow, same: boolean): boolean {
-  if (x.used) return false;
+/** `supplier` khác null: chỉ dòng sổ của NCC đó. */
+function eligible(t: Target, x: LedgerRow, same: boolean, supplier: number | null): boolean {
+  if (x.used || (supplier !== null && x.supplierId !== supplier)) return false;
   if (!t.known) return same;
   const inProject = t.candidates.includes(x.projectId);
   return same ? inProject : !inProject && (isOdd(t.p.amount) || t.related.includes(x.projectId));
 }
 
 /** Dòng sổ (hoặc nhóm TT-riêng/HĐ-riêng cùng NCC × dự án × ngày) gần ngày nhất có số tiền bằng UNC. */
-function tryMatchLedger(t: Target, ledger: readonly LedgerRow[], window: number, same: boolean): { gap: number; rows: LedgerRow[]; group: boolean } | null {
+function tryMatchLedger(
+  t: Target, ledger: readonly LedgerRow[], window: number, same: boolean, supplier: number | null,
+): { gap: number; rows: LedgerRow[]; group: boolean } | null {
   // Mọi dòng của một nhóm cùng ngày, nên nhóm nằm trọn trong hoặc ngoài cửa sổ: chỉ cần duyệt phần trong cửa sổ.
-  const near = ledgerWindow(ledger, t.day, window).filter((x) => eligible(t, x, same));
+  const near = ledgerWindow(ledger, t.day, window).filter((x) => eligible(t, x, same, supplier));
   let best: { gap: number; rows: LedgerRow[]; group: boolean } | null = null;
   for (const x of near) {
     const gap = Math.abs(x.day - t.day);
@@ -51,25 +62,32 @@ function tryMatchLedger(t: Target, ledger: readonly LedgerRow[], window: number,
   return best;
 }
 
+/**
+ * Mỗi cửa sổ chạy hai lượt con: UNC có NCC thử dòng của chính NCC đó trước (để một UNC khác không lấy mất), rồi mọi
+ * UNC còn treo thử như cũ. Không có UNC nào có NCC thì lượt con đầu không làm gì.
+ */
 function oneToOnePass(targets: readonly Target[], ledger: readonly LedgerRow[]): void {
   for (const [window, same] of [[0, true], [3, true], [10, true], [3, false]] as const) {
-    for (const t of targets) {
-      if (t.match) continue;
-      // Chưa rõ công trình: chỉ số tiền lẻ, lệch ≤ 3 ngày, với mọi công trình.
-      if (!t.known && (!same || window > 3 || !isOdd(t.p.amount))) continue;
-      const hit = tryMatchLedger(t, ledger, window, same);
-      if (!hit) continue;
-      for (const r of hit.rows) r.used = true;
-      const cross = t.known && !same;
-      t.match = {
-        status: cross ? "recorded_other_project" : "recorded", gap: hit.gap, ledger: hit.rows, cash: null,
-        reason: {
-          pass: hit.group ? "one_to_one_group" : "one_to_one", window, matchedBy: matchedBy(t.p.amount, hit.rows)!,
-          ...(hit.group ? { count: hit.rows.length } : {}),
-          ...(cross ? { crossBy: t.related.includes(hit.rows[0].projectId) ? "family" as const : "odd_amount" as const } : {}),
-          ...(!t.known ? { crossBy: "unknown_project" as const } : {}),
-        },
-      };
+    for (const ownSupplier of [true, false]) {
+      for (const t of targets) {
+        if (t.match || (ownSupplier && t.supplierId === null)) continue;
+        // Chưa rõ công trình: chỉ số tiền lẻ, lệch ≤ 3 ngày, với mọi công trình.
+        if (!t.known && (!same || window > 3 || !isOdd(t.p.amount))) continue;
+        const hit = tryMatchLedger(t, ledger, window, same, ownSupplier ? t.supplierId : null);
+        if (!hit) continue;
+        for (const r of hit.rows) r.used = true;
+        const cross = t.known && !same;
+        t.match = {
+          status: cross ? "recorded_other_project" : "recorded", gap: hit.gap, ledger: hit.rows, cash: null,
+          otherSupplier: otherSupplierOf(t, hit.rows),
+          reason: {
+            pass: hit.group ? "one_to_one_group" : "one_to_one", window, matchedBy: matchedBy(t.p.amount, hit.rows)!,
+            ...(hit.group ? { count: hit.rows.length } : {}),
+            ...(cross ? { crossBy: t.related.includes(hit.rows[0].projectId) ? "family" as const : "odd_amount" as const } : {}),
+            ...(!t.known ? { crossBy: "unknown_project" as const } : {}),
+          },
+        };
+      }
     }
   }
 }
@@ -93,7 +111,10 @@ function cashPagePass(targets: readonly Target[], cash: readonly CashRow[]): voi
       }
       if (!best) continue;
       best.p.used = true;
-      t.match = { status: "cash_page_only", gap: best.gap, ledger: null, cash: best.p, reason: { pass: "cash_page", window, matchedBy: best.by } };
+      t.match = {
+        status: "cash_page_only", gap: best.gap, ledger: null, cash: best.p, otherSupplier: false,
+        reason: { pass: "cash_page", window, matchedBy: best.by },
+      };
     }
   }
 }
@@ -101,12 +122,15 @@ function cashPagePass(targets: readonly Target[], cash: readonly CashRow[]): voi
 export function reconcile(input: ReconcileInput): ReconcileResult {
   const ruleSet = prepareRules(input.rules, input.liveProjectIds);
   const payables = [...input.payables].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.row - b.row));
-  const scopes = payables.map((p) => inferProject(p.desc, ruleSet));
+  const scopes = payables.map((p) => scopeOf(p.desc, ruleSet, input.parties.get(p.row), input.liveProjectIds));
   const targets: Target[] = [];
   payables.forEach((p, i) => {
     const s = scopes[i];
     if (s.kind !== "in_scope") return;
-    targets.push({ p, day: dayNumber(p.date), candidates: s.candidates, related: s.related, known: s.candidates.length > 0, match: null, hints: [] });
+    targets.push({
+      p, day: dayNumber(p.date), candidates: s.candidates, related: s.related, known: s.candidates.length > 0,
+      supplierId: input.parties.get(p.row)?.supplierId ?? null, match: null, hints: [],
+    });
   });
   const ledger = mergeLedger(input.erpPayments);
   const cash: CashRow[] = [...input.cashPayments]

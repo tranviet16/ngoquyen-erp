@@ -99,15 +99,18 @@ export async function loadErpSlice(read: Pick<BankLedgerRead, "periodFrom" | "pe
   };
 }
 
-/** Đầu vào bộ khớp cho một bản đọc (chưa gồm quy tắc). Ngày cắt null (ERP trống) thì mọi UNC là "Sau ngày dữ liệu". */
+/**
+ * Đầu vào bộ khớp cho một bản đọc (chưa gồm quy tắc). Ngày cắt null (ERP trống) thì mọi UNC là "Sau ngày dữ liệu".
+ * Nơi gọi đi qua `loadReconcileContext` để báo cáo và xem trước quy tắc dựng cùng một đầu vào.
+ */
 export function reconcileInputOf(
-  read: BankLedgerRead, slice: ErpSlice, cutoff: string | null, liveIds: ReadonlySet<number>,
+  read: BankLedgerRead, slice: ErpSlice, cutoff: string | null, liveIds: ReadonlySet<number>, parties: ReconcileInput["parties"],
 ): Omit<ReconcileInput, "rules"> {
   return {
-    payables: read.payables, liveProjectIds: liveIds, erpPayments: slice.erpPayments, cashPayments: slice.cashPayments,
+    payables: read.payables, parties, liveProjectIds: liveIds, erpPayments: slice.erpPayments, cashPayments: slice.cashPayments,
     cutoff: cutoff ?? "0000-01-01",
     period: read.periodFrom !== null && read.periodTo !== null ? { from: read.periodFrom, to: read.periodTo } : null,
-    reverseEnabled: read.bookKind === "bank_all",
+    reverseEnabled: read.wholeBook,
   };
 }
 

@@ -18,7 +18,7 @@ import { prisma } from "@/lib/prisma";
 import { normalizeDesc, type DescriptionRule } from "./description-rules";
 import { BANK_HANDOFF_KIND } from "./handoff-bank-ledger";
 import { reconcile } from "./reconcile-match";
-import { loadActiveRules, loadCutoff, loadErpSlice, loadProjects, reconcileInputOf } from "./reconcile-erp-source";
+import { loadReconcileBase, loadReconcileContext } from "./reconcile-context";
 import { storedRead } from "./reconcile-data";
 import type { PayableStatus } from "./reconcile-types";
 
@@ -116,10 +116,11 @@ export async function previewRule(raw: unknown, now = new Date()): Promise<RuleP
 /** Xem trước, kèm thứ tự quy tắc mà lần xem trước đã dùng (lần lưu so lại sau khi có khóa). */
 async function computePreview(raw: unknown, now: Date): Promise<{ preview: RulePreview; order: string }> {
   const rule = await normalizeRuleInput(raw);
-  const [files, rules, projects, { cutoff }] = await Promise.all([
+  const [files, base] = await Promise.all([
     prisma.aiInboxFile.findMany({ where: { status: "handed_off", handoffKind: BANK_HANDOFF_KIND }, select: { id: true, filename: true, extraction: true }, orderBy: { id: "asc" } }),
-    loadActiveRules(), loadProjects(), loadCutoff(now),
+    loadReconcileBase(now),
   ]);
+  const rules = base.rules;
   const candidate: DescriptionRule = { ...rule, id: PREVIEW_RULE_ID, position: Number.MAX_SAFE_INTEGER };
   const out: RulePreviewFile[] = [];
   for (const f of files) {
@@ -128,8 +129,8 @@ async function computePreview(raw: unknown, now: Date): Promise<{ preview: RuleP
       out.push({ itemId: f.id, filename: f.filename, stale: true, caught: 0, amount: 0, transitions: [], otherChanged: 0 });
       continue;
     }
-    const input = reconcileInputOf(stored.read, await loadErpSlice(stored.read), cutoff, projects.liveIds);
-    const before = new Map(reconcile({ ...input, rules }).rows.map((r) => [r.payable.row, r.status]));
+    const { input } = await loadReconcileContext(stored.read, now, base);
+    const before = new Map(reconcile(input).rows.map((r) => [r.payable.row, r.status]));
     const transitions = new Map<string, RulePreviewFile["transitions"][number]>();
     let caught = 0;
     let amount = 0;

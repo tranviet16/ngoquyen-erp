@@ -1,0 +1,120 @@
+/**
+ * Người nhận ("Ông bà") và mã đối tượng của sổ ngân hàng: cách chuẩn hóa để so với bảng gán của chủ, và cách áp các
+ * gán ĐÃ LƯU lên từng dòng chi TK 331. Chỉ gán đã lưu có hiệu lực: người nhận trùng tên một NCC chỉ được chọn sẵn ở ô
+ * gán (`exactSupplierOf`), không bao giờ tự thành NCC của dòng — tệp có thể do nhân viên tải lên và đã sửa cột "Ông bà".
+ *
+ * Khóa chống ghi trùng một UNC không dùng các hàm này: đổi cách chuẩn hóa ở đây không được làm đổi khóa đó.
+ * Module thuần.
+ */
+
+import type { BankPayable } from "./bank-reconcile-types";
+import type { PayableParty } from "./reconcile-types";
+
+/** Tên người nhận để so: NFC, gộp khoảng trắng, bỏ dấu câu ở hai đầu, chữ thường — GIỮ DẤU tiếng Việt. */
+export function payeeKeyOf(text: string): string {
+  return text.normalize("NFC").replace(/\s+/g, " ").trim().replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "").toLowerCase();
+}
+
+/** Mã đối tượng để so: NFC, bỏ mọi khoảng trắng, chữ hoa. */
+export function objectCodeOf(text: string): string {
+  return text.normalize("NFC").replace(/\s+/g, "").toUpperCase();
+}
+
+/** Id NCC khi đúng một NCC (chưa xóa — nơi gọi chỉ truyền NCC còn sống) có tên chuẩn hóa trùng người nhận; ngược lại null. */
+export function exactSupplierOf(payeeKey: string, suppliers: readonly { id: number; name: string }[]): number | null {
+  if (payeeKey === "") return null;
+  const hits = suppliers.filter((s) => payeeKeyOf(s.name) === payeeKey);
+  return hits.length === 1 ? hits[0].id : null;
+}
+
+/** Gán người nhận đã lưu, phần bộ khớp cần. */
+export interface PayeeMappingRef {
+  id: number;
+  payeeKey: string;
+  outcome: "supplier" | "not_supplier";
+  supplierId: number | null;
+}
+
+/** Gán mã đối tượng đã lưu, phần bộ khớp cần. */
+export interface CodeMappingRef {
+  id: number;
+  code: string;
+  outcome: "project" | "no_project";
+  projectId: number | null;
+}
+
+export interface MappingRefs {
+  payees: readonly PayeeMappingRef[];
+  codes: readonly CodeMappingRef[];
+}
+
+/**
+ * Người nhận và mã của từng dòng chi, theo các gán còn sống. Chỉ dòng có người nhận hoặc mã mới có mặt: tệp không có
+ * cột người nhận (sổ tiền gửi cũ) cho bản đồ rỗng, và bộ khớp chạy y như trước.
+ */
+export function resolveParties(payables: readonly BankPayable[], refs: MappingRefs): Map<number, PayableParty> {
+  const byKey = new Map(refs.payees.map((m) => [m.payeeKey, m]));
+  const byCode = new Map(refs.codes.map((m) => [m.code, m]));
+  const out = new Map<number, PayableParty>();
+  for (const p of payables) {
+    if (p.payee === null && p.objectCode === null) continue;
+    const pm = p.payee === null ? undefined : byKey.get(payeeKeyOf(p.payee));
+    const cm = p.objectCode === null ? undefined : byCode.get(objectCodeOf(p.objectCode));
+    out.set(p.row, {
+      supplierId: pm?.outcome === "supplier" ? pm.supplierId : null,
+      payeeMappingId: pm?.id ?? null,
+      notSupplier: pm?.outcome === "not_supplier",
+      codeProjectId: cm?.outcome === "project" ? cm.projectId : null,
+      codeNoProject: cm?.outcome === "no_project",
+      codeMapped: cm !== undefined,
+    });
+  }
+  return out;
+}
+
+export interface PayeeSummary {
+  key: string;
+  /** Cách viết đầu tiên gặp trong tệp. */
+  label: string;
+  count: number;
+  amount: number;
+}
+
+export interface CodeSummary {
+  code: string;
+  count: number;
+  amount: number;
+}
+
+const byAmount = <T extends { amount: number }>(rows: Map<string, T>, label: (x: T) => string): T[] =>
+  [...rows.values()].sort((a, b) => b.amount - a.amount || label(a).localeCompare(label(b), "vi"));
+
+/** Người nhận của các dòng chi: số UNC và tổng tiền mỗi người, tổng tiền giảm dần. */
+export function payeesOf(payables: readonly BankPayable[]): PayeeSummary[] {
+  const out = new Map<string, PayeeSummary>();
+  for (const p of payables) {
+    if (p.payee === null) continue;
+    const key = payeeKeyOf(p.payee);
+    if (key === "") continue;
+    const s = out.get(key) ?? { key, label: p.payee, count: 0, amount: 0 };
+    s.count++;
+    s.amount += p.amount;
+    out.set(key, s);
+  }
+  return byAmount(out, (s) => s.label);
+}
+
+/** Mã đối tượng của các dòng chi: số UNC và tổng tiền mỗi mã, tổng tiền giảm dần. */
+export function codesOf(payables: readonly BankPayable[]): CodeSummary[] {
+  const out = new Map<string, CodeSummary>();
+  for (const p of payables) {
+    if (p.objectCode === null) continue;
+    const code = objectCodeOf(p.objectCode);
+    if (code === "") continue;
+    const s = out.get(code) ?? { code, count: 0, amount: 0 };
+    s.count++;
+    s.amount += p.amount;
+    out.set(code, s);
+  }
+  return byAmount(out, (s) => s.code);
+}

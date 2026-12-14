@@ -1,17 +1,20 @@
 /**
  * Trang "Đối chiếu chi NCC" của một tệp sổ ngân hàng đã mở (server component, chỉ chủ — trang gọi trong nhánh chủ).
- * Tính lại mỗi lần mở với dữ liệu ERP và quy tắc hiện tại. Mỗi dòng chi TK 331 của tệp nằm trong đúng một mục mở xem
- * được; các mục cần làm việc mở sẵn, mục đã ổn thu gọn.
+ * Tính lại mỗi lần mở với dữ liệu ERP, quy tắc và gán người nhận hiện tại. Mỗi dòng chi TK 331 của tệp nằm trong đúng
+ * một mục mở xem được; các mục cần làm việc mở sẵn, mục đã ổn (và mục trước mốc chuyển đổi) thu gọn. Tệp có cột người
+ * nhận thì có khu gán người nhận / mã đối tượng ở trên các mục.
  */
 
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { BANK_BOOK_KIND_LABELS } from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-types";
+import { bookLabelOf } from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-types";
 import { getBankReconcileReport } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-data";
 import type { BankReconcileReport as Report, ProjectRef } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-report-types";
-import { money, projectName, ruleCatches, splitSections, sumAmount, viDate } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view";
+import { money, projectName, ruleCatches, splitReverse, splitSections, sumAmount, viDate } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view";
+import { partyCounts } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view-party";
 import { formatDateTime } from "@/lib/utils/format";
+import { MappingSection } from "./bank-mapping-section";
 import { BankRereadButton } from "./bank-reread-button";
 import { BankRulePanel, type RuleRowView } from "./bank-rule-panel";
 import { CashPageTable, NUM, OpenRowsByProject, OutOfScopeRows, RecordedTable, TableFrame, TD, TH, UnclassifiedTable } from "./bank-reconcile-tables";
@@ -33,9 +36,25 @@ function Warnings({ report }: { report: Report }) {
     ledger.reversalCount > 0 && `${ledger.reversalCount} dòng Chi âm có TK 331 (bút toán đảo) không đối chiếu — xem trong tệp gốc.`,
     result.comboCapHits > 0 && `${result.comboCapHits} lần bỏ thử tổ hợp vì quá nhiều dòng — các dòng đó có gợi ý «xem tay».`,
     ledger.skippedCount > 0 && `${ledger.skippedCount} dòng của tệp bị bỏ qua khi đọc (không có ngày hợp lệ).`,
+    report.cutoverError && `Mốc chuyển đổi công nợ vật tư lỗi nên không tách UNC trước mốc: ${report.cutoverError}`,
   ].filter(Boolean);
   if (items.length === 0) return null;
   return <ul className="ml-4 list-disc space-y-0.5 text-sm text-amber-800">{items.map((w, i) => <li key={i}>{w}</li>)}</ul>;
+}
+
+/** Số đếm theo mốc chuyển đổi và theo gán người nhận / công trình. */
+function Counts({ report }: { report: Report }) {
+  const s = splitSections(report.result.rows, report.cutover);
+  const parts = report.cutover ? [
+    `Mốc chuyển đổi ${viDate(report.cutover)}`,
+    `Chưa ghi nhận sau mốc ${s.missing.length}`,
+    `Sau ngày dữ liệu ERP ${s.after_cutoff.length}`,
+    `Trước mốc ${s.before_cutover.length}`,
+  ] : ["Chưa có mốc chuyển đổi công nợ vật tư — không tách UNC trước mốc"];
+  const c = partyCounts(report.result.rows);
+  if (report.ledger.hasPayee) parts.push(`UNC chưa có NCC ${c.noSupplier.count}`);
+  parts.push(`UNC chưa rõ công trình ${c.unknownProject.count}`);
+  return <p className="text-muted-foreground">{parts.join(" · ")}</p>;
 }
 
 function Header({ report, computedAt }: { report: Report; computedAt: Date }) {
@@ -52,7 +71,7 @@ function Header({ report, computedAt }: { report: Report; computedAt: Date }) {
         )}
       </div>
       <p>
-        {BANK_BOOK_KIND_LABELS[ledger.bookKind]} · “{ledger.title}” · kỳ {period} · {ledger.rowCount} dòng bút toán ·{" "}
+        {bookLabelOf(ledger)} · “{ledger.title}” · kỳ {period} · {ledger.rowCount} dòng bút toán ·{" "}
         <span className="font-medium">{ledger.payableCount} dòng chi TK 331</span>
       </p>
       <p className="flex flex-wrap items-center gap-2">
@@ -64,6 +83,7 @@ function Header({ report, computedAt }: { report: Report; computedAt: Date }) {
         · tính lúc {formatDateTime(computedAt)}
         {report.rulesUpdatedAt && <> · quy tắc sửa lần cuối {formatDateTime(report.rulesUpdatedAt)}</>}
       </p>
+      <Counts report={report} />
       <Warnings report={report} />
       {ledger.accountSummary.length > 0 && (
         <details className="text-xs">
@@ -93,7 +113,8 @@ export async function BankReconcileReport({ itemId }: { itemId: number }) {
   }
   const report = load.report;
   const { ledger, result } = report;
-  const s = splitSections(result.rows);
+  const s = splitSections(result.rows, report.cutover);
+  const reverse = splitReverse(result.reverse, report.cutover);
   const numbers = new Map(report.rules.map((r, i) => [r.id, i + 1]));
   const catches = ruleCatches(result.rows);
   const ruleRows: RuleRowView[] = report.rules.map((r, i) => ({
@@ -108,6 +129,7 @@ export async function BankReconcileReport({ itemId }: { itemId: number }) {
   return (
     <div className="space-y-4">
       <Header report={report} computedAt={new Date()} />
+      {report.mapping && <MappingSection itemId={itemId} mapping={report.mapping} report={report} projects={projectOptions} />}
       {ledger.payableCount === 0 ? (
         <p className="text-sm">Tệp này không có khoản chi TK 331 nên không có gì để đối chiếu với NCC.</p>
       ) : (
@@ -131,6 +153,15 @@ export async function BankReconcileReport({ itemId }: { itemId: number }) {
             <p className="text-muted-foreground">Sau khoản thanh toán vật tư mới nhất trong ERP — có thể chỉ là chưa kịp nhập, chưa phải thiếu.</p>
             {s.after_cutoff.length === 0 ? <None /> : <OpenRowsByProject rows={s.after_cutoff} report={report} numbers={numbers} />}
           </Section>
+          {report.cutover && (
+            <Section title="Trước mốc chuyển đổi — chỉ xem, đối chiếu tay" count={s.before_cutover.length} amount={sumAmount(s.before_cutover)} open={false}>
+              <p className="text-muted-foreground">
+                UNC chưa khớp có ngày ≤ mốc chuyển đổi {viDate(report.cutover)}: công nợ trước mốc đã chốt bằng số dư chuyển đổi, nên
+                không nhập thêm vào sổ — chỉ đối chiếu tay khi cần.
+              </p>
+              {s.before_cutover.length === 0 ? <None /> : <OpenRowsByProject rows={s.before_cutover} report={report} numbers={numbers} />}
+            </Section>
+          )}
           <Section title="Đã ghi sổ" count={s.recorded.length} amount={sumAmount(s.recorded)} open={false}>
             <p className="text-muted-foreground">
               Sổ ngân hàng không ghi NCC: «đã ghi sổ» nghĩa là sổ công nợ NCC có dòng cùng công trình, cùng số tiền, gần ngày — không
@@ -139,12 +170,18 @@ export async function BankReconcileReport({ itemId }: { itemId: number }) {
             {s.recorded.length === 0 ? <None /> : <RecordedTable rows={s.recorded} report={report} />}
           </Section>
           {report.reverseEnabled ? (
-            <Section title="ERP có, sổ ngân hàng không có" count={result.reverse.length}>
+            <Section title="ERP có, sổ ngân hàng không có" count={reverse.after.length}>
               <p className="text-muted-foreground">Khoản thanh toán NCC trong ERP, ngày trong kỳ của tệp, không khớp UNC nào. Thường là đội trả tiền mặt hoặc ghi khác ngày.</p>
-              {result.reverse.length === 0 ? <None /> : <ReverseTables report={report} />}
+              {reverse.after.length === 0 ? <None /> : <ReverseTables report={report} items={reverse.after} />}
+              {reverse.before.length > 0 && (
+                <details>
+                  <summary className="cursor-pointer select-none text-muted-foreground">Trước mốc chuyển đổi ({reverse.before.length} dòng) — chỉ xem</summary>
+                  <div className="mt-2 space-y-3"><ReverseTables report={report} items={reverse.before} /></div>
+                </details>
+              )}
             </Section>
           ) : (
-            <p className="text-sm text-muted-foreground">Tệp là sổ một tài khoản — chiều ngược (ERP có, sổ không có) chỉ có nghĩa với sổ tiền gửi gộp mọi tài khoản.</p>
+            <p className="text-sm text-muted-foreground">Tệp là sổ một tài khoản — chiều ngược (ERP có, sổ không có) chỉ có với sổ phủ mọi tài khoản ngân hàng: sổ tiền gửi gộp, hoặc «Sổ chi tiết tài khoản» xuất cho toàn bộ TK 112.</p>
           )}
           <Section title="Ngoài phạm vi" count={s.out_of_scope.length} amount={sumAmount(s.out_of_scope)} open={false}>
             {s.out_of_scope.length === 0 ? <None /> : (
@@ -152,7 +189,7 @@ export async function BankReconcileReport({ itemId }: { itemId: number }) {
                 <OutOfScopeTotals rows={s.out_of_scope} />
                 <details>
                   <summary className="cursor-pointer select-none text-muted-foreground">Xem từng dòng</summary>
-                  <div className="mt-2"><OutOfScopeRows rows={s.out_of_scope} numbers={numbers} /></div>
+                  <div className="mt-2"><OutOfScopeRows rows={s.out_of_scope} report={report} numbers={numbers} /></div>
                 </details>
               </>
             )}
