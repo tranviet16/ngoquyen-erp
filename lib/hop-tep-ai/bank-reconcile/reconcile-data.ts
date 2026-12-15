@@ -12,7 +12,9 @@ import { prisma } from "@/lib/prisma";
 import { bankLedgerExtractionSchema, type BankLedgerRead } from "./bank-reconcile-types";
 import { prepareRules } from "./description-rules";
 import { BANK_HANDOFF_KIND, isStaleRead } from "./handoff-bank-ledger";
-import { codesOf, exactSupplierOf, payeesOf } from "./payee-normalize";
+import { suggestSupplier } from "./name-similarity";
+import { classifyCodes } from "./object-code-classify";
+import { codesOf, pairsOf, payeesOf } from "./payee-normalize";
 import { loadReconcileContext, type ReconcileBase } from "./reconcile-context";
 import { reconcile } from "./reconcile-match";
 import { loadEntityNames, loadSupplierNames, rulesUpdatedAt } from "./reconcile-erp-source";
@@ -55,13 +57,28 @@ async function liveSuppliers(): Promise<{ id: number; name: string }[]> {
   return rows.sort((a, b) => a.name.localeCompare(b.name, "vi") || a.id - b.id);
 }
 
-/** Người nhận / mã của tệp chưa có gán, và các gán đã lưu. */
-function mappingPanelOf(read: BankLedgerRead, mappings: ReconcileBase["mappings"], suppliers: { id: number; name: string }[]): MappingPanelData {
+/**
+ * Người nhận / mã của tệp chưa có gán, các cặp mã × người nhận, gợi ý điền sẵn (NCC theo tên cho người nhận chưa
+ * gán, lớp mã cho mã chưa gán — chỉ so với NCC và dự án còn sống) và các gán đã lưu.
+ */
+function mappingPanelOf(
+  read: BankLedgerRead, mappings: ReconcileBase["mappings"], suppliers: { id: number; name: string }[], projects: ReconcileBase["projects"],
+): MappingPanelData {
   const mappedKeys = new Set(mappings.payees.map((m) => m.payeeKey));
   const mappedCodes = new Set(mappings.codes.map((m) => m.code));
+  const unmappedPayees = payeesOf(read.payables).filter((p) => !mappedKeys.has(p.key));
+  const unmappedCodes = codesOf(read.payables).filter((c) => !mappedCodes.has(c.code));
+  const suggestions = new Map(unmappedPayees.map((p) => [p.key, suggestSupplier(p.label, suppliers)]));
+  const classes = classifyCodes(read.payables, Object.values(projects.refs));
   return {
-    unmappedPayees: payeesOf(read.payables).filter((p) => !mappedKeys.has(p.key)).map((p) => ({ ...p, exactSupplierId: exactSupplierOf(p.key, suppliers) })),
-    unmappedCodes: codesOf(read.payables).filter((c) => !mappedCodes.has(c.code)),
+    unmappedPayees: unmappedPayees.map((p) => {
+      const s = suggestions.get(p.key);
+      return { ...p, exactSupplierId: s?.tier === "exact" ? s.supplierId : null };
+    }),
+    unmappedCodes,
+    pairs: pairsOf(read.payables),
+    payeeSuggestions: Object.fromEntries(suggestions),
+    codeClasses: Object.fromEntries(unmappedCodes.map((c) => [c.code, classes[c.code]])),
     payees: mappings.payees,
     codes: mappings.codes,
     supplierOptions: suppliers,
@@ -106,7 +123,7 @@ export async function getBankReconcileReport(itemId: number, now = new Date()): 
         totals: read.totals, accountSummary: read.accountSummary,
       },
       cutoff, latestByProject, reverseEnabled: read.wholeBook, cutover: cutover.date, cutoverError: cutover.error,
-      mapping: suppliers === null ? null : mappingPanelOf(read, mappings, suppliers), result,
+      mapping: suppliers === null ? null : mappingPanelOf(read, mappings, suppliers, projects), result,
       projects: projects.refs, suppliers: await loadSupplierNames(supplierIds), entities,
       rules: ruleViews, rulesUpdatedAt: updatedAt, newerFile,
     },

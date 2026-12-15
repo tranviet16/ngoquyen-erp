@@ -17,11 +17,10 @@ import { z } from "zod";
 import { withUserContext } from "@/lib/async-context";
 import { prisma } from "@/lib/prisma";
 import { BANK_LEDGER_LIMITS } from "./bank-reconcile-types";
-import { objectCodeOf, payeeKeyOf } from "./payee-normalize";
+import { MAX_MAPPING_ENTRIES, objectCodeOf, payeeKeyOf } from "./payee-normalize";
 import type { CodeMappingView, PayeeMappingView } from "./reconcile-report-types";
 
 const MAPPING_TX_OPTIONS = { timeout: 30_000, maxWait: 10_000 } as const;
-export const MAX_MAPPING_ENTRIES = 100;
 const NOTE_CHARS = 200;
 const GONE = "Gán không còn — tải lại trang";
 

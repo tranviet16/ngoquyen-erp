@@ -5,7 +5,9 @@
 
 import type { BankBookKind, BankLedgerRead, LedgerEncoding } from "./bank-reconcile-types";
 import type { RuleOutcome } from "./description-rules";
-import type { CodeSummary, PayeeSummary } from "./payee-normalize";
+import type { SupplierSuggestion } from "./name-similarity";
+import type { CodeClass } from "./object-code-classify";
+import type { CodeSummary, PairSummary, PayeeSummary } from "./payee-normalize";
 import type { ReconcileResult } from "./reconcile-types";
 
 export interface ProjectRef {
@@ -59,15 +61,24 @@ export interface CodeMappingView {
   updatedAt: string;
 }
 
-/** Người nhận chưa gán của tệp, kèm NCC trùng tên (chỉ để chọn sẵn ở ô gán, chưa có hiệu lực). */
+/** Người nhận chưa gán của tệp, kèm NCC trùng tên (gợi ý bậc "exact"; chưa có hiệu lực). */
 export interface UnmappedPayee extends PayeeSummary {
   exactSupplierId: number | null;
 }
 
-/** Khu "Gán người nhận": chỉ có khi tệp có cột người nhận. */
+/**
+ * Khu "Gán người nhận": chỉ có khi tệp có cột người nhận. Gợi ý (`payeeSuggestions`, `codeClasses`) chỉ để điền sẵn
+ * ô gán, không bao giờ có hiệu lực trước khi chủ lưu.
+ */
 export interface MappingPanelData {
   unmappedPayees: UnmappedPayee[];
   unmappedCodes: CodeSummary[];
+  /** Các cặp (mã × người nhận) của tệp, cho bảng gán theo cặp. */
+  pairs: PairSummary[];
+  /** Gợi ý NCC theo tên, theo khóa người nhận; chỉ người nhận chưa gán. */
+  payeeSuggestions: Record<string, SupplierSuggestion>;
+  /** Lớp mã (của NCC / công trình / chưa rõ), theo mã; chỉ mã chưa gán. */
+  codeClasses: Record<string, CodeClass>;
   payees: PayeeMappingView[];
   codes: CodeMappingView[];
   /** NCC chưa xóa mềm, để chọn. */
