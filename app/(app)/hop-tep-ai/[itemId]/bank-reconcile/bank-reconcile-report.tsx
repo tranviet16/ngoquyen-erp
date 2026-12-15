@@ -9,6 +9,7 @@ import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { bookLabelOf } from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-types";
+import { BANK_RULES_ANCHOR } from "@/lib/hop-tep-ai/bank-reconcile/mapping-pair-view";
 import { getBankReconcileReport } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-data";
 import type { BankReconcileReport as Report, ProjectRef } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-report-types";
 import { money, projectName, ruleCatches, splitReverse, splitSections, sumAmount, viDate } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view";
@@ -231,7 +232,7 @@ export async function BankReconcileReport({ itemId }: { itemId: number }) {
         </>
       )}
       {(batches.length > 0 || pick) && <BankPaymentBatches batches={batches} />}
-      <section className="space-y-2">
+      <section id={BANK_RULES_ANCHOR} className="scroll-mt-4 space-y-2">
         <h3 className="font-semibold">Quy tắc diễn giải ({ruleRows.length})</h3>
         <BankRulePanel itemId={itemId} rules={ruleRows} projects={projectOptions} />
       </section>

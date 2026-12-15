@@ -10,6 +10,9 @@
 import type { BankPayable } from "./bank-reconcile-types";
 import type { PayableParty } from "./reconcile-types";
 
+/** Số gán tối đa của một lần lưu (server kiểm); khu gán chia lần lưu lớn hơn thành nhiều lần. */
+export const MAX_MAPPING_ENTRIES = 100;
+
 /** Tên người nhận để so: NFC, gộp khoảng trắng, bỏ dấu câu ở hai đầu, chữ thường — GIỮ DẤU tiếng Việt. */
 export function payeeKeyOf(text: string): string {
   return text.normalize("NFC").replace(/\s+/g, " ").trim().replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "").toLowerCase();
@@ -117,4 +120,50 @@ export function codesOf(payables: readonly BankPayable[]): CodeSummary[] {
     out.set(code, s);
   }
   return byAmount(out, (s) => s.code);
+}
+
+/** Một cặp (mã đối tượng × người nhận) phân biệt của các dòng chi. */
+/** Một UNC của cặp: để chủ đọc nội dung chuyển khoản (diễn giải) khi quyết định gán. */
+export interface PairItem {
+  /** Dòng Excel. */
+  row: number;
+  date: string;
+  voucher: string;
+  amount: number;
+  desc: string;
+}
+
+export interface PairSummary {
+  /** Mã đối tượng đã chuẩn hóa; null khi dòng không có mã. */
+  code: string | null;
+  /** Khóa người nhận; null khi dòng không có người nhận. */
+  payeeKey: string | null;
+  /** Cách viết người nhận đầu tiên gặp trong tệp (cùng nhãn với `payeesOf`); null khi không có người nhận. */
+  payeeLabel: string | null;
+  count: number;
+  amount: number;
+  /** Các UNC của cặp, theo ngày rồi dòng Excel. */
+  items: PairItem[];
+}
+
+/** Các cặp (mã × người nhận) của các dòng chi: số UNC, tổng tiền và từng UNC mỗi cặp, tổng tiền giảm dần. Dòng không có cả hai bị bỏ. */
+export function pairsOf(payables: readonly BankPayable[]): PairSummary[] {
+  const labels = new Map<string, string>();
+  const out = new Map<string, PairSummary>();
+  for (const p of payables) {
+    const code = p.objectCode === null ? "" : objectCodeOf(p.objectCode);
+    const key = p.payee === null ? "" : payeeKeyOf(p.payee);
+    if (code === "" && key === "") continue;
+    if (p.payee !== null && key !== "" && !labels.has(key)) labels.set(key, p.payee);
+    const id = `${code}\u0000${key}`;
+    const s = out.get(id) ?? {
+      code: code || null, payeeKey: key || null, payeeLabel: key ? labels.get(key) ?? null : null, count: 0, amount: 0, items: [],
+    };
+    s.count++;
+    s.amount += p.amount;
+    s.items.push({ row: p.row, date: p.date, voucher: p.voucher, amount: p.amount, desc: p.desc });
+    out.set(id, s);
+  }
+  for (const s of out.values()) s.items.sort((a, b) => a.date.localeCompare(b.date) || a.row - b.row);
+  return byAmount(out, (s) => `${s.code ?? ""} ${s.payeeLabel ?? ""}`);
 }
