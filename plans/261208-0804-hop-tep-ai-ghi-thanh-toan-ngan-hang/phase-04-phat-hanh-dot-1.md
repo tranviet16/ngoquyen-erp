@@ -1,6 +1,6 @@
 ---
 title: "Phase 4: Phát hành đợt 1 (chỉ xem)"
-status: pending
+status: in-progress
 effort: 0.5d
 ---
 
@@ -38,7 +38,7 @@ Code: đổi container về image ghi ở bước 1 (hiện là `1d108ea`). DB: 
 
 ## Tiêu chí hoàn thành
 
-- [ ] Production chạy commit merge của PR đợt 1; kiểm sau đạt.
+- [x] Production chạy commit merge của PR đợt 1; kiểm sau đạt. (15/12 08:54: `d29ca1c` gộp đợt 1 và 2, ghi ở "Đợt 7" của biên bản phát hành Hộp tệp AI.)
 - [ ] Chủ đã gán người nhận và mã trên tệp thật; mọi UNC 331 hiện NCC hoặc lý do chưa có; chiều ngược hiện với tệp mới; trang mở dưới 2 giây.
 - [ ] Biên bản đợt 7 và nghiệm thu đợt 6 đã ghi, PR biên bản đã merge.
 

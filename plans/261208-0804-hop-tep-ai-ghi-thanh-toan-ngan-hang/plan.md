@@ -67,10 +67,10 @@ Bằng chứng thiết kế: tư vấn kongming trong phiên 08/12 (cách A — 
 | 1 | [Đọc «Sổ chi tiết tài khoản» có người nhận](./phase-01-doc-so-chi-tiet-tai-khoan.md) | 1d | Completed |
 | 2 | [Bảng gán người nhận và mã đối tượng](./phase-02-gan-nguoi-nhan-va-ma-doi-tuong.md) | 1,5d | Completed |
 | 3 | [Khớp ưu tiên NCC, công trình từng dòng, báo cáo và Excel](./phase-03-khop-theo-ncc-va-bao-cao.md) | 2d | Completed |
-| 4 | [Phát hành đợt 1 (chỉ xem)](./phase-04-phat-hanh-dot-1.md) | 0,5d | Pending |
+| 4 | [Phát hành đợt 1 (chỉ xem)](./phase-04-phat-hanh-dot-1.md) | 0,5d | In progress (lên production 15/12, chờ nghiệm thu) |
 | 5 | [Khóa UNC, bảng lô và liên kết, bước liên kết của bộ khớp](./phase-05-khoa-unc-va-bang-lo.md) | 1,75d | Completed |
 | 6 | [Xem trước, ghi lô, hoàn tác](./phase-06-xem-truoc-ghi-va-hoan-tac.md) | 3d | Completed |
-| 7 | [Phát hành đợt 2 (ghi sổ)](./phase-07-phat-hanh-dot-2.md) | 0,5d | Pending |
+| 7 | [Phát hành đợt 2 (ghi sổ)](./phase-07-phat-hanh-dot-2.md) | 0,5d | In progress (lên production 15/12, chờ nghiệm thu) |
 
 Phụ thuộc: 1 → 2 → 3 → 4 → 5 → 6 → 7, tuần tự. PR đợt 1 gồm phase 1–3 trên nhánh `feat/hop-tep-ai-ghi-thanh-toan-ngan-hang` (phase 4 là phát hành và nghiệm thu). Đợt 2 cắt nhánh mới từ `main` sau khi PR đợt 1 đã merge; PR đợt 2 gồm phase 5–6. Các tệp nhiều phase cùng sửa: `reconcile-context.ts` (phase 3 tạo, phase 5 thêm liên kết, phase 6 dùng), `reconcile-types.ts` và `reconcile-match.ts` (phase 3 ưu tiên NCC, phase 5 bước liên kết), `reconcile-erp-source.ts` (phase 1 `reverseEnabled`, phase 3 `parties`, phase 5 ngày cắt), `reconcile-view.ts` và `reconcile-export-sheets.ts` (phase 3 mục trước mốc, phase 5 nhãn lô và cờ nghi trùng), `bank-reconcile-report.tsx` và `bank-reconcile-tables.tsx` (phase 1–3 câu chiều ngược, cột, khu gán; phase 6 cột tick, xem trước, danh sách lô), `test/unit/module-release-entrypoints.test.ts` (phase 2, 5, 6), `docs/user-guide/hop-tep-ai.md` (phase 3 và 6).
 
