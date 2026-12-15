@@ -1,6 +1,6 @@
 ---
 title: "Phase 5: Khóa UNC, bảng lô và liên kết, bước liên kết của bộ khớp"
-status: pending
+status: completed
 effort: 1.75d
 ---
 
@@ -87,8 +87,8 @@ Ngữ cảnh:
 
 ## Tiêu chí hoàn thành
 
-- [ ] `tsc`, lint, unit, integration, `risk:verify` xanh.
-- [ ] Kiểm ngoài repo: tệp mới không có hai dòng trùng khóa.
+- [x] `tsc`, lint, unit, integration, `risk:verify` xanh. (15/12; `risk:verify` và test unit của nó chỉ đọc tệp đã track — trước commit báo «stale» với tệp action mới, bản kiểm tính cả tệp chưa track qua.)
+- [x] Kiểm ngoài repo: tệp mới không có hai dòng trùng khóa. (156 UNC, 156 khóa — xem Số đo ở phase 6.)
 
 ## Rủi ro
 

@@ -1,6 +1,6 @@
 ---
 title: "Phase 6: Xem trước, ghi lô, hoàn tác"
-status: pending
+status: completed
 effort: 3d
 ---
 
@@ -261,13 +261,34 @@ Integration `test/integration/hop-tep-ai-bank-payment-write.integration.test.ts`
 
 **Unit:** phần thuần (ưu tiên công trình, phía, dòng ghi được kể cả `after_cutoff`, băm, so danh sách xác nhận / ghi đè).
 
+## Số đo (15/12/2026)
+
+Trên bản sao `pg_dump` của dev copy ở Postgres tạm (không chạm 5433 / 5434), tệp thật ngoài repo; chỉ ghi số đếm. Dev copy có
+mốc chuyển đổi 26/10/2026, ngày dữ liệu ERP 24/10/2026, chưa có gán người nhận, gán mã hay quy tắc diễn giải.
+
+- **Khóa UNC trên tệp thật:** 156 dòng chi TK 331, 156 khóa khác nhau, 0 dòng cần thứ tự > 1.
+- **Chạy thử `buildWritePlan` (chỉ đọc).** 59 người nhận; 0 trùng đúng tên NCC — để có dòng ghi được, bản chạy thử gán thêm 23
+  người nhận theo tên khớp mờ (chỉ trên bản sao), và chọn công trình cho dòng chưa rõ bằng công trình NCC có nhiều dòng sổ nhất.
+  - Mốc thật 26/10: 23 UNC sau mốc (cả 23 «Sau ngày dữ liệu ERP»), 8 có NCC → 8 dòng ghi được, 0 bị chặn; cảnh báo
+    `after_cutoff` 8, `new_periods` 5. Chặn vì trùng số tiền 0/8 — dưới ngưỡng 1/3, không phải dừng hỏi chủ.
+  - Thử thêm với mốc kéo về 31/12/2025 (chỉ trên bản sao, để có mẫu lớn): 72 UNC có NCC, 65 chọn được công trình → 19 ghi
+    được, 53 bị chặn (`same_supplier_amount` 45, `other_supplier_amount` 21, `choose_project` 7); 11 dòng thuộc kỳ đã ký, 5
+    kỳ ghi đè. 45/45 dòng chặn «cùng NCC cùng số tiền» là số tròn, 37 có dòng sổ cùng NCC ở đúng công trình đã chọn: không
+    có quy tắc / gán mã nên UNC chưa rõ công trình lúc đối chiếu, và bộ khớp chỉ khớp số lẻ cho UNC chưa rõ công trình — chặn
+    cứng đang bắt đúng khoản ERP đã có. Khi có quy tắc và gán mã, các dòng đó thành «Đã ghi sổ» và không có ô tick.
+  - `buildWritePlan` 57–150 ms cho 8–72 dòng chọn.
+- **Giữ khóa NCC, lô 25 dòng** (21 UNC thật ghi được + 4 UNC giả cùng người nhận, số tiền lẻ khác; 9 NCC, 9 cặp, 17 dòng thuộc
+  kỳ đã ký, 5 kỳ đông cứng lại, 5 dòng tạo kỳ tháng): giữ khóa **832 ms**, cả lệnh 937 ms. Lệnh ghi tay đồng thời của một NCC
+  trong lô, bắt đầu khi khóa đang giữ: chờ rồi ghi xong sau 843 ms, không hết giờ. Hoàn tác lô 25 dòng (5 kỳ ghi đè): 691 ms.
+  Lần đo trước trên cùng bản sao: 21 dòng 666 ms (có tạo kỳ), 25 dòng không tạo kỳ 697 ms. Đạt mục tiêu < 3 giây; giữ trần 25.
+
 ## Tiêu chí hoàn thành
 
-- [ ] `tsc`, lint, unit, integration, `risk:verify` xanh.
-- [ ] Test sổ công nợ vật tư hiện có xanh nguyên: không sửa `material-ledger-service.ts`, `period-lock.ts`, `locked-delivery-edit.ts` hay `lib/prisma.ts` (ngoài việc có thể tách hằng `REVALIDATE_PATHS`).
-- [ ] `next build` (ngoài OneDrive) xanh.
-- [ ] Số đo giữ khóa với lô 25 dòng trên dev copy < 3 giây; lệnh ghi tay đồng thời không hết giờ.
-- [ ] Số dòng ghi được / bị chặn trên tệp thật (chạy chỉ đọc) đã ghi vào phase này.
+- [x] `tsc`, lint, unit, integration, `risk:verify` xanh. (15/12: unit 2689, integration 444 trên Postgres tạm; `risk:verify` như phase 5.)
+- [x] Test sổ công nợ vật tư hiện có xanh nguyên: không sửa `material-ledger-service.ts`, `period-lock.ts`, `locked-delivery-edit.ts` hay `lib/prisma.ts` (ngoài việc có thể tách hằng `REVALIDATE_PATHS`). (Chỉ tách hằng sang `material-ledger-paths.ts`.)
+- [x] `next build` (ngoài OneDrive) xanh. (15/12: worktree ngoài OneDrive, `npm ci`, env giữ chỗ.)
+- [x] Số đo giữ khóa với lô 25 dòng trên dev copy < 3 giây; lệnh ghi tay đồng thời không hết giờ. (832 ms; ghi tay 843 ms — xem Số đo.)
+- [x] Số dòng ghi được / bị chặn trên tệp thật (chạy chỉ đọc) đã ghi vào phase này.
 
 ## Rủi ro
 

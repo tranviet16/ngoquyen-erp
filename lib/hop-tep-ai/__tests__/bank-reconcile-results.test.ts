@@ -12,7 +12,7 @@ const ROUND = 50_000_000;
 describe("chiều ngược: ERP có, sổ ngân hàng không có", () => {
   it("khoản ERP chưa dùng trong kỳ được liệt kê; ngoài kỳ thì không", () => {
     const res = run([], [erp(10, "2026-03-10", EAST, ROUND), erp(11, "2026-07-05", EAST, ROUND)]);
-    expect(res.reverse).toEqual([{ ids: [10], date: "2026-03-10", projectId: EAST, supplierId: 1, entityId: 1, tt: ROUND, hd: ROUND, reason: null }]);
+    expect(res.reverse).toEqual([{ ids: [10], date: "2026-03-10", projectId: EAST, supplierId: 1, entityId: 1, tt: ROUND, hd: ROUND, reason: null, bankBatch: null, suspectBatchId: null }]);
   });
 
   it("tắt khi không bật hoặc không có kỳ", () => {
@@ -80,10 +80,11 @@ describe("cờ và tổng", () => {
 
 describe("câu giải thích", () => {
   it("lý do khớp", () => {
-    expect(explainMatch({ reason: { pass: "one_to_one", window: 3, matchedBy: "hd" }, gapDays: 2 })).toBe("bằng HĐ, lệch 2 ngày");
-    expect(explainMatch({ reason: { pass: "many_to_one", window: 3, matchedBy: "tt", count: 3 }, gapDays: 0 })).toBe("3 UNC gộp 1 dòng sổ, bằng TT, cùng ngày");
-    expect(explainMatch({ reason: { pass: "one_to_one", window: 3, matchedBy: "tt", crossBy: "family" }, gapDays: 1 })).toBe("bằng TT, lệch 1 ngày, khác công trình cùng họ");
-    expect(explainMatch({ reason: null, gapDays: null })).toBeNull();
+    expect(explainMatch({ reason: { pass: "one_to_one", window: 3, matchedBy: "hd" }, gapDays: 2, batchId: null })).toBe("bằng HĐ, lệch 2 ngày");
+    expect(explainMatch({ reason: { pass: "many_to_one", window: 3, matchedBy: "tt", count: 3 }, gapDays: 0, batchId: null })).toBe("3 UNC gộp 1 dòng sổ, bằng TT, cùng ngày");
+    expect(explainMatch({ reason: { pass: "one_to_one", window: 3, matchedBy: "tt", crossBy: "family" }, gapDays: 1, batchId: null })).toBe("bằng TT, lệch 1 ngày, khác công trình cùng họ");
+    expect(explainMatch({ reason: null, gapDays: null, batchId: null })).toBeNull();
+    expect(explainMatch({ reason: { pass: "bank_link", window: 0, matchedBy: "tt" }, gapDays: 0, batchId: 4 })).toBe("ghi từ sổ ngân hàng, lô #4");
   });
 
   it("dòng còn treo", () => {

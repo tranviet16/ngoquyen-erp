@@ -54,7 +54,7 @@ describe("mốc chuyển đổi", () => {
   });
 
   it("chiều ngược chia hai nhóm: ngày = mốc là trước mốc; không có mốc thì tất cả là sau", () => {
-    const item = (date: string): ReverseItem => ({ ids: [date.length], date, projectId: EAST, supplierId: 1, entityId: 1, tt: 1, hd: 1, reason: null });
+    const item = (date: string): ReverseItem => ({ ids: [date.length], date, projectId: EAST, supplierId: 1, entityId: 1, tt: 1, hd: 1, reason: null, bankBatch: null, suspectBatchId: null });
     const items = [item("2026-03-09"), item(CUTOVER), item("2026-03-11")];
     const split = splitReverse(items, CUTOVER);
     expect(split.before.map((x) => x.date)).toEqual(["2026-03-09", CUTOVER]);

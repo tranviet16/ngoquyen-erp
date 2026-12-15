@@ -39,10 +39,22 @@ const gapText = (gap: number | null) => (gap === null || gap === 0 ? "cùng ngà
 const byText = (r: MatchReason) =>
   r.matchedBy === "tt" ? "bằng TT" : r.matchedBy === "hd" ? "bằng HĐ" : r.matchedBy === "bank" ? "bằng cột chuyển khoản" : "bằng cột tiền mặt";
 
-/** Lý do khớp, vd. "bằng HĐ, lệch 2 ngày", "3 UNC gộp 1 dòng sổ, bằng TT, cùng ngày". */
-export function explainMatch(row: Pick<PayableResult, "reason" | "gapDays">): string | null {
+/** Nhãn của UNC đã ghi từ sổ ngân hàng (khớp qua liên kết). */
+export const batchLabel = (batchId: number): string => `ghi từ sổ ngân hàng, lô #${batchId}`;
+
+/** Câu cờ về liên kết ghi từ sổ ngân hàng của một UNC; null khi không có gì. */
+export function explainLink(r: Pick<PayableResult, "linkIssue" | "matchedBatchId">): string | null {
+  if (r.linkIssue === "edited") return "dòng ghi từ sổ ngân hàng đã bị sửa ở sổ công nợ — không dùng liên kết, kiểm";
+  if (r.linkIssue === "mismatch") return "người nhận / mã đối tượng của UNC khác lúc ghi từ sổ ngân hàng — không dùng liên kết, kiểm";
+  if (r.matchedBatchId !== null) return `khớp dòng ${batchLabel(r.matchedBatchId)} (diễn giải hoặc người nhận trong tệp đã đổi)`;
+  return null;
+}
+
+/** Lý do khớp, vd. "bằng HĐ, lệch 2 ngày", "3 UNC gộp 1 dòng sổ, bằng TT, cùng ngày", "ghi từ sổ ngân hàng, lô #4". */
+export function explainMatch(row: Pick<PayableResult, "reason" | "gapDays" | "batchId">): string | null {
   const r = row.reason;
   if (!r) return null;
+  if (r.pass === "bank_link") return row.batchId === null ? "ghi từ sổ ngân hàng" : batchLabel(row.batchId);
   const parts: string[] = [];
   if (r.pass === "many_to_one") parts.push(`${r.count ?? 2} UNC gộp 1 dòng sổ`);
   if (r.pass === "one_to_many") parts.push(`bằng tổng ${r.count ?? 2} dòng sổ cùng NCC`);
@@ -78,9 +90,16 @@ export const HOW_TO_READ: readonly (readonly [string, string])[] = [
   ["Tính lại", "Trang tính lại mỗi lần mở: nhập thêm khoản còn thiếu vào ERP hay sửa quy tắc thì lần mở sau thấy ngay. Mỗi lần tải sổ mới (từ đầu năm đến hiện tại) thì bỏ tệp cũ ở danh sách."],
 ];
 
-/** Câu lý do của một dòng chiều ngược (ERP có, sổ ngân hàng không có). */
+/** Câu lý do của một dòng chiều ngược (ERP có, sổ ngân hàng không có), kèm nhãn lô / cờ nghi trùng nếu có. */
 export function explainReverse(item: ReverseItem): string {
-  if (item.reason?.kind === "cash_page_same_amount") return `Có khoản cùng số ở Chi tiền Dự án #${item.reason.cashPaymentId}`;
-  if (item.reason?.kind === "tt_hd_other_date") return `Dòng TT/HĐ lệch ngày với dòng kia (#${item.reason.otherIds.join(", #")})`;
-  return "Thường là đội trả tiền mặt hoặc ghi khác ngày";
+  const parts: string[] = [];
+  if (item.suspectBatchId !== null) parts.push(`Nghi trùng với lô #${item.suspectBatchId} (cùng NCC, cùng số tiền, gần ngày) — kiểm, xóa dòng nhập tay nếu trùng`);
+  if (item.bankBatch !== null) {
+    const tail = item.bankBatch.uncInFile ? "UNC trong tệp không còn khớp dòng này" : "tệp này không có UNC đó";
+    parts.push(`Ghi từ sổ ngân hàng, lô #${item.bankBatch.batchId} — ${tail}`);
+  }
+  if (item.reason?.kind === "cash_page_same_amount") parts.push(`Có khoản cùng số ở Chi tiền Dự án #${item.reason.cashPaymentId}`);
+  else if (item.reason?.kind === "tt_hd_other_date") parts.push(`Dòng TT/HĐ lệch ngày với dòng kia (#${item.reason.otherIds.join(", #")})`);
+  else if (item.bankBatch === null) parts.push("Thường là đội trả tiền mặt hoặc ghi khác ngày");
+  return parts.join(" · ");
 }

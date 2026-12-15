@@ -10,6 +10,8 @@ import { inboxReadDisabledReason } from "@/lib/hop-tep-ai/inbox-action-support";
 import { listInboxItems, syncInboxJobs } from "@/lib/hop-tep-ai/inbox-service";
 import { uploaderAiNotice } from "@/lib/hop-tep-ai/uploader-ai-notice";
 import { isAdmin } from "@/lib/rbac";
+import { loadBankPaymentBatches } from "@/lib/hop-tep-ai/bank-reconcile/bank-payment-batch-list";
+import { BankPaymentBatches } from "./[itemId]/bank-reconcile/bank-payment-batches";
 import { UploaderInboxList } from "./inbox-list";
 import { InboxTabs } from "./inbox-tabs";
 import { InboxUploadPanel } from "./inbox-upload-panel";
@@ -32,6 +34,8 @@ export default async function HopTepAiPage() {
   const [worker, invoicesPending] = isOwnerView && readReason === null
     ? await Promise.all([readWorkerStatus(), hasPendingInvoiceJobs()])
     : [null, false];
+  // Lô ghi từ sổ ngân hàng: chỉ chủ thấy, kể cả khi tệp nguồn đã bỏ (hoàn tác theo số lô).
+  const bankBatches = isOwnerView ? await loadBankPaymentBatches() : [];
   const uploaderNotice = isOwnerView
     ? null
     : uploaderAiNotice({ readReason, ownerConfigured: await aiOwnerConfigured(), isAdmin: isAdmin(role) });
@@ -57,6 +61,7 @@ export default async function HopTepAiPage() {
       {listing.view === "owner"
         ? <InboxTabs items={listing.items} readDisabledReason={readReason} />
         : <UploaderInboxList items={listing.items} />}
+      {bankBatches.length > 0 && <BankPaymentBatches batches={bankBatches} />}
     </div>
   );
 }

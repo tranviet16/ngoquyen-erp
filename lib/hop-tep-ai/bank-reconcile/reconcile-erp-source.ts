@@ -57,9 +57,12 @@ export async function loadProjects(): Promise<{ refs: Record<number, ProjectRef>
   return { refs, liveIds: new Set(rows.filter((p) => p.deletedAt === null).map((p) => p.id)) };
 }
 
-/** Ngày cắt và ngày thanh toán mới nhất theo dự án, chỉ tính các dòng có ngày ≤ hôm nay. */
+/**
+ * Ngày cắt và ngày thanh toán mới nhất theo dự án, chỉ tính các dòng có ngày ≤ hôm nay và không ghi từ sổ ngân hàng:
+ * ghi từ báo cáo (kể cả UNC "Sau ngày dữ liệu ERP") không dời ngày cắt, nên không làm UNC khác đổi trạng thái.
+ */
 export async function loadCutoff(now = new Date()): Promise<{ cutoff: string | null; latestByProject: Record<number, string> }> {
-  const where = { ...PAYMENT_WHERE, date: { lt: shift(isoDay(now), 1) } };
+  const where = { ...PAYMENT_WHERE, date: { lt: shift(isoDay(now), 1) }, bankPaymentLink: { is: null } };
   const groups = await prisma.ledgerTransaction.groupBy({ by: ["projectId"], where, _max: { date: true } });
   const latestByProject: Record<number, string> = {};
   let cutoff: string | null = null;
@@ -105,9 +108,10 @@ export async function loadErpSlice(read: Pick<BankLedgerRead, "periodFrom" | "pe
  */
 export function reconcileInputOf(
   read: BankLedgerRead, slice: ErpSlice, cutoff: string | null, liveIds: ReadonlySet<number>, parties: ReconcileInput["parties"],
+  bankLinks: ReconcileInput["bankLinks"],
 ): Omit<ReconcileInput, "rules"> {
   return {
-    payables: read.payables, parties, liveProjectIds: liveIds, erpPayments: slice.erpPayments, cashPayments: slice.cashPayments,
+    payables: read.payables, parties, bankLinks, liveProjectIds: liveIds, erpPayments: slice.erpPayments, cashPayments: slice.cashPayments,
     cutoff: cutoff ?? "0000-01-01",
     period: read.periodFrom !== null && read.periodTo !== null ? { from: read.periodFrom, to: read.periodTo } : null,
     reverseEnabled: read.wholeBook,

@@ -18,7 +18,10 @@ const project = (res: ReconcileResult) => ({
     payable: r.payable, status: r.status, candidates: r.candidates, related: r.related, ruleId: r.ruleId, note: r.note, outLabel: r.outLabel,
     reason: r.reason, gapDays: r.gapDays, erp: r.erp, flags: r.flags, hints: r.hints,
   })),
-  reverse: res.reverse, projectTotals: res.projectTotals, skippedRuleIds: res.skippedRuleIds, comboCapHits: res.comboCapHits,
+  reverse: res.reverse.map((x) => ({
+    ids: x.ids, date: x.date, projectId: x.projectId, supplierId: x.supplierId, entityId: x.entityId, tt: x.tt, hd: x.hd, reason: x.reason,
+  })),
+  projectTotals: res.projectTotals, skippedRuleIds: res.skippedRuleIds, comboCapHits: res.comboCapHits,
 });
 
 /** Chụp từ bộ khớp trước khi thêm gán người nhận, trên cùng dữ liệu sinh ngẫu nhiên. */

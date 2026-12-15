@@ -83,7 +83,7 @@ describe("câu gợi ý và lý do", () => {
 
 describe("chiều ngược và quy tắc", () => {
   const item = (projectId: number, entityId: number, tt: number, id: number): ReverseItem =>
-    ({ ids: [id], date: "2026-04-01", projectId, supplierId: 7, entityId, tt, hd: tt, reason: null });
+    ({ ids: [id], date: "2026-04-01", projectId, supplierId: 7, entityId, tt, hd: tt, reason: null, bankBatch: null, suspectBatchId: null });
 
   it("nhóm theo Chủ thể rồi công trình, cộng TT/HĐ", () => {
     const groups = groupReverse([item(WEST, 2, 5, 1), item(EAST, 1, 1, 2), item(EAST, 1, 2, 3), item(WEST, 1, 4, 4)]);

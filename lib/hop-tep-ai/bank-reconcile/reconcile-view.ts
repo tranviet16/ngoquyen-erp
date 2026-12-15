@@ -9,7 +9,7 @@
  */
 
 import { formatNumber } from "@/lib/utils/format";
-import { explainMatch, explainOpen, explainOtherSupplier, explainProject } from "./reconcile-explain";
+import { explainLink, explainMatch, explainOpen, explainOtherSupplier, explainProject } from "./reconcile-explain";
 import type { NameRef, ProjectRef } from "./reconcile-report-types";
 import type { PayableResult, PayableStatus, ReconcileHint, ReverseItem } from "./reconcile-types";
 
@@ -111,15 +111,16 @@ export function openReason(r: PayableResult, cutoff: string | null): string {
   const open = cutoff !== null
     ? explainOpen(r.status, cutoff)
     : r.status === "after_cutoff" ? "ERP chưa có khoản thanh toán vật tư nào" : null;
-  return [r.note, explainProject(r), open].filter(Boolean).join(" · ");
+  return [r.note, explainProject(r), explainLink(r), open].filter(Boolean).join(" · ");
 }
 
 /**
  * Dòng đã khớp cần liếc lại: lệch nhiều ngày, khác công trình, số tròn dễ khớp nhầm, khớp dòng của NCC khác NCC đã
- * gán, hay mã đối tượng và quy tắc cho hai công trình khác nhau.
+ * gán, mã đối tượng và quy tắc cho hai công trình khác nhau, hay liên kết ghi từ sổ ngân hàng có vấn đề.
  */
 export const isFlagged = (r: PayableResult): boolean =>
-  r.flags.lateGap || r.flags.otherProject || r.flags.ambiguousRound || r.otherSupplier || r.projectConflict;
+  r.flags.lateGap || r.flags.otherProject || r.flags.ambiguousRound || r.otherSupplier || r.projectConflict
+  || r.linkIssue !== null || r.matchedBatchId !== null;
 
 /** Lý do khớp kèm câu cờ, vd. "bằng HĐ, lệch 5 ngày · lệch hơn 3 ngày". Có `suppliers` thì câu NCC khác mang tên. */
 export function recordedReason(r: PayableResult, suppliers?: Readonly<Record<number, NameRef>>): string {
@@ -132,6 +133,8 @@ export function recordedReason(r: PayableResult, suppliers?: Readonly<Record<num
   }
   const project = explainProject(r);
   if (r.projectConflict && project) parts.push(project);
+  const link = explainLink(r);
+  if (link) parts.push(link);
   return parts.join(" · ");
 }
 

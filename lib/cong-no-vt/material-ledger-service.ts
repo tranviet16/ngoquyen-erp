@@ -15,8 +15,7 @@ import { AUTO_GENERATED_GUARD, TRANSACTION_TYPE_LABELS } from "@/lib/ledger/tran
 import { parseReportWindow, type ReportWindow } from "@/lib/ledger/report-period";
 import { transactionSchema, openingBalanceSchema } from "./schemas";
 import type { TransactionInput, OpeningBalanceInput } from "./schemas";
-
-const REVALIDATE_PATHS = ["/cong-no-vt", "/cong-no-vt/nhap-lieu", "/cong-no-vt/so-du-ban-dau", "/cong-no-vt/bao-cao-thang", "/cong-no-vt/chi-tiet", "/cong-no-vt/tong-hop"];
+import { MATERIAL_LEDGER_PATHS as REVALIDATE_PATHS } from "./material-ledger-paths";
 
 const service = new LedgerService("material");
 /** Chỉ dùng sau `requireActiveAdmin` + xác nhận của admin (xem LockedLedgerOverride). */

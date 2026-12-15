@@ -267,6 +267,8 @@ model Supplier {
 
   bankPayeeMappings BankPayeeMapping[]
 
+  bankPaymentLinks BankPaymentLink[]
+
   // Partial unique enforced via raw SQL: suppliers_name_active_unique WHERE "deletedAt" IS NULL
   @@index([name])
   @@map("suppliers")
@@ -320,6 +322,8 @@ model Project {
   bankDescriptionRules BankDescriptionRuleProject[]
 
   bankObjectCodeMappings BankObjectCodeMapping[]
+
+  bankPaymentLinks BankPaymentLink[]
 
   // Partial unique enforced via raw SQL: projects_code_active_unique WHERE "deletedAt" IS NULL
   @@index([code])
@@ -910,6 +914,8 @@ model AiInboxFile {
 
   quoteDocument SupplierQuoteDocument?
 
+  bankPaymentBatches BankPaymentBatch[]
+
   @@index([status, createdAt])
   @@index([uploaderId, createdAt])
   @@index([fileSha256])
@@ -968,7 +974,8 @@ model BankPayeeMapping {
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
 
-  supplier Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  supplier Supplier?         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  links    BankPaymentLink[]
 
   @@index([supplierId])
   @@map("bank_payee_mappings")
@@ -991,6 +998,62 @@ model BankObjectCodeMapping {
 
   @@index([projectId])
   @@map("bank_object_code_mappings")
+}
+
+// Lô ghi thanh toán NCC từ báo cáo đối chiếu sổ ngân hàng của Hộp tệp AI. Liệt kê và hoàn tác theo id lô, không phụ
+// thuộc tệp nguồn (tệp có thể đã bỏ). CHECK viết tay: số dòng 1–50, (undoneAt IS NULL) = (undoneById IS NULL).
+model BankPaymentBatch {
+  id            Int       @id @default(autoincrement())
+  inboxFileId   Int // tệp nguồn, chỉ là nguồn gốc
+  fileSha256    String    @db.Char(64)
+  uploaderId    String // người tải tệp nguồn
+  createdById   String // người ghi lô
+  rowCount      Int
+  totalAmount   Decimal   @db.Decimal(18, 2)
+  adminOverride Boolean   @default(false) // có dòng ghi đè kỳ đã ký
+  sideEffects   Json      @default("{}") // kỳ tháng đã tạo, số phiếu chờ đã vào sổ, theo cặp NCC × công trình
+  createdAt     DateTime  @default(now())
+  undoneAt      DateTime?
+  undoneById    String?
+
+  inboxFile AiInboxFile       @relation(fields: [inboxFileId], references: [id], onDelete: Restrict)
+  links     BankPaymentLink[]
+
+  @@index([inboxFileId])
+  @@map("bank_payment_batches")
+}
+
+// Liên kết một UNC (theo khóa độc lập tệp, `bank-payment-key.ts`) với dòng sổ công nợ vật tư đã ghi từ nó, kèm ảnh
+// chụp lúc ghi. Một UNC có tối đa một liên kết còn sống: unique một phần ("bankKey") WHERE "releasedAt" IS NULL (raw
+// SQL). Nhả liên kết (hoàn tác lô, dòng sổ đã bị xóa) bằng releasedAt + releaseReason, không xóa.
+model BankPaymentLink {
+  id                  Int       @id @default(autoincrement())
+  batchId             Int
+  bankKey             String
+  keyVersion          Int
+  bankDate            DateTime  @db.Date
+  amount              Decimal   @db.Decimal(18, 2)
+  excelRow            Int
+  payeeKey            String
+  objectCode          String?
+  payeeMappingId      Int // gán người nhận đã cho NCC lúc ghi
+  supplierId          Int
+  projectId           Int
+  side                String // tt | hd | both
+  ledgerTransactionId Int       @unique
+  releasedAt          DateTime?
+  releaseReason       String? // undo | ledger_deleted
+  createdAt           DateTime  @default(now())
+
+  batch             BankPaymentBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  payeeMapping      BankPayeeMapping  @relation(fields: [payeeMappingId], references: [id], onDelete: Restrict)
+  supplier          Supplier          @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  project           Project           @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  ledgerTransaction LedgerTransaction @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+
+  @@index([batchId])
+  @@index([payeeMappingId])
+  @@map("bank_payment_links")
 }
 
 // Một dòng thực tế nhập (thành tiền gồm VAT), gắn đầu mối.
@@ -1086,17 +1149,17 @@ model SupplierDeliveryDaily {
 // Báo giá NCC theo thời gian: mỗi dòng = 1 mức giá của 1 vật tư, hiệu lực từ ngày.
 // Chốt kỳ tự điền giá của báo giá hiệu lực tại đúng NGÀY từng phiếu (kế toán sửa được).
 model SupplierPriceQuote {
-  id            Int       @id @default(autoincrement())
-  supplierId    Int
-  itemId        Int
-  unitPrice     Decimal   @db.Decimal(18, 2)
-  effectiveFrom DateTime
-  note          String?
+  id               Int       @id @default(autoincrement())
+  supplierId       Int
+  itemId           Int
+  unitPrice        Decimal   @db.Decimal(18, 2)
+  effectiveFrom    DateTime
+  note             String?
   /// Báo giá tự tạo từ đơn giá của một phiếu ngày (đi theo phiếu); null = nhập tay ở trang Báo giá.
   sourceDeliveryId Int?
-  deletedAt     DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @default(now())
+  deletedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @default(now())
 
   quoteLines SupplierQuoteLine[]
 
@@ -1293,6 +1356,9 @@ model LedgerTransaction {
   // Nguồn gốc sự kiện thanh toán tự động: dòng đợt thanh toán đã đóng (đã chi).
   paymentRoundItemId Int?
   paymentRoundItem   PaymentRoundItem? @relation(fields: [paymentRoundItemId], references: [id], onDelete: SetNull)
+
+  // Dòng ghi từ sổ ngân hàng (Hộp tệp AI): liên kết nằm ở bảng riêng, không thêm cột vào bảng này.
+  bankPaymentLink BankPaymentLink?
 
   deletedAt DateTime?
   createdAt DateTime  @default(now())

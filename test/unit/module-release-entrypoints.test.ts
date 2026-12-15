@@ -296,6 +296,15 @@ describe("module release entrypoint contract", () => {
       "lib/hop-tep-ai/bank-reconcile/payable-scope.ts",
       "lib/hop-tep-ai/bank-reconcile/mapping-service.ts",
       "lib/hop-tep-ai/bank-reconcile/reconcile-context.ts",
+      "lib/hop-tep-ai/bank-reconcile/bank-payment-key.ts",
+      "lib/hop-tep-ai/bank-reconcile/bank-payment-link-check.ts",
+      "lib/hop-tep-ai/bank-reconcile/bank-payment-links.ts",
+      // Ghi từ sổ ngân hàng: chỉ server action trong bank-payment-actions.ts được lộ ra client.
+      "lib/hop-tep-ai/bank-reconcile/bank-payment-plan-pure.ts",
+      "lib/hop-tep-ai/bank-reconcile/bank-payment-plan.ts",
+      "lib/hop-tep-ai/bank-reconcile/bank-payment-write-service.ts",
+      "lib/hop-tep-ai/bank-reconcile/bank-payment-batch-list.ts",
+      "lib/cong-no-vt/material-ledger-paths.ts",
     ]) {
       expect(source(path), path).not.toMatch(/^\s*["']use server["'];/);
     }
