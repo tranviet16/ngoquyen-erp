@@ -123,6 +123,16 @@ export function codesOf(payables: readonly BankPayable[]): CodeSummary[] {
 }
 
 /** Một cặp (mã đối tượng × người nhận) phân biệt của các dòng chi. */
+/** Một UNC của cặp: để chủ đọc nội dung chuyển khoản (diễn giải) khi quyết định gán. */
+export interface PairItem {
+  /** Dòng Excel. */
+  row: number;
+  date: string;
+  voucher: string;
+  amount: number;
+  desc: string;
+}
+
 export interface PairSummary {
   /** Mã đối tượng đã chuẩn hóa; null khi dòng không có mã. */
   code: string | null;
@@ -132,9 +142,11 @@ export interface PairSummary {
   payeeLabel: string | null;
   count: number;
   amount: number;
+  /** Các UNC của cặp, theo ngày rồi dòng Excel. */
+  items: PairItem[];
 }
 
-/** Các cặp (mã × người nhận) của các dòng chi: số UNC và tổng tiền mỗi cặp, tổng tiền giảm dần. Dòng không có cả hai bị bỏ. */
+/** Các cặp (mã × người nhận) của các dòng chi: số UNC, tổng tiền và từng UNC mỗi cặp, tổng tiền giảm dần. Dòng không có cả hai bị bỏ. */
 export function pairsOf(payables: readonly BankPayable[]): PairSummary[] {
   const labels = new Map<string, string>();
   const out = new Map<string, PairSummary>();
@@ -144,10 +156,14 @@ export function pairsOf(payables: readonly BankPayable[]): PairSummary[] {
     if (code === "" && key === "") continue;
     if (p.payee !== null && key !== "" && !labels.has(key)) labels.set(key, p.payee);
     const id = `${code}\u0000${key}`;
-    const s = out.get(id) ?? { code: code || null, payeeKey: key || null, payeeLabel: key ? labels.get(key) ?? null : null, count: 0, amount: 0 };
+    const s = out.get(id) ?? {
+      code: code || null, payeeKey: key || null, payeeLabel: key ? labels.get(key) ?? null : null, count: 0, amount: 0, items: [],
+    };
     s.count++;
     s.amount += p.amount;
+    s.items.push({ row: p.row, date: p.date, voucher: p.voucher, amount: p.amount, desc: p.desc });
     out.set(id, s);
   }
+  for (const s of out.values()) s.items.sort((a, b) => a.date.localeCompare(b.date) || a.row - b.row);
   return byAmount(out, (s) => `${s.code ?? ""} ${s.payeeLabel ?? ""}`);
 }

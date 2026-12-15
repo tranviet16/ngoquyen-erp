@@ -1,13 +1,13 @@
 /**
- * Bảng cặp (mã đối tượng × người nhận) của khu gán sổ ngân hàng: dựng dòng từ cặp + gán đã lưu + gợi ý điền sẵn, rồi
- * lọc và sắp. Lọc / sắp theo gán đã lưu, chưa lưu thì theo gợi ý — KHÔNG theo lựa chọn đang sửa, để dòng không nhảy
+ * Bảng cặp (mã đối tượng × người nhận) của khu gán sổ ngân hàng: dựng dòng từ cặp + gán đã lưu + gợi ý điền sẵn (kèm
+ * UNC và diễn giải của cặp để chủ đọc nội dung chuyển khoản khi gán), rồi lọc và sắp. Lọc / sắp theo gán đã lưu, chưa lưu thì theo gợi ý — KHÔNG theo lựa chọn đang sửa, để dòng không nhảy
  * chỗ hay biến mất khi chủ đang chọn. Module thuần, dùng ở trình duyệt.
  */
 
 import { normalizeRecordName } from "@/lib/master-data/name-match";
 import type { SortSelection } from "@/lib/table/sort-state";
 import type { CodeClassKind } from "./object-code-classify";
-import type { PairSummary } from "./payee-normalize";
+import type { PairItem, PairSummary } from "./payee-normalize";
 
 /** Đích công trình của một mã: một công trình, "theo diễn giải" (không mã, hay mã không mang công trình) hay chưa có. */
 export type ProjectPick = number | "by_description" | null;
@@ -29,6 +29,37 @@ export interface PairRow {
   projectLabel: string;
   supplier: SupplierPick;
   supplierLabel: string;
+  /** Các UNC của cặp (để mở xem diễn giải). */
+  items: readonly PairItem[];
+  /** Diễn giải gặp nhiều nhất của cặp; "" khi không UNC nào có diễn giải. */
+  descTeaser: string;
+  /** Số cách viết diễn giải khác ngoài `descTeaser`. */
+  descOthers: number;
+  /** Mã, người nhận và mọi diễn giải, đã chuẩn hóa (`normalizeRecordName`) để tìm chữ. */
+  searchText: string;
+}
+
+/** Diễn giải của UNC có chứa chữ đang tìm không; `needle` đã chuẩn hóa bằng `normalizeRecordName`, rỗng thì không. */
+export function itemMatches(item: PairItem, needle: string): boolean {
+  return needle !== "" && normalizeRecordName(item.desc).includes(needle);
+}
+
+/** Diễn giải hiện ở ô của dòng: đang tìm chữ mà diễn giải tiêu biểu không chứa thì lấy UNC đầu tiên có chứa. */
+export function shownTeaserOf(row: Pick<PairRow, "items" | "descTeaser">, needle: string): string {
+  if (needle === "" || normalizeRecordName(row.descTeaser).includes(needle)) return row.descTeaser;
+  return row.items.find((it) => itemMatches(it, needle))?.desc.replace(/\s+/g, " ").trim() ?? row.descTeaser;
+}
+
+/** Diễn giải gặp nhiều nhất (hòa thì cái gặp trước) và số cách viết khác; bỏ diễn giải rỗng, so sau khi gộp khoảng trắng. */
+export function descTeaserOf(items: readonly PairItem[]): { teaser: string; others: number } {
+  const counts = new Map<string, number>();
+  for (const it of items) {
+    const d = it.desc.replace(/\s+/g, " ").trim();
+    if (d !== "") counts.set(d, (counts.get(d) ?? 0) + 1);
+  }
+  let teaser = "";
+  for (const [d, n] of counts) if (teaser === "" || n > (counts.get(teaser) ?? 0)) teaser = d;
+  return { teaser, others: Math.max(0, counts.size - 1) };
 }
 
 export interface PairRowContext {
@@ -41,6 +72,9 @@ export interface PairRowContext {
   projectName: (id: number) => string;
   supplierName: (id: number) => string;
 }
+
+/** Neo (id) của khu "Quy tắc diễn giải" trên trang đối chiếu; bảng cặp trỏ tới khi diễn giải nêu nhiều công trình. */
+export const BANK_RULES_ANCHOR = "bank-rules";
 
 export const BY_DESCRIPTION_LABEL = "Theo diễn giải";
 export const NO_PROJECT_LABEL = "Chưa có";
@@ -64,7 +98,10 @@ export function pairRowsOf(pairs: readonly PairSummary[], ctx: PairRowContext): 
     const payeeSaved = p.payeeKey !== null && ctx.savedPayees.has(p.payeeKey);
     const project: ProjectPick = p.code === null ? "by_description" : codeSaved ? ctx.savedCodes.get(p.code) ?? null : ctx.codePick(p.code);
     const supplier: SupplierPick = p.payeeKey === null ? null : payeeSaved ? ctx.savedPayees.get(p.payeeKey) ?? null : ctx.payeePick(p.payeeKey);
+    const { teaser, others } = descTeaserOf(p.items);
     return {
+      items: p.items, descTeaser: teaser, descOthers: others,
+      searchText: normalizeRecordName([p.code ?? "", p.payeeLabel ?? "", ...p.items.map((it) => it.desc)].join(" ")),
       key: `${p.code ?? ""}\u0000${p.payeeKey ?? ""}`,
       code: p.code, payeeKey: p.payeeKey, payeeLabel: p.payeeLabel, count: p.count, amount: p.amount,
       codeClass: p.code === null || codeSaved ? null : ctx.codeClasses.get(p.code) ?? null,
@@ -80,7 +117,7 @@ export interface PairFilter {
   project: ProjectPick | "all";
   /** "all", một NCC, "not_supplier" (Không phải NCC) hay null (Chưa gán: cặp có người nhận mà chưa có NCC). */
   supplier: SupplierPick | "all";
-  /** Tìm trong mã hoặc người nhận, không phân biệt dấu / hoa thường. */
+  /** Tìm trong mã, người nhận hoặc diễn giải của các UNC, không phân biệt dấu / hoa thường. */
   text: string;
   /** Chỉ cặp có mã hoặc người nhận chưa lưu gán. */
   pendingOnly: boolean;
@@ -94,7 +131,7 @@ export function filterPairs(rows: readonly PairRow[], f: PairFilter): PairRow[] 
     (!f.pendingOnly || r.pending)
     && (f.project === "all" || r.project === f.project)
     && (f.supplier === "all" || (r.supplier === f.supplier && (f.supplier !== null || r.payeeKey !== null)))
-    && (needle === "" || normalizeRecordName(`${r.code ?? ""} ${r.payeeLabel ?? ""}`).includes(needle)));
+    && (needle === "" || r.searchText.includes(needle)));
 }
 
 /** Công trình và NCC có mặt trong các dòng, để làm lựa chọn của ô lọc. */

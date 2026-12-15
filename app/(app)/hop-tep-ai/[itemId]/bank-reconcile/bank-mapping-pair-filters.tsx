@@ -2,7 +2,7 @@
 
 /**
  * Thanh lọc của bảng gán theo cặp: công trình (tất cả / từng dự án / "Theo diễn giải" / "Chưa có"), NCC (tất cả /
- * từng NCC / "Không phải NCC" / "Chưa gán"), ô tìm chữ (mã hoặc người nhận) và "Chỉ dòng còn phải gán". Lọc theo gán
+ * từng NCC / "Không phải NCC" / "Chưa gán"), ô tìm chữ (mã, người nhận hoặc diễn giải UNC) và "Chỉ dòng còn phải gán". Lọc theo gán
  * đã lưu, chưa lưu thì theo gợi ý điền sẵn.
  */
 
@@ -54,7 +54,7 @@ export function PairFilters({ filter, onChange, projects, suppliers, projectLabe
       </label>
       <input
         type="search" value={filter.text} onChange={(e) => onChange({ ...filter, text: e.target.value })}
-        placeholder="Tìm mã hoặc người nhận" aria-label="Tìm mã hoặc người nhận" className={`${SELECT} min-w-48`}
+        placeholder="Tìm mã, người nhận hoặc diễn giải" aria-label="Tìm mã, người nhận hoặc diễn giải" className={`${SELECT} min-w-56`}
       />
       <label className="flex items-center gap-1">
         <input type="checkbox" checked={filter.pendingOnly} onChange={(e) => onChange({ ...filter, pendingOnly: e.target.checked })} />

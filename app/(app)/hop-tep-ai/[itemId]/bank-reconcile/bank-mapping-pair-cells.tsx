@@ -111,9 +111,9 @@ export function SupplierCell({ payeeKey, label, saved, choice, suggestion, rows,
       <div className="flex items-center gap-2">
         <input type="checkbox" checked={choice.checked} disabled={choice.value === ""} onChange={(e) => onChange({ checked: e.target.checked })} aria-label={`Chọn gán ${label}`} />
         <SearchableSelect name={`bank-payee-${payeeKey}`} options={options} value={choice.value} onChange={(v) => onChange({ value: v, checked: v !== "" })} placeholder="Chọn NCC" className="min-w-56" aria-label={`NCC của ${label}`} />
-        <Button type="button" size="xs" variant="outline" onClick={() => onChange({ value: NOT_SUPPLIER, checked: true })}>Không phải NCC</Button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="xs" variant="outline" onClick={() => onChange({ value: NOT_SUPPLIER, checked: true })}>Không phải NCC</Button>
         {tier && (choice.checked
           ? <span className="rounded border px-1 text-muted-foreground">{tier.short}</span>
           : <span className={HINT}>{tier.hint}</span>)}

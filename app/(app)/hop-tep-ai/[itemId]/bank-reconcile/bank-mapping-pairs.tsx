@@ -5,7 +5,8 @@
  * "Công trình" gán cho MÃ, ô "NCC" gán cho NGƯỜI NHẬN — hai loại gán có sẵn, lưu bằng hai action có sẵn.
  *
  * Gợi ý (NCC theo tên, lớp mã) chỉ điền sẵn, KHÔNG tick sẵn: chỉ hai nút tick hàng loạt (trên các dòng đang hiện) và
- * tay chủ mới tick, và chỉ nút "Lưu các gán đã chọn" mới ghi.
+ * tay chủ mới tick, và chỉ nút "Lưu các gán đã chọn" mới ghi. Ô "Diễn giải" mở từng UNC của cặp để chủ đọc nội dung
+ * chuyển khoản trước khi gán; ô tìm chữ tìm cả trong diễn giải.
  */
 
 import { useDeferredValue, useMemo, useState, useTransition } from "react";
@@ -18,10 +19,11 @@ import {
 import type { SupplierSuggestion } from "@/lib/hop-tep-ai/bank-reconcile/name-similarity";
 import type { CodeClass } from "@/lib/hop-tep-ai/bank-reconcile/object-code-classify";
 import type { PairSummary } from "@/lib/hop-tep-ai/bank-reconcile/payee-normalize";
+import { normalizeRecordName } from "@/lib/master-data/name-match";
 import type { SortSelection } from "@/lib/table/sort-state";
-import { formatNumber } from "@/lib/utils/format";
 import { ClassCell, ProjectCell, SortTh, SupplierCell } from "./bank-mapping-pair-cells";
 import { PairFilters } from "./bank-mapping-pair-filters";
+import { PairTableRow } from "./bank-mapping-pair-row";
 import { codeEntryOf, NO_PROJECT, NOT_SUPPLIER, payeeEntryOf } from "./bank-mapping-saved";
 import { saveMappingBatches } from "./save-mapping-batches";
 import { codePrefillOf, payeePrefillOf, useMappingPairChoices } from "./use-mapping-pair-choices";
@@ -33,8 +35,6 @@ export interface SavedTarget<P> {
 }
 
 const TH = "px-2 py-1 text-left font-medium";
-const TD = "px-2 py-1 align-top";
-const NUM = "px-2 py-1 text-right align-top tabular-nums";
 const DASH = <span className="text-muted-foreground">—</span>;
 
 const projectPickOf = (value: string): ProjectPick => (value === "" ? null : value === NO_PROJECT ? "by_description" : Number(value));
@@ -63,6 +63,8 @@ export function BankMappingPairs({ itemId, pairs, payeeSuggestions, codeClasses,
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<PairFilter>(DEFAULT_PAIR_FILTER);
   const [sort, setSort] = useState<SortSelection>({ mode: "default" });
+  // Dòng đang mở xem từng UNC; chỉ là trạng thái hiển thị, không đụng lựa chọn hay tick.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 
   // Bảng tra dựng từ props: Map, không tra thẳng object theo khóa lấy từ tệp.
   const t = useMemo(() => {
@@ -100,6 +102,13 @@ export function BankMappingPairs({ itemId, pairs, payeeSuggestions, codeClasses,
   const shownCodes = new Set(rows.map((r) => r.code));
   const strongPayees = c.strongPayees.filter((k) => shownPayees.has(k));
   const supplierCodes = c.supplierCodes.filter((code) => shownCodes.has(code));
+  const needle = normalizeRecordName(shownFilter.text);
+  const toggle = (key: string) => setExpanded((s) => { const n = new Set(s); if (!n.delete(key)) n.add(key); return n; });
+  // Xem mọi người nhận của một mã: lọc theo mã đó (bỏ các lọc khác) và mở mọi dòng của mã để đọc diễn giải cùng lúc.
+  const showCode = (code: string) => {
+    setFilter({ ...DEFAULT_PAIR_FILTER, pendingOnly: false, text: code });
+    setExpanded((s) => new Set([...s, ...allRows.filter((r) => r.code === code).map((r) => r.key)]));
+  };
 
   const save = () => {
     const payeeEntries = pickedPayees.map((k) => payeeEntryOf(t.payeeLabels.get(k) ?? k, c.payeeChoice(k).value));
@@ -151,28 +160,24 @@ export function BankMappingPairs({ itemId, pairs, payeeSuggestions, codeClasses,
                 </tr>
               </thead>
               <tbody>
-                {rows.map(({ key, code, payeeKey, payeeLabel, count, amount }) => (
-                  <tr key={key} className="border-b">
-                    <td className={`${TD} whitespace-nowrap`}>{code ?? DASH}</td>
-                    <td className={TD}><ClassCell cls={code !== null && !t.savedC.has(code) ? t.classes.get(code) : undefined} /></td>
-                    <td className={TD}>
-                      {code === null ? DASH : (
-                        <ProjectCell code={code} saved={t.savedC.get(code)?.label ?? null} choice={c.codeChoice(code)} prefill={c.codePrefill(code)}
-                          cls={t.classes.get(code)} rows={t.codeRows.get(code) ?? 1} options={codeOptions} labelOf={t.projectLabel} onChange={(n) => c.setCode([code], n)} />
-                      )}
-                    </td>
-                    <td className={TD}>{payeeLabel ?? DASH}</td>
-                    <td className={TD}>
-                      {payeeKey === null ? DASH : (
-                        <SupplierCell payeeKey={payeeKey} label={payeeLabel ?? payeeKey} saved={t.savedP.get(payeeKey)?.label ?? null} choice={c.payeeChoice(payeeKey)}
-                          suggestion={t.suggestions.get(payeeKey)} rows={t.payeeRows.get(payeeKey) ?? 1} options={payeeOptions} labelOf={t.supplierLabel}
-                          onChange={(n) => c.setPayee([payeeKey], n)} />
-                      )}
-                    </td>
-                    <td className={NUM}>{count}</td>
-                    <td className={NUM}>{formatNumber(amount)}</td>
-                  </tr>
-                ))}
+                {rows.map((row) => {
+                  const { key, code, payeeKey, payeeLabel } = row;
+                  return (
+                    <PairTableRow key={key} row={row} expanded={expanded.has(key)} onToggle={() => toggle(key)} needle={needle}
+                      codePairs={code === null ? 0 : t.codeRows.get(code) ?? 1} onShowCode={showCode} cells={{
+                        classCell: <ClassCell cls={code !== null && !t.savedC.has(code) ? t.classes.get(code) : undefined} />,
+                        projectCell: code === null ? DASH : (
+                          <ProjectCell code={code} saved={t.savedC.get(code)?.label ?? null} choice={c.codeChoice(code)} prefill={c.codePrefill(code)}
+                            cls={t.classes.get(code)} rows={t.codeRows.get(code) ?? 1} options={codeOptions} labelOf={t.projectLabel} onChange={(n) => c.setCode([code], n)} />
+                        ),
+                        supplierCell: payeeKey === null ? DASH : (
+                          <SupplierCell payeeKey={payeeKey} label={payeeLabel ?? payeeKey} saved={t.savedP.get(payeeKey)?.label ?? null} choice={c.payeeChoice(payeeKey)}
+                            suggestion={t.suggestions.get(payeeKey)} rows={t.payeeRows.get(payeeKey) ?? 1} options={payeeOptions} labelOf={t.supplierLabel}
+                            onChange={(n) => c.setPayee([payeeKey], n)} />
+                        ),
+                      }} />
+                  );
+                })}
               </tbody>
             </table>
           </div>
