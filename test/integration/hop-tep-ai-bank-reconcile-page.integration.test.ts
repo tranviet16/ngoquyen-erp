@@ -116,6 +116,8 @@ describe("Hộp tệp AI — trang tệp sổ ngân hàng (integration)", () => 
     expect(html).not.toContain("ERP có, sổ ngân hàng không có");
     expect(html).toContain("Chưa có mốc chuyển đổi công nợ vật tư");
     expect(html).not.toContain("Gán người nhận và mã đối tượng");
+    expect(html).toContain("Tệp không có cột người nhận nên không ghi được vào sổ công nợ — chỉ đối chiếu.");
+    expect(html).not.toContain(">Ghi</th>");
   });
 
   it("sổ chi tiết tài khoản có người nhận: khu gán, cột NCC theo gán, chiều ngược, mục trước mốc chuyển đổi", async () => {
@@ -126,14 +128,24 @@ describe("Hộp tệp AI — trang tệp sổ ngân hàng (integration)", () => 
       },
     });
     await prisma.supplier.create({ data: { name: TWIN_SUPPLIER } });
-    const id = await openedLedger({ format: "account_detail", entries: PAYEE_ENTRIES }, "so-chi-tiet.xlsx");
+    // Thêm một UNC sau mốc của người nhận đã gán, chưa có ở sổ công nợ: dòng ghi được (có ô tick).
+    const writable = { date: " 08/01/2026", voucher: "UNC", desc: "Trả tiền vật tư - khu Đông", tk: "33105", chi: 3_330_000, payee: "Người nhận C" };
+    const id = await openedLedger({ format: "account_detail", entries: [...PAYEE_ENTRIES, writable] }, "so-chi-tiet.xlsx");
     expect(await saveBankPayeeMappings(id, [{ payee: "Người nhận C", outcome: "supplier", supplierId: w.s1 }])).toMatchObject({ ok: true });
     const html = await pageHtml(id);
     for (const text of [
       "Sổ chi tiết tài khoản (mọi tài khoản ngân hàng)", "Gán người nhận và mã đối tượng", "Người nhận chưa gán (2)",
       "trùng tên — kiểm rồi lưu", "Xem các gán đã lưu", "NCC (theo gán)", "Mốc chuyển đổi 06/01/2026",
       "Trước mốc chuyển đổi — chỉ xem, đối chiếu tay", "ERP có, sổ ngân hàng không có", "DT.B (mã chưa gán)",
+      // Ghi vào sổ công nợ: cột «Ghi» có ô tick cho UNC sau mốc đã gán NCC; bảng lô (chưa có lô).
+      "Tick cột «Ghi»", ">Ghi</th>", 'aria-label="Chọn ghi vào sổ công nợ"', "Các lô ghi từ sổ ngân hàng (0)", "Chưa có lô nào.",
     ]) expect(html).toContain(text);
     expect(html).not.toContain("Tệp là sổ một tài khoản");
+
+    await prisma.moduleAvailability.update({ where: { moduleKey: "cong-no-vt" }, data: { status: "development" } });
+    const unreleased = await pageHtml(id);
+    expect(unreleased).toContain("Sổ công nợ vật tư chưa phát hành — chưa ghi được từ sổ ngân hàng.");
+    expect(unreleased).not.toContain(">Ghi</th>");
+    expect(unreleased).not.toContain("Các lô ghi từ sổ ngân hàng");
   });
 });

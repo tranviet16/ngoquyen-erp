@@ -64,10 +64,36 @@ function ambiguousRound(t: Target, ledger: readonly LedgerRow[]): boolean {
   return ledger.filter((x) => (fam.size === 0 || fam.has(x.projectId)) && Math.abs(x.day - t.day) <= 10 && (x.tt === t.p.amount || x.hd === t.p.amount)).length >= 2;
 }
 
-function reverseItems(input: ReconcileInput, openLedger: readonly LedgerRow[], cash: readonly CashRow[]): ReverseItem[] {
+/** Cửa sổ ngày của cờ "nghi trùng": dòng nhập tay lệch ≤ ngần này ngày với một dòng ghi từ sổ ngân hàng. */
+export const SUSPECT_WINDOW_DAYS = 10;
+
+const amountsOfRow = (x: { tt: number; hd: number }): number[] => [x.tt, x.hd].filter((a) => a !== 0);
+
+/**
+ * Lô của dòng ghi từ sổ ngân hàng gần nhất (cùng NCC, cùng số tiền TT hoặc HĐ, lệch ≤ 10 ngày) với một khoản nhập tay:
+ * đội có thể đã nhập lại một khoản đã ghi từ báo cáo. Hòa thì lấy dòng id nhỏ hơn.
+ */
+function suspectBatchOf(x: LedgerRow, linked: readonly { row: LedgerRow; batchId: number }[]): number | null {
+  const amounts = amountsOfRow(x);
+  const hit = linked
+    .filter(({ row }) => row.supplierId === x.supplierId && Math.abs(row.day - x.day) <= SUSPECT_WINDOW_DAYS
+      && amountsOfRow(row).some((a) => amounts.includes(a)))
+    .sort((a, b) => Math.abs(a.row.day - x.day) - Math.abs(b.row.day - x.day) || a.row.ids[0] - b.row.ids[0])[0];
+  return hit?.batchId ?? null;
+}
+
+function reverseItems(input: ReconcileInput, ledger: readonly LedgerRow[], openLedger: readonly LedgerRow[], cash: readonly CashRow[]): ReverseItem[] {
   if (!input.reverseEnabled || !input.period) return [];
   const { from, to } = input.period;
+  const links = input.bankLinks;
+  const fileKeys = new Set(links.keys.values());
+  const batchOf = (x: LedgerRow) => (x.ids.length === 1 ? links.ledger.get(x.ids[0]) ?? null : null);
+  const linked = ledger.flatMap((row) => {
+    const link = batchOf(row);
+    return link ? [{ row, batchId: link.batchId }] : [];
+  });
   return openLedger.filter((x) => x.date >= from && x.date <= to).map((x) => {
+    const link = batchOf(x);
     const amounts = [x.tt, x.hd].filter((a) => a !== 0);
     const page = cash
       .filter((p) => p.projectId === x.projectId && Math.abs(p.day - x.day) <= 10 && (amounts.includes(p.bankVnd) || amounts.includes(p.cashVnd)))
@@ -81,8 +107,25 @@ function reverseItems(input: ReconcileInput, openLedger: readonly LedgerRow[], c
     const reason: ReverseItem["reason"] = page
       ? { kind: "cash_page_same_amount", cashPaymentId: page.id }
       : other ? { kind: "tt_hd_other_date", otherIds: other.ids } : null;
-    return { ids: x.ids, date: x.date, projectId: x.projectId, supplierId: x.supplierId, entityId: x.entityId, tt: x.tt, hd: x.hd, reason };
+    return {
+      ids: x.ids, date: x.date, projectId: x.projectId, supplierId: x.supplierId, entityId: x.entityId, tt: x.tt, hd: x.hd, reason,
+      bankBatch: link ? { batchId: link.batchId, uncInFile: fileKeys.has(link.bankKey) } : null,
+      suspectBatchId: link ? null : suspectBatchOf(x, linked),
+    };
   });
+}
+
+/**
+ * Lô của dòng ghi từ sổ ngân hàng mà một lượt khớp thường đã dùng cho UNC khác khóa (diễn giải hay người nhận trong
+ * tệp đã đổi so với lúc ghi). UNC khớp lại chính dòng của mình (liên kết có vấn đề) thì không tính: đã có `linkIssue`.
+ */
+function matchedBatchOf(m: TargetMatch | null, key: string | null, input: ReconcileInput): number | null {
+  if (!m?.ledger || m.reason.pass === "bank_link") return null;
+  for (const id of m.ledger.flatMap((r) => r.ids)) {
+    const link = input.bankLinks.ledger.get(id);
+    if (link && link.bankKey !== key) return link.batchId;
+  }
+  return null;
 }
 
 const projectKey = (candidates: readonly number[]) => (candidates.length > 0 ? candidates.join("|") : "unknown");
@@ -99,12 +142,14 @@ export function buildResults(a: {
   const rows: PayableResult[] = a.payables.map((p, i) => {
     const scope = a.scopes[i];
     const party = a.input.parties.get(p.row);
+    const bankKey = a.input.bankLinks.keys.get(p.row) ?? null;
     const base = {
       payable: p, candidates: [] as number[], related: [] as number[], ruleId: null as number | null, note: null as string | null,
       outLabel: null as string | null, reason: null, gapDays: null, erp: null, hints: [] as ReconcileHint[],
       flags: { lateGap: false, otherProject: false, grouped: false, split: false, ambiguousRound: false },
       supplierId: party?.supplierId ?? null, payeeMappingId: party?.payeeMappingId ?? null, otherSupplier: false,
       projectSource: null, projectConflict: false, scopeConflict: false,
+      bankKey, batchId: null, linkIssue: bankKey === null ? null : a.input.bankLinks.issues.get(bankKey) ?? null, matchedBatchId: null,
     };
     if (scope.kind === "out_of_scope") {
       return { ...base, status: "out_of_scope", ruleId: scope.ruleId, outLabel: scope.label, scopeConflict: scope.scopeConflict };
@@ -116,6 +161,7 @@ export function buildResults(a: {
     return {
       ...base, status, candidates: t.candidates, related: t.related, ruleId: scope.ruleId, note: scope.note,
       projectSource: scope.projectSource, projectConflict: scope.projectConflict, otherSupplier: m?.otherSupplier ?? false,
+      batchId: m?.batchId ?? null, matchedBatchId: matchedBatchOf(m, bankKey, a.input),
       reason: m?.reason ?? null, gapDays: m?.gap ?? null, erp: m ? erpOf(m) : null,
       hints: [...t.hints, ...(OPEN.includes(status) ? hintsFor(t, openTargets, openLedger) : [])],
       flags: {
@@ -137,5 +183,5 @@ export function buildResults(a: {
     totals.set(key, total);
   }
   const projectTotals = [...totals.values()].sort((x, y) => (x.key === "unknown" ? 1 : y.key === "unknown" ? -1 : x.key < y.key ? -1 : x.key > y.key ? 1 : 0));
-  return { rows, reverse: reverseItems(a.input, openLedger, a.cash), projectTotals };
+  return { rows, reverse: reverseItems(a.input, a.ledger, openLedger, a.cash), projectTotals };
 }

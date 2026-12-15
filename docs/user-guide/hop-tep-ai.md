@@ -236,7 +236,7 @@ Mục đích: tìm khoản chi ngân hàng trả nhà cung cấp (TK 331) mà s�
 
 1. Tải tệp lên, tick tệp ở tab **Chờ cho AI đọc**, bấm **Nhận diện mẫu Excel**. Tệp được nhận là **Sổ ngân hàng (phần mềm kế toán)** và sang tab **Chờ xác nhận**. Tệp này không xác nhận thành loại khác được.
 2. Mở tệp, bấm **Mở bảng đối chiếu**. Hệ thống đọc cả tệp và kiểm **tổng phát sinh** và **số dư** (đầu kỳ + Thu − Chi = cuối kỳ, số dư từng ngày liền mạch). Lệch thì báo lý do và không mở — xuất lại tệp.
-3. Tệp sang tab **Đã chuyển**; trang của tệp từ đây là bảng đối chiếu. Không có gì được ghi vào sổ công nợ hay trang Chi tiền Dự án.
+3. Tệp sang tab **Đã chuyển**; trang của tệp từ đây là bảng đối chiếu. Mở bảng không ghi gì vào sổ công nợ hay trang Chi tiền Dự án — chỉ ghi khi chủ tick dòng và bấm **Ghi** (xem **Ghi vào sổ công nợ** dưới).
 
 **Trang đối chiếu** tính lại mỗi lần mở với dữ liệu ERP lúc đó: nhập thêm khoản còn thiếu vào sổ công nợ thì lần mở sau dòng đó thành **Đã ghi sổ**, không cần thao tác gì thêm. Đầu trang ghi loại sổ, kỳ, số dòng chi TK 331, **số dư cuối kỳ** (để so với app ngân hàng), ngày dữ liệu ERP (khoản thanh toán vật tư mới nhất) và các cảnh báo (quy tắc không còn dự án, tệp mới hơn, dòng NCC hoàn tiền và dòng Chi âm TK 331 — bút toán đảo — không đối chiếu). Bảng **Tổng hợp theo công trình** cho số UNC và tổng tiền theo từng mục. Mỗi dòng chi TK 331 nằm ở đúng một mục:
 
@@ -246,7 +246,7 @@ Mục đích: tìm khoản chi ngân hàng trả nhà cung cấp (TK 331) mà s�
 | **Chi TK 331 chưa xếp loại** | Diễn giải không theo cách viết trả NCC và không quy tắc nào bắt. |
 | **Có ở Chi tiền Dự án, chưa có ở sổ công nợ NCC** | Khoản có ở trang Chi tiền Dự án (UNC so cột chuyển khoản, PC so cột tiền mặt) nhưng sổ công nợ NCC chưa có. |
 | **Sau ngày dữ liệu ERP** | Ngày UNC sau khoản thanh toán vật tư mới nhất trong ERP — có thể chỉ là chưa kịp nhập. |
-| **Đã ghi sổ** (thu gọn) | Sổ công nợ có dòng thanh toán cùng công trình, bằng TT hoặc HĐ, gần ngày. Người nhận đã gán NCC thì dòng của đúng NCC đó được khớp trước; sổ không có người nhận thì mục này không khẳng định đúng NCC. Dòng tô màu (lệch nhiều ngày, khác công trình, khớp dòng của NCC khác, mã và quy tắc chỉ hai công trình khác nhau, số tròn dễ nhầm) xếp đầu, nên liếc lại. |
+| **Đã ghi sổ** (thu gọn) | UNC đã ghi từ trang này (lý do **ghi từ sổ ngân hàng, lô #N**), hoặc sổ công nợ có dòng thanh toán cùng công trình, bằng TT hoặc HĐ, gần ngày. Người nhận đã gán NCC thì dòng của đúng NCC đó được khớp trước; sổ không có người nhận thì mục này không khẳng định đúng NCC. Dòng tô màu (lệch nhiều ngày, khác công trình, khớp dòng của NCC khác, mã và quy tắc chỉ hai công trình khác nhau, số tròn dễ nhầm) xếp đầu, nên liếc lại. |
 | **ERP có, sổ ngân hàng không có** | Chỉ với sổ phủ mọi tài khoản ngân hàng (Sổ tiền gửi Ngân hàng, Sổ chi tiết tài khoản toàn bộ TK 112): khoản thanh toán NCC trong ERP, ngày trong kỳ của tệp, không khớp UNC nào — thường là đội trả tiền mặt hoặc ghi khác ngày. Nhóm theo Chủ thể rồi công trình; dòng trước mốc chuyển đổi tách ra phần thu gọn cuối mục. |
 | **Trước mốc chuyển đổi** (thu gọn) | UNC chưa khớp có ngày tới hết mốc chuyển đổi công nợ vật tư: công nợ trước mốc đã chốt bằng số dư chuyển đổi, nên chỉ xem và đối chiếu tay, không nhập lại từng dòng. Chưa có mốc thì trang ghi **Chưa có mốc chuyển đổi công nợ vật tư** và không tách mục này. |
 | **Ngoài phạm vi** (thu gọn) | Điện, nước, người nhận đã gán **Không phải NCC** và các nhóm do quy tắc "ngoài phạm vi" bắt; có tổng theo nhóm và xem được từng dòng. Dòng người nhận đã gán NCC mà quy tắc vẫn loại được tô màu và xếp đầu — kiểm lại quy tắc. |
@@ -275,6 +275,27 @@ Khi khớp với sổ công nợ, ở mỗi bước (cùng ngày, lệch đến 
 - Bấm **Xem trước**: bảng hiện, ở **từng** tệp sổ ngân hàng đang mở, số dòng quy tắc bắt, tổng tiền và nhóm chuyển từ → sang. **Lưu quy tắc** chỉ bật sau khi xem trước; sửa form thì phải xem trước lại. Dữ liệu ERP hay quy tắc đổi giữa lúc xem và lúc lưu thì hệ thống báo **Số liệu đã đổi — xem trước lại**.
 - **↑ / ↓** đổi thứ tự, **Xóa** bỏ quy tắc. Dự án chính của quy tắc bị xóa thì quy tắc bị bỏ qua và trang cảnh báo.
 
+**Ghi vào sổ công nợ.** Với **Sổ chi tiết tài khoản** (có cột người nhận), khi đã có mốc chuyển đổi công nợ vật tư và sổ công nợ vật tư đã phát hành, chủ ghi được UNC còn thiếu thẳng vào sổ công nợ vật tư thay vì nhập tay. Thiếu một trong các điều kiện đó thì trang ghi lý do và chỉ đối chiếu.
+
+1. Ở mục **Chưa ghi nhận** và **Sau ngày dữ liệu ERP**, cột **Ghi** có ô tick ở UNC ghi được: ngày sau mốc chuyển đổi, người nhận đã gán NCC, chưa ghi ở lô nào, không bị quy tắc "ngoài phạm vi" loại.
+2. Tick dòng, chọn **phía**: **Cả TT và HĐ** (mặc định), **Chỉ TT** hay **Chỉ HĐ**. Dòng chưa rõ công trình, mã và quy tắc chỉ hai công trình khác nhau, hay quy tắc cho nhiều công trình thì phải chọn công trình ở dòng. Mỗi lô tối đa **25 dòng**; thanh dưới đáy đếm số dòng và tổng tiền.
+3. Bấm **Xem trước**. Bản xem trước hiện:
+   - dòng sẽ ghi: ngày, NCC, công trình, Chủ thể (theo công trình), TT, HĐ, diễn giải;
+   - dòng **Không ghi** kèm lý do: đã ghi ở lô khác, trước mốc chuyển đổi, người nhận chưa gán NCC, công trình đã xóa hay chưa gán Chủ thể, đợt thanh toán đang mở hoặc đã đóng có dòng cùng NCC × công trình (đóng đợt thay vì ghi từ ngân hàng), cùng NCC đã có thanh toán cùng số tiền trong 10 ngày, NCC khác cùng công trình có thanh toán cùng số tiền trong 3 ngày, hay trong tệp có hoàn tiền / bút toán đảo cùng số tiền trong 35 ngày. Khoản thật sự khác mà bị chặn vì trùng thì nhập tay ở sổ công nợ;
+   - **cảnh báo** gom theo nhóm, mỗi nhóm một ô **Đã kiểm** phải tick: NCC × công trình chưa có phát sinh nào, ghi sẽ tạo kỳ đối chiếu tháng mới (và đưa phiếu chờ vào sổ), tệp do người khác tải lên, sổ nhân công có thanh toán cùng số tiền gần ngày, và UNC **sau ngày dữ liệu ERP** — đội chưa nhập tới ngày đó và vẫn có thể nhập tay, nên báo đội các khoản đã ghi để khỏi nhập lại;
+   - **kỳ đã ký sẽ ghi đè**: dòng rơi vào kỳ đối chiếu đã ký với NCC thì được ghi đè và mọi kỳ đã ký từ ngày đó trở đi được đông cứng lại (số đã ký tính lại, giữ ngày ký). Mỗi kỳ một ô phải tick; mỗi lần đông cứng lại được ghi nhật ký.
+4. Bấm **Ghi N dòng** (chỉ bật khi đã tick đủ các ô và lựa chọn chưa đổi từ lần xem trước). Mỗi dòng thành một khoản **thanh toán** chưa duyệt ở sổ công nợ vật tư, nội dung là diễn giải UNC, ghi chú **Ghi từ sổ ngân hàng — lô #N**. Cả lô ghi một lần: một dòng lỗi thì không dòng nào được ghi. Số liệu đổi giữa lúc xem và lúc ghi (ai đó vừa nhập, vừa ghi lô khác, sửa gán…) thì hệ thống báo **Số liệu đã đổi — xem trước lại** hay **UNC vừa được ghi ở lô khác — xem trước lại**.
+5. Dòng đã ghi sang mục **Đã ghi sổ** với lý do **ghi từ sổ ngân hàng, lô #N**; tệp sổ ngân hàng khác có cùng UNC cũng nhận ra. Dòng ghi xong vẫn sửa, xóa được ở sổ công nợ như dòng nhập tay. Xóa dòng ở sổ công nợ thì UNC quay lại **Chưa ghi nhận** và ghi lại được. Sửa số tiền, NCC hay công trình của dòng thì trang thôi dùng liên kết và tô màu dòng để kiểm; chỉ sửa ngày thì UNC vẫn ở **Đã ghi sổ**.
+
+**Các lô ghi từ sổ ngân hàng.** Bảng lô ở cuối trang đối chiếu và ở trang **Hộp tệp AI** (kể cả khi tệp nguồn đã bỏ): số lô, lúc ghi, người ghi, tệp nguồn, số dòng, tổng tiền, có ghi đè kỳ đã ký không, đã hoàn tác chưa. Bấm **Hoàn tác lô** để xem trước rồi hoàn tác:
+
+- dòng sổ của lô bị xóa (xóa mềm, có nhật ký); dòng đã bị xóa tay trước đó chỉ được nhả liên kết;
+- dòng đã sửa tay (ngày, số tiền, NCC, công trình) hay đã duyệt / đã trả sau khi ghi vẫn bị xóa — phải tick **Đã kiểm**;
+- dòng nay thuộc kỳ đã ký thì hoàn tác ghi đè và đông cứng lại kỳ đó, mỗi kỳ một ô phải tick;
+- kỳ đối chiếu tháng lô đã tạo và phiếu chờ đã đưa vào sổ được giữ lại.
+
+UNC của lô đã hoàn tác quay lại **Chưa ghi nhận**.
+
 **Tải Excel.** Nút **Tải Excel** ở đầu trang tải đúng số liệu trang đang hiện, tính lại lúc bấm: sheet Tổng hợp (có cột **Trước mốc** khi có mốc chuyển đổi), Chưa ghi nhận (kèm các nhóm chưa khớp khác và nhóm trước mốc, có cột trạng thái), Chưa xếp loại, Đã ghi sổ, ERP có — NH không có (chỉ với sổ phủ mọi tài khoản ngân hàng) và Cách đọc. Sổ có người nhận thêm cột **Người nhận**, **NCC (theo gán)** và **Mã**. Tệp có số tiền thật và diễn giải ngân hàng: chỉ gửi cho người nhập liệu cần nhập bổ sung, không chuyển tiếp rộng. Mỗi lần tải được ghi nhật ký.
 
 **Đọc lại tệp.** Khi bộ đọc sổ được nâng cấp, trang báo bản đọc đã cũ và có nút **Đọc lại tệp**.
@@ -287,7 +308,7 @@ Khi khớp với sổ công nợ, ở mỗi bước (cùng ngày, lệch đến 
 
 - Chủ bỏ được tệp ở mọi bước. Tệp đang chờ máy đọc thì việc đọc được rút lại; kết quả về muộn bị bỏ qua.
 - Bỏ tệp đã chuyển chỉ gỡ khỏi Hộp tệp AI: hóa đơn ở Sổ hóa đơn, tài liệu ở tab Hợp Đồng, dòng ở sổ phiếu ngày, tab Nghiệm thu, tab Dự toán, giá ở trang Báo giá của NCC và vật tư đã tạo giữ nguyên.
-- Bỏ tệp sổ ngân hàng đã mở thì xóa luôn bản đọc của tệp; quy tắc diễn giải giữ nguyên.
+- Bỏ tệp sổ ngân hàng đã mở thì xóa luôn bản đọc của tệp; quy tắc diễn giải giữ nguyên. Dòng đã ghi vào sổ công nợ từ tệp đó giữ nguyên; hộp hỏi lại nhắc số lô đã ghi, và hoàn tác lô vẫn làm được ở bảng lô của trang Hộp tệp AI.
 
 ---
 

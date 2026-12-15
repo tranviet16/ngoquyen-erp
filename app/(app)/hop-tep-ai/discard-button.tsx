@@ -7,14 +7,17 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { discardInboxItem } from "@/lib/hop-tep-ai/inbox-service";
 
-export function DiscardButton({ itemId, handedOff = false }: { itemId: number; handedOff?: boolean }) {
+export function DiscardButton({ itemId, handedOff = false, liveBankBatches = 0 }: { itemId: number; handedOff?: boolean; liveBankBatches?: number }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
   function onClick() {
+    const batches = liveBankBatches > 0
+      ? ` Tệp có ${liveBankBatches} lô đã ghi vào sổ công nợ — các dòng đó giữ nguyên; hoàn tác vẫn làm được ở danh sách lô.`
+      : "";
     const ask = handedOff
-      ? "Bỏ tệp này khỏi Hộp tệp AI? Dữ liệu đã chuyển sang module đích giữ nguyên."
+      ? `Bỏ tệp này khỏi Hộp tệp AI? Dữ liệu đã chuyển sang module đích giữ nguyên.${batches}`
       : "Bỏ tệp này khỏi Hộp tệp AI?";
     if (!window.confirm(ask)) return;
     start(async () => {

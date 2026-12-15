@@ -48,6 +48,8 @@ export interface OwnerItemView extends UploaderItemView {
   targetHref: string | null;
   /** Tệp chưa bỏ của người khác có cùng nội dung. */
   duplicateOf: number[];
+  /** Số lô ghi từ sổ ngân hàng chưa hoàn tác của tệp — nhắc khi bỏ tệp. */
+  liveBankBatches: number;
 }
 
 type JsonObject = Record<string, Prisma.JsonValue>;
@@ -119,6 +121,11 @@ export async function listOwnerItems(now = new Date()): Promise<OwnerItemView[]>
   });
   const bySha = new Map<string, { id: number; uploaderId: string }[]>();
   for (const r of sameContent) bySha.set(r.fileSha256, [...(bySha.get(r.fileSha256) ?? []), { id: r.id, uploaderId: r.uploaderId }]);
+  const batches = history.length === 0 ? [] : await prisma.bankPaymentBatch.findMany({
+    where: { inboxFileId: { in: history.map((r) => r.id) }, undoneAt: null }, select: { inboxFileId: true },
+  });
+  const batchCount = new Map<number, number>();
+  for (const b of batches) batchCount.set(b.inboxFileId, (batchCount.get(b.inboxFileId) ?? 0) + 1);
 
   return Promise.all(rows.map(async (r) => {
     const status = r.status as InboxStatus;
@@ -139,6 +146,7 @@ export async function listOwnerItems(now = new Date()): Promise<OwnerItemView[]>
       handoffKind: (r.handoffKind as HandoffKind | null) ?? null,
       targetHref: status === "handed_off" ? handoffHref(r.id, r.handoffKind, r.handoff) : null,
       duplicateOf: (bySha.get(r.fileSha256) ?? []).filter((o) => o.id !== r.id && o.uploaderId !== r.uploaderId).map((o) => o.id),
+      liveBankBatches: batchCount.get(r.id) ?? 0,
     };
   }));
 }

@@ -14,6 +14,7 @@ import {
 } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view";
 import { codeText, groupBySupplier, mappedCodesOf, supplierText } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view-party";
 import { AddRuleButton } from "./bank-rule-form";
+import { PickCell } from "./bank-payment-select";
 
 export const TH = "px-2 py-1 text-left font-medium";
 export const TD = "px-2 py-1 align-top";
@@ -55,17 +56,18 @@ function PartyCells({ r, report, codes }: { r: PayableResult; report: BankReconc
   );
 }
 
-/** Dòng chưa khớp hoặc chưa xếp loại: ngày, số tiền, diễn giải, quy tắc, ghi chú, gợi ý. */
-function OpenTable({ rows, report, numbers, addRule }: { rows: PayableResult[]; report: BankReconcileReport; numbers: RuleNumbers; addRule: boolean }) {
+/** Dòng chưa khớp hoặc chưa xếp loại: ngày, số tiền, diễn giải, quy tắc, ghi chú, gợi ý; `pick` thêm cột "Ghi" (ô tick ghi vào sổ công nợ). */
+function OpenTable({ rows, report, numbers, addRule, pick }: { rows: PayableResult[]; report: BankReconcileReport; numbers: RuleNumbers; addRule: boolean; pick?: boolean }) {
   const codes = mappedCodesOf(report.mapping);
   return (
     <TableFrame head={<>
-      <th className={TH}>Ngày</th><th className={TH}>Số CT</th><th className={`${TH} text-right`}>Số tiền</th><th className={TH}>Diễn giải</th>
+      {pick && <th className={TH}>Ghi</th>}<th className={TH}>Ngày</th><th className={TH}>Số CT</th><th className={`${TH} text-right`}>Số tiền</th><th className={TH}>Diễn giải</th>
       <PartyHead report={report} />
       <th className={TH}>Quy tắc</th><th className={TH}>Ghi chú</th><th className={TH}>Gợi ý</th>{addRule && <th className={TH} />}
     </>}>
       {rows.map((r) => (
         <tr key={r.payable.row} className="border-b">
+          {pick && <PickCell bankKey={r.bankKey} />}
           <td className={`${TD} whitespace-nowrap`}>{viDate(r.payable.date)}</td>
           <td className={TD}>{r.payable.voucher}</td>
           <td className={NUM}>{money(r.payable.amount)}</td>
@@ -83,9 +85,9 @@ function OpenTable({ rows, report, numbers, addRule }: { rows: PayableResult[]; 
 
 /**
  * Dòng chưa khớp nhóm theo công trình suy ra (rồi theo NCC đã gán khi tệp có người nhận); nhóm "Chưa rõ công trình"
- * có nút "Thêm quy tắc" ở từng dòng.
+ * có nút "Thêm quy tắc" ở từng dòng. `pick`: cột "Ghi" để chọn UNC ghi vào sổ công nợ.
  */
-export function OpenRowsByProject({ rows, report, numbers }: { rows: PayableResult[]; report: BankReconcileReport; numbers: RuleNumbers }) {
+export function OpenRowsByProject({ rows, report, numbers, pick }: { rows: PayableResult[]; report: BankReconcileReport; numbers: RuleNumbers; pick?: boolean }) {
   return (
     <>
       {groupByProject(rows, report.projects).map((g) => (
@@ -94,9 +96,9 @@ export function OpenRowsByProject({ rows, report, numbers }: { rows: PayableResu
           {report.ledger.hasPayee ? groupBySupplier(g.rows, report.suppliers).map((sg) => (
             <div key={sg.key} className="space-y-1 pl-3">
               <h5 className="text-xs font-medium">{sg.label} <span className="font-normal text-muted-foreground">— {sg.rows.length} UNC · {money(sg.amount)}</span></h5>
-              <OpenTable rows={sg.rows} report={report} numbers={numbers} addRule={g.key === "unknown"} />
+              <OpenTable rows={sg.rows} report={report} numbers={numbers} addRule={g.key === "unknown"} pick={pick} />
             </div>
-          )) : <OpenTable rows={g.rows} report={report} numbers={numbers} addRule={g.key === "unknown"} />}
+          )) : <OpenTable rows={g.rows} report={report} numbers={numbers} addRule={g.key === "unknown"} pick={pick} />}
         </div>
       ))}
     </>

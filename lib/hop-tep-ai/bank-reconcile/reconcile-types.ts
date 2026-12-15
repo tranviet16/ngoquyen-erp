@@ -46,8 +46,39 @@ export interface PayableParty {
   codeMapped: boolean;
 }
 
+/** Phía của dòng sổ đã ghi từ một UNC: cả TT và HĐ, chỉ TT, chỉ HĐ. */
+export type PaymentSide = "tt" | "hd" | "both";
+
+/** Liên kết còn hợp lệ của một UNC (dòng sổ vẫn đúng như lúc ghi). */
+export interface BankLinkRef {
+  batchId: number;
+  ledgerId: number;
+  side: PaymentSide;
+}
+
+/** Vì sao liên kết sống của một UNC không được dùng: dòng sổ đã bị sửa, hay người nhận / mã của UNC khác ảnh chụp. */
+export type LinkIssue = "edited" | "mismatch";
+
+/**
+ * Các UNC đã ghi từ sổ ngân hàng (`bank-payment-links.ts`). Rỗng (`NO_BANK_LINKS`) cho đúng kết quả như khi chưa có
+ * tính năng ghi.
+ */
+export interface BankLinkInput {
+  /** Khóa UNC (`bank-payment-key.ts`) theo dòng Excel. */
+  keys: ReadonlyMap<number, string>;
+  /** Liên kết còn hợp lệ, theo khóa UNC: UNC đó là "Đã ghi sổ" qua liên kết, trước mọi lượt khớp. */
+  valid: ReadonlyMap<string, BankLinkRef>;
+  /** Khóa có liên kết sống nhưng không còn hợp lệ: UNC đi qua các lượt khớp thường. */
+  issues: ReadonlyMap<string, LinkIssue>;
+  /** Mọi dòng sổ của lát ERP có liên kết sống (hợp lệ hay không): id dòng → lô và khóa UNC. Không gộp TT/HĐ. */
+  ledger: ReadonlyMap<number, { batchId: number; bankKey: string }>;
+}
+
+export const NO_BANK_LINKS: BankLinkInput = { keys: new Map(), valid: new Map(), issues: new Map(), ledger: new Map() };
+
 export interface ReconcileInput {
   payables: readonly BankPayable[];
+  bankLinks: BankLinkInput;
   /** Người nhận / mã đã gán theo `payable.row`; rỗng (tệp không có người nhận, hay chưa gán gì) = khớp như trước. */
   parties: ReadonlyMap<number, PayableParty>;
   rules: readonly DescriptionRule[];
@@ -73,8 +104,11 @@ export type PayableStatus =
   | "out_of_scope"
   | "unclassified";
 
-/** Lượt đã khớp dòng: 1:1, 1:1 với nhóm TT-riêng/HĐ-riêng, nhiều UNC → 1 dòng, 1 UNC → nhiều dòng, Chi tiền Dự án. */
-export type MatchPass = "one_to_one" | "one_to_one_group" | "many_to_one" | "one_to_many" | "cash_page";
+/**
+ * Lượt đã khớp dòng: liên kết ghi từ sổ ngân hàng, 1:1, 1:1 với nhóm TT-riêng/HĐ-riêng, nhiều UNC → 1 dòng, 1 UNC →
+ * nhiều dòng, Chi tiền Dự án.
+ */
+export type MatchPass = "bank_link" | "one_to_one" | "one_to_one_group" | "many_to_one" | "one_to_many" | "cash_page";
 
 export interface MatchReason {
   pass: MatchPass;
@@ -143,6 +177,17 @@ export interface PayableResult {
   projectConflict: boolean;
   /** Người nhận đã gán NCC nhưng quy tắc ngoài phạm vi của chủ loại dòng. */
   scopeConflict: boolean;
+  /** Khóa UNC độc lập tệp. */
+  bankKey: string | null;
+  /** Lô đã ghi UNC này (khớp qua liên kết còn hợp lệ). */
+  batchId: number | null;
+  /** UNC có liên kết sống mà không dùng được. */
+  linkIssue: LinkIssue | null;
+  /**
+   * Lượt khớp thường dùng một dòng sổ ghi từ sổ ngân hàng của UNC khác khóa (diễn giải hay người nhận trong tệp đã
+   * đổi so với lúc ghi): lô của dòng đó.
+   */
+  matchedBatchId: number | null;
 }
 
 /** Khoản ERP (đã gộp TT-riêng/HĐ-riêng) trong kỳ mà sổ ngân hàng không có. */
@@ -158,6 +203,13 @@ export interface ReverseItem {
     | { kind: "cash_page_same_amount"; cashPaymentId: number }
     | { kind: "tt_hd_other_date"; otherIds: number[] }
     | null;
+  /**
+   * Dòng ghi từ sổ ngân hàng mà không UNC nào của tệp dùng: lô của dòng, và tệp có UNC cùng khóa không (có: UNC đó
+   * không còn khớp dòng này; không: tệp này không có UNC đó).
+   */
+  bankBatch: { batchId: number; uncInFile: boolean } | null;
+  /** Dòng nhập tay cùng NCC, cùng số tiền, lệch ≤ 10 ngày với một dòng ghi từ sổ ngân hàng: lô của dòng kia. */
+  suspectBatchId: number | null;
 }
 
 export interface ProjectTotal {

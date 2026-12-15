@@ -35,6 +35,8 @@ export interface TargetMatch {
   cash: CashRow | null;
   /** UNC có NCC (gán người nhận) mà khớp dòng sổ của NCC khác. */
   otherSupplier: boolean;
+  /** Khớp qua liên kết ghi từ sổ ngân hàng: lô đã ghi. */
+  batchId?: number;
 }
 
 /** Một UNC trong phạm vi đối chiếu. `known` = có công trình suy ra. */
@@ -56,9 +58,10 @@ export const otherSupplierOf = (t: Pick<Target, "supplierId">, rows: readonly Pi
 
 /**
  * Gộp dòng chỉ-TT và chỉ-HĐ cùng NCC × dự án × ngày thành một khoản (TT = tổng TT, HĐ = tổng HĐ). Kết quả sắp theo
- * ngày rồi id — `ledgerWindow` dựa vào thứ tự này.
+ * ngày rồi id — `ledgerWindow` dựa vào thứ tự này. Dòng trong `excludeIds` (ghi từ sổ ngân hàng) đứng riêng, không
+ * gộp với dòng nào: gộp sẽ cho một UNC khác dùng chung cờ `used` với nó.
  */
-export function mergeLedger(payments: readonly ErpPayment[]): LedgerRow[] {
+export function mergeLedger(payments: readonly ErpPayment[], excludeIds: ReadonlySet<number> = new Set()): LedgerRow[] {
   const sorted = [...payments].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
   const rows: LedgerRow[] = sorted.map((x) => ({
     ids: [x.id], date: x.date, day: dayNumber(x.date), projectId: x.projectId, supplierId: x.supplierId, entityId: x.entityId,
@@ -67,6 +70,7 @@ export function mergeLedger(payments: readonly ErpPayment[]): LedgerRow[] {
   const merged = new Set<LedgerRow>();
   const groups = new Map<string, LedgerRow[]>();
   for (const r of rows) {
+    if (excludeIds.has(r.ids[0])) continue;
     const key = `${r.supplierId}|${r.projectId}|${r.date}`;
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }

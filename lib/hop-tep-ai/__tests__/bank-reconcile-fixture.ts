@@ -5,7 +5,7 @@
 import type { BankPayable } from "../bank-reconcile/bank-reconcile-types";
 import type { DescriptionRule } from "../bank-reconcile/description-rules";
 import { reconcile } from "../bank-reconcile/reconcile-match";
-import type { CashPagePayment, ErpPayment, ReconcileInput, ReconcileResult } from "../bank-reconcile/reconcile-types";
+import { NO_BANK_LINKS, type CashPagePayment, type ErpPayment, type ReconcileInput, type ReconcileResult } from "../bank-reconcile/reconcile-types";
 
 export const EAST = 1;
 export const WEST = 2;
@@ -41,7 +41,7 @@ export function run(
   payables: BankPayable[], erpPayments: ErpPayment[], cashPayments: CashPagePayment[] = [], over: Partial<ReconcileInput> = {},
 ): ReconcileResult {
   return reconcile({
-    payables, parties: new Map(), rules: RULES, liveProjectIds: new Set([EAST, WEST, SOUTH]), erpPayments, cashPayments,
+    payables, parties: new Map(), bankLinks: NO_BANK_LINKS, rules: RULES, liveProjectIds: new Set([EAST, WEST, SOUTH]), erpPayments, cashPayments,
     cutoff: "2026-06-30", period: { from: "2026-01-01", to: "2026-06-30" }, reverseEnabled: true, ...over,
   });
 }
@@ -99,7 +99,7 @@ export function generated(nUnc: number, nErp: number, seed: number): ReconcileIn
     id: 5000 + i, date: isoDay(int(0, 330)), projectId: int(1, AREAS.length), bankVnd: rand() < 0.7 ? amount() : 0, cashVnd: rand() < 0.5 ? amount() : 0,
   }));
   return {
-    payables, parties: new Map(), rules: GENERATED_RULES, liveProjectIds: new Set(AREAS.map((_, i) => i + 1)), erpPayments, cashPayments,
+    payables, parties: new Map(), bankLinks: NO_BANK_LINKS, rules: GENERATED_RULES, liveProjectIds: new Set(AREAS.map((_, i) => i + 1)), erpPayments, cashPayments,
     cutoff: "2026-11-15", period: { from: "2026-01-01", to: "2026-11-30" }, reverseEnabled: true,
   };
 }

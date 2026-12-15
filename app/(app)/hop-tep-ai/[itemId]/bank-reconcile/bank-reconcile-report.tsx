@@ -20,6 +20,29 @@ import { BankRulePanel, type RuleRowView } from "./bank-rule-panel";
 import { CashPageTable, NUM, OpenRowsByProject, OutOfScopeRows, RecordedTable, TableFrame, TD, TH, UnclassifiedTable } from "./bank-reconcile-tables";
 import { OutOfScopeTotals, ProjectTotalsTable, ReverseTables, Section } from "./bank-reconcile-summary";
 import { HowToRead } from "./bank-reconcile-how-to-read";
+import { isModuleReleased } from "@/lib/acl/module-availability";
+import { loadBankPaymentBatches } from "@/lib/hop-tep-ai/bank-reconcile/bank-payment-batch-list";
+import { pickCandidatesOf } from "@/lib/hop-tep-ai/bank-reconcile/bank-payment-view";
+import { BankPaymentBatches } from "./bank-payment-batches";
+import type { PreviewNames } from "./bank-payment-preview";
+import { BankPaymentProvider } from "./bank-payment-select";
+
+/** Tên NCC, công trình, Chủ thể cho bản xem trước ghi (máy chủ đã nạp sẵn trong báo cáo). */
+function previewNamesOf(report: Report): PreviewNames {
+  return {
+    suppliers: Object.fromEntries(Object.entries(report.suppliers).map(([id, s]) => [id, s.name])),
+    projects: Object.fromEntries(Object.entries(report.projects).map(([id, p]) => [id, `${p.code} — ${p.name}`])),
+    entities: Object.fromEntries(Object.entries(report.entities).map(([id, e]) => [id, e.name])),
+  };
+}
+
+/** Câu nói vì sao chưa ghi được từ tệp này (null: ghi được). */
+function writeBlockedText(report: Report, ledgerReleased: boolean): string | null {
+  if (!report.ledger.hasPayee) return "Tệp không có cột người nhận nên không ghi được vào sổ công nợ — chỉ đối chiếu.";
+  if (!report.cutover) return "Chưa có mốc chuyển đổi công nợ vật tư nên chưa ghi được vào sổ công nợ.";
+  if (!ledgerReleased) return "Sổ công nợ vật tư chưa phát hành — chưa ghi được từ sổ ngân hàng.";
+  return null;
+}
 
 const STATUS_SUFFIX: Record<string, string> = { paused: " · tạm dừng", completed: " · đã xong" };
 const projectOption = (p: ProjectRef) => ({ value: String(p.id), label: `${p.code} — ${p.name}${STATUS_SUFFIX[p.status] ?? ""}` });
@@ -125,11 +148,22 @@ export async function BankReconcileReport({ itemId }: { itemId: number }) {
   }));
   const projectOptions = Object.values(report.projects).filter((p) => !p.deleted)
     .sort((a, b) => a.code.localeCompare(b.code, "vi")).map(projectOption);
+  const [ledgerReleased, batches] = await Promise.all([isModuleReleased("cong-no-vt"), loadBankPaymentBatches()]);
+  const blockedText = writeBlockedText(report, ledgerReleased);
+  const pick = blockedText === null;
 
   return (
+    <BankPaymentProvider
+      itemId={itemId} candidates={pick ? pickCandidatesOf(result.rows, report.cutover) : []} projects={projectOptions} names={previewNamesOf(report)}
+    >
     <div className="space-y-4">
       <Header report={report} computedAt={new Date()} />
       {report.mapping && <MappingSection itemId={itemId} mapping={report.mapping} report={report} projects={projectOptions} />}
+      {ledger.payableCount > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {blockedText ?? "Tick cột «Ghi» ở mục Chưa ghi nhận / Sau ngày dữ liệu ERP để ghi UNC vào sổ công nợ vật tư (tối đa 25 dòng một lô, xem trước rồi mới ghi)."}
+        </p>
+      )}
       {ledger.payableCount === 0 ? (
         <p className="text-sm">Tệp này không có khoản chi TK 331 nên không có gì để đối chiếu với NCC.</p>
       ) : (
@@ -140,7 +174,7 @@ export async function BankReconcileReport({ itemId }: { itemId: number }) {
           </section>
           <Section title="Chưa ghi nhận" count={s.missing.length} amount={sumAmount(s.missing)} className="border-red-300">
             <p className="text-muted-foreground">Chi ngân hàng trả NCC chưa thấy ở sổ công nợ NCC lẫn trang Chi tiền Dự án — cần nhập.</p>
-            {s.missing.length === 0 ? <None /> : <OpenRowsByProject rows={s.missing} report={report} numbers={numbers} />}
+            {s.missing.length === 0 ? <None /> : <OpenRowsByProject rows={s.missing} report={report} numbers={numbers} pick={pick} />}
           </Section>
           <Section title="Chi TK 331 chưa xếp loại" count={s.unclassified.length} amount={sumAmount(s.unclassified)}>
             <p className="text-muted-foreground">Diễn giải không theo cách viết trả NCC và không quy tắc nào bắt. Thêm quy tắc để xếp vào công trình hoặc ngoài phạm vi.</p>
@@ -151,7 +185,7 @@ export async function BankReconcileReport({ itemId }: { itemId: number }) {
           </Section>
           <Section title="Sau ngày dữ liệu ERP" count={s.after_cutoff.length} amount={sumAmount(s.after_cutoff)}>
             <p className="text-muted-foreground">Sau khoản thanh toán vật tư mới nhất trong ERP — có thể chỉ là chưa kịp nhập, chưa phải thiếu.</p>
-            {s.after_cutoff.length === 0 ? <None /> : <OpenRowsByProject rows={s.after_cutoff} report={report} numbers={numbers} />}
+            {s.after_cutoff.length === 0 ? <None /> : <OpenRowsByProject rows={s.after_cutoff} report={report} numbers={numbers} pick={pick} />}
           </Section>
           {report.cutover && (
             <Section title="Trước mốc chuyển đổi — chỉ xem, đối chiếu tay" count={s.before_cutover.length} amount={sumAmount(s.before_cutover)} open={false}>
@@ -196,11 +230,13 @@ export async function BankReconcileReport({ itemId }: { itemId: number }) {
           </Section>
         </>
       )}
+      {(batches.length > 0 || pick) && <BankPaymentBatches batches={batches} />}
       <section className="space-y-2">
         <h3 className="font-semibold">Quy tắc diễn giải ({ruleRows.length})</h3>
         <BankRulePanel itemId={itemId} rules={ruleRows} projects={projectOptions} />
       </section>
       <HowToRead />
     </div>
+    </BankPaymentProvider>
   );
 }

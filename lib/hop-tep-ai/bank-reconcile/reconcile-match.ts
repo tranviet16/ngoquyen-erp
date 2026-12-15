@@ -11,6 +11,11 @@
  * Khác bản một lần có chủ đích: dòng chưa rõ công trình chỉ tự khớp khi số tiền lẻ và lệch ≤ 3 ngày (không vào
  * lượt tổ hợp); dòng có cách viết lạ mà có quy tắc công trình thì vào phạm vi; 1:N có trần 12 dòng mỗi NCC.
  *
+ * Trước mọi lượt: UNC đã ghi từ sổ ngân hàng mà liên kết còn hợp lệ (`input.bankLinks.valid`, dòng sổ vẫn đúng như
+ * lúc ghi) là "Đã ghi sổ" qua liên kết, luôn trong phạm vi, ở công trình của dòng đã ghi; dòng sổ đó không khớp cho UNC
+ * nào khác. Dòng sổ có liên kết sống không gộp với dòng TT-riêng/HĐ-riêng khác. Không có liên kết nào thì kết quả y
+ * như trước.
+ *
  * UNC có NCC (người nhận đã gán, `input.parties`): ở mỗi lượt và mỗi cửa sổ, dòng sổ của chính NCC đó được thử
  * trước; không có thì khớp như cũ với mọi NCC và gắn cờ "khớp dòng của NCC khác" — khoản đã ghi dưới NCC khác không
  * bị đẩy thành "Chưa ghi nhận". Mọi giới hạn cửa sổ giữ nguyên. Không có gán nào thì kết quả y như trước.
@@ -20,10 +25,10 @@
  */
 
 import { prepareRules } from "./description-rules";
-import { scopeOf } from "./payable-scope";
+import { scopeOf, type PartyScope } from "./payable-scope";
 import { manyToOnePass, oneToManyPass } from "./reconcile-combo-passes";
 import { buildResults } from "./reconcile-hints";
-import type { ReconcileInput, ReconcileResult } from "./reconcile-types";
+import type { BankLinkRef, ReconcileInput, ReconcileResult } from "./reconcile-types";
 import {
   dayNumber, isOdd, ledgerWindow, matchedBy, mergeLedger, otherSupplierOf, type CashRow, type LedgerRow, type Target,
 } from "./reconcile-work";
@@ -119,10 +124,47 @@ function cashPagePass(targets: readonly Target[], cash: readonly CashRow[]): voi
   }
 }
 
+/** Liên kết còn hợp lệ của một UNC, nếu có. */
+const validLinkOf = (input: ReconcileInput, row: number): BankLinkRef | null => {
+  const key = input.bankLinks.keys.get(row);
+  return key === undefined ? null : input.bankLinks.valid.get(key) ?? null;
+};
+
+/**
+ * UNC đã ghi từ sổ ngân hàng luôn trong phạm vi: quy tắc ngoài phạm vi hay gán "không phải NCC" thêm sau khi ghi không
+ * làm dòng đã ghi rời "Đã ghi sổ". Phạm vi chưa rõ công trình (hay ngoài phạm vi) thì ứng viên là công trình của dòng
+ * đã ghi; còn lại giữ như cũ.
+ */
+function linkedScope(scope: PartyScope, link: BankLinkRef | null, erpPayments: ReconcileInput["erpPayments"]): PartyScope {
+  if (link === null || (scope.kind === "in_scope" && scope.candidates.length > 0)) return scope;
+  const projectId = erpPayments.find((x) => x.id === link.ledgerId)?.projectId;
+  if (projectId === undefined) return scope;
+  if (scope.kind === "in_scope") return { ...scope, candidates: [projectId] };
+  return { kind: "in_scope", candidates: [projectId], related: [], ruleId: null, note: null, projectSource: null, projectConflict: false };
+}
+
+/** Bước đầu: UNC có liên kết còn hợp lệ khớp đúng dòng sổ đã ghi từ nó. */
+function bankLinkPass(targets: readonly Target[], ledger: readonly LedgerRow[], input: ReconcileInput): void {
+  const byId = new Map<number, LedgerRow>();
+  for (const x of ledger) for (const id of x.ids) byId.set(id, x);
+  for (const t of targets) {
+    const link = validLinkOf(input, t.p.row);
+    const x = link === null ? undefined : byId.get(link.ledgerId);
+    if (!link || !x || x.used) continue;
+    x.used = true;
+    t.match = {
+      status: "recorded", gap: Math.abs(x.day - t.day), ledger: [x], cash: null, otherSupplier: otherSupplierOf(t, [x]), batchId: link.batchId,
+      reason: { pass: "bank_link", window: 0, matchedBy: link.side === "hd" ? "hd" : "tt" },
+    };
+  }
+}
+
 export function reconcile(input: ReconcileInput): ReconcileResult {
   const ruleSet = prepareRules(input.rules, input.liveProjectIds);
   const payables = [...input.payables].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.row - b.row));
-  const scopes = payables.map((p) => scopeOf(p.desc, ruleSet, input.parties.get(p.row), input.liveProjectIds));
+  const scopes = payables.map((p) => linkedScope(
+    scopeOf(p.desc, ruleSet, input.parties.get(p.row), input.liveProjectIds), validLinkOf(input, p.row), input.erpPayments,
+  ));
   const targets: Target[] = [];
   payables.forEach((p, i) => {
     const s = scopes[i];
@@ -132,11 +174,12 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
       supplierId: input.parties.get(p.row)?.supplierId ?? null, match: null, hints: [],
     });
   });
-  const ledger = mergeLedger(input.erpPayments);
+  const ledger = mergeLedger(input.erpPayments, new Set(input.bankLinks.ledger.keys()));
   const cash: CashRow[] = [...input.cashPayments]
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id))
     .map((c) => ({ ...c, day: dayNumber(c.date), used: false }));
 
+  bankLinkPass(targets, ledger, input);
   oneToOnePass(targets, ledger);
   let comboCapHits = manyToOnePass(targets, ledger);
   comboCapHits += oneToManyPass(targets, ledger);
