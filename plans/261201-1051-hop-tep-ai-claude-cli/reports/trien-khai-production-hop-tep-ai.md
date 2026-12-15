@@ -1,6 +1,6 @@
 # Triển khai Hộp tệp AI và nhập hóa đơn PDF lên production — 02/12/2026
 
-Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59. Từ 10:12 chạy `9f2efd2`, gồm thêm hai bản sửa #62 và #63 (xem "Đợt 2"). Từ 08:37 ngày 03/12 chạy `8260606`, gồm #68 và #69 (xem "Đợt 3"). Từ 16:17 cùng ngày chạy `993500c`, gồm #71 (xem "Đợt 4"). Từ 20:18 chạy `bf36964`, gồm #73 (xem "Đợt 5"). Từ 08:55 ngày 08/12 chạy `883329c`, gồm #75 (xem "Đợt 6").
+Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59. Từ 10:12 chạy `9f2efd2`, gồm thêm hai bản sửa #62 và #63 (xem "Đợt 2"). Từ 08:37 ngày 03/12 chạy `8260606`, gồm #68 và #69 (xem "Đợt 3"). Từ 16:17 cùng ngày chạy `993500c`, gồm #71 (xem "Đợt 4"). Từ 20:18 chạy `bf36964`, gồm #73 (xem "Đợt 5"). Từ 08:55 ngày 08/12 chạy `883329c`, gồm #75 (xem "Đợt 6"). Từ 08:54 ngày 15/12 chạy `d29ca1c`, gồm #77 và #78 (xem "Đợt 7").
 
 - Hai migration chỉ-thêm đã áp: `20261201100000_du_an_hoa_don_pdf` và `20261201120000_hop_tep_ai`.
 - Lúc phát hành, AI vẫn tắt: env không có `AI_READ_MODE`, nên compose dùng mặc định `off`. AI bật ở chế độ `cli` lúc 14:13 cùng ngày (xem "Việc còn lại").
@@ -338,17 +338,58 @@ Chưa kiểm:
 - trang đối chiếu, khung quy tắc và nút Tải Excel trên trình duyệt;
 - tiêu chí "trang tệp khoảng 1.150 dòng mở dưới 2 giây trên VIETPC". Việc này cần sổ thật, nên đo khi nghiệm thu.
 
+## Đợt 7 — 15/12/2026 08:54, `d29ca1c`
+
+Từ 08:54 ngày 15/12, production chạy `ngoquyen-erp-vietpc:d29ca1c` (image `5060d046dede`). Đợt này gộp hai đợt của kế hoạch `plans/261208-0804-hop-tep-ai-ghi-thanh-toan-ngan-hang/` theo yêu cầu của chủ ("release wave 1 and wave 2"), cùng #76 (chỉ tài liệu):
+- **#77 (đợt 1, chỉ xem):** đọc «Sổ chi tiết tài khoản» có người nhận và mã đối tượng; bảng gán người nhận → NCC và mã → công trình do chủ giữ; khớp ưu tiên NCC đã gán, công trình theo mã rồi quy tắc; mục "Trước mốc chuyển đổi".
+- **#78 (đợt 2, ghi sổ):** chủ ghi UNC còn thiếu sau mốc chuyển đổi thành dòng `thanh_toan` chưa duyệt ở sổ công nợ vật tư, theo lô ≤ 25 dòng, có xem trước, chặn trùng, ghi đè kỳ đã ký kèm đông cứng lại, và hoàn tác lô.
+
+Hai migration chỉ thêm bảng: `20261209100000_hop_tep_ai_bank_payee_mappings` (`bank_payee_mappings`, `bank_object_code_mappings`) và `20261214170943_hop_tep_ai_bank_payment_batches` (`bank_payment_batches`, `bank_payment_links`). Không bảng cũ nào tham chiếu tới chúng; không đổi dữ liệu nào.
+
+Các bước:
+
+1. **Kiểm trước** (chỉ đọc).
+   - CI của #78 xanh đủ 11 check, kể cả `image-build`. Chủ cho merge; #78 vào `main` lúc 08:03 thành `d29ca1c`.
+   - Production: 68/68 migration, 0 lỗi; bốn bảng mới chưa có; 9 tệp trong Hộp tệp AI (7 đã chuyển, 2 đã bỏ), không tệp nào đang đọc; tệp sổ ngân hàng duy nhất đã bỏ, nên không tệp nào giữ bản đọc phiên bản 1.
+   - Hàng đợi AI trống, worker `idle`. 0 đợt thanh toán chưa đóng.
+   - Mốc cho kiểm sau nghiệm thu: 205 dòng `thanh_toan` vật tư còn sống, 2.769 dòng audit. `cong-no-vt` ở `ready`, `hop-tep-ai` ở `development` (chỉ admin thấy).
+   - Checksum migration đã áp khớp tệp LF trong worktree build.
+2. **Build** từ worktree build, detached ở `d29ca1c`, từ 08:46:06 đến 08:53:03. Package không đổi so với `883329c`, nên không chạy lại `npm ci`.
+3. **Backup** ngay trước migration: `erp-prod-20261215-0853.dump`, 7,1 MB, SHA-256 bắt đầu bằng `491251086841B143`, bản ngoài máy đã chép và kiểm. Uploads 9 tệp, `UPLOADS OK`.
+4. **Migrate.**
+   - `migrate status` báo đúng hai bản chờ là hai migration trên.
+   - `migrate deploy` từ 08:53:27 đến 08:53:42.
+   - `migrate status` sau đó báo "Database schema is up to date".
+5. **Thay container** lúc 08:53:42. Container khởi động lúc 08:53:59; `/api/health` ok ở lần hỏi lúc 08:54:34. Ứng dụng ngừng tối đa khoảng 50 giây, quá mục tiêu 30 giây của kế hoạch.
+
+Các bước 2 đến 5 chạy trong một script, đọc `prod.env` một lần với duyệt của chủ. Script dừng ở lỗi đầu tiên và tự quay về `883329c` nếu thay container hay kiểm health hỏng.
+
+Kiểm sau triển khai:
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Container | `d29ca1c`, đang chạy, 0 lần khởi động lại |
+| Worker AI | `status.json` ghi nhịp lúc 08:54:46 (sau lần thay container), trạng thái `idle`, hàng đợi trống |
+| CSDL | 70/70 migration, 0 lỗi; có bốn bảng mới, mỗi bảng có CHECK; unique một phần trên hai bảng gán và trên liên kết; 0 gán, 0 lô, 0 liên kết; 205 dòng `thanh_toan` vật tư và 2.769 dòng audit như trước; 9 tệp như trước |
+| HTTP | `/api/health` ok; `/login` 200 trên loopback và qua `vietpc:3001`; `/hop-tep-ai`, `/hop-tep-ai/1` và route tải Excel trả 307 khi chưa đăng nhập |
+| Log app | Không có lỗi từ lúc khởi động |
+
+Chưa kiểm:
+- phiên đã đăng nhập, cột "Ghi", bản xem trước và danh sách lô trên trình duyệt;
+- nghiệm thu với chủ trên sổ thật (xem "Việc còn lại").
+
 ## Rollback (chưa cần dùng)
 
 - **App:** chạy lệnh sau từ worktree build: `docker compose -p ngoquyen-prod -f docker/docker-compose.erp-vietpc.yml --env-file <prod env> up -d --no-build`. Chọn `RELEASE_TAG` tùy muốn quay về đâu:
-  - `bf36964` bỏ đợt 6;
-  - `993500c` bỏ đợt 5 và 6;
-  - `8260606` bỏ đợt 4 đến 6;
-  - `9f2efd2` bỏ đợt 3 đến 6;
-  - `c954258` bỏ đợt 2 đến 6;
-  - `ff3faa4` bỏ cả sáu đợt.
+  - `883329c` bỏ đợt 7;
+  - `bf36964` bỏ đợt 6 và 7;
+  - `993500c` bỏ đợt 5 đến 7;
+  - `8260606` bỏ đợt 4 đến 7;
+  - `9f2efd2` bỏ đợt 3 đến 7;
+  - `c954258` bỏ đợt 2 đến 7;
+  - `ff3faa4` bỏ cả bảy đợt.
 
-  Cả sáu image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
+  Cả bảy image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
 - **Quay về trước đợt 3:** bản cũ đọc kết quả phiếu giao bằng schema `.strict()`. Vì vậy, tệp đã đọc bằng lời nhắc v2 (có thêm `date`, `subtotal`, `vatRate`, `vatAmount`) sẽ không mở được trang duyệt cho tới khi lên lại `8260606`. Các dòng phiếu và bút toán `thue_hd` đã ghi vẫn là dòng bình thường với bản cũ.
 - **Quay về trước đợt 4:** đây là kết quả đọc code của `8260606`, chưa chạy thử.
   - Bản cũ không biết loại `price_quote`. Tệp đã ở dạng báo giá sẽ hiện nhãn loại trống và không duyệt hay ghi được.
@@ -362,10 +403,14 @@ Chưa kiểm:
   - Bản cũ đọc `handoffKind` mà không kiểm giá trị. Tệp đã mở đối chiếu hiện "Đã chuyển" với nhãn trống và không có báo cáo.
   - Hai bảng quy tắc bị bỏ qua; quy tắc chủ đã nhập vẫn còn khi lên lại `883329c`.
   - Lúc phát hành, production chưa có tệp sổ ngân hàng nào, nên quay về trước khi chủ tải sổ lên không ảnh hưởng tệp nào.
+- **Quay về trước đợt 7:** theo phần rollback của phase 4 và phase 7 trong kế hoạch, chưa chạy thử.
+  - Muốn gỡ dòng đã ghi từ sổ ngân hàng thì hoàn tác lô bằng chính tính năng **trước** khi quay code; bản cũ không có danh sách lô.
+  - Dòng sổ đã ghi vẫn là dòng `thanh_toan` bình thường, sổ công nợ vẫn đúng; chỉ mất nút ghi và nhãn "lô #N". Bản cũ khớp lại các UNC đó bằng lượt cùng ngày, cùng số tiền; ngày dữ liệu ERP có thể nhảy tới ngày dòng đã ghi mới nhất (chỉ ảnh hưởng hiển thị).
+  - Mẫu «Sổ chi tiết tài khoản» có cột người nhận do #77 thêm, nên tệp loại đó đã mở đối chiếu có thể không dựng lại được báo cáo trên bản cũ. Gán người nhận / mã còn nguyên khi lên lại `d29ca1c`.
 - **CSDL:** giữ schema.
-  - Code cũ bỏ qua hai bảng và cột mới của đợt 1, hai bảng của đợt 5 và hai bảng quy tắc của đợt 6.
+  - Code cũ bỏ qua hai bảng và cột mới của đợt 1, hai bảng của đợt 5, hai bảng quy tắc của đợt 6 và bốn bảng của đợt 7.
   - Ràng buộc mới của đợt 4 và đợt 6 mỗi đợt chỉ thêm một giá trị. Chỉ dựng lại ràng buộc cũ khi chưa có dòng nào mang giá trị mới (`price_quotes`, `bank_reconciliation`); cách làm ghi ở đầu migration.
-  - Chỉ khôi phục bản dump (08:48 cho đợt 1, `erp-prod-20261203-1606.dump` cho đợt 4, `erp-prod-20261203-1952.dump` cho đợt 5, `erp-prod-20261208-0844.dump` cho đợt 6) khi chính migration làm hỏng schema (`docs/operations/deploy.md`).
+  - Chỉ khôi phục bản dump (08:48 cho đợt 1, `erp-prod-20261203-1606.dump` cho đợt 4, `erp-prod-20261203-1952.dump` cho đợt 5, `erp-prod-20261208-0844.dump` cho đợt 6, `erp-prod-20261215-0853.dump` cho đợt 7) khi chính migration làm hỏng schema (`docs/operations/deploy.md`).
 
 ## Việc còn lại
 
@@ -383,6 +428,11 @@ Chưa kiểm:
   - So danh sách "Chưa ghi nhận" theo công trình với hiểu biết của chủ, rồi tải Excel.
   - Đo thời gian mở trang tệp, mục tiêu dưới 2 giây.
   - Ghi số liệu nghiệm thu (chỉ số đếm) vào đây.
+- **Nghiệm thu đợt 7** (chủ thao tác trên trình duyệt; các bước chi tiết ở phase 4 và phase 7 của `plans/261208-0804-hop-tep-ai-ghi-thanh-toan-ngan-hang/`):
+  - Tải «Sổ chi tiết tài khoản» (toàn bộ TK 112), mở đối chiếu, gán người nhận → NCC và mã → công trình; xem "Chưa ghi nhận", "Trước mốc chuyển đổi", chiều ngược; tải Excel; đo thời gian mở trang.
+  - Lô thử 2–3 UNC sau mốc → kiểm dòng ở sổ công nợ → hoàn tác → ghi lại, rồi các UNC sau mốc còn lại (≤ 25 dòng mỗi lô); báo đội các khoản đã ghi.
+  - Sao lưu lại trước lô ghi thật đầu tiên nếu cách bản `erp-prod-20261215-0853.dump` quá một giờ.
+  - Sau nghiệm thu: kiểm chỉ đọc theo phase 7 bước 4 (so với mốc 205 dòng `thanh_toan`, 2.769 dòng audit), rồi ghi số đếm vào đây.
 - **Docker Desktop / WSL trên máy production:**
   - Mọi thay đổi `.wslconfig`, cài đặt Docker Desktop hay tắt WSL đều làm production ngừng, nên làm ngoài giờ làm việc.
   - Cân nhắc tắt Resource Saver.

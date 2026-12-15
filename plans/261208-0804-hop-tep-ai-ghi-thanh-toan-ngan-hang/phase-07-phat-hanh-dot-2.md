@@ -1,6 +1,6 @@
 ---
 title: "Phase 7: Phát hành đợt 2 (ghi sổ)"
-status: pending
+status: in-progress
 effort: 0.5d
 ---
 
@@ -48,7 +48,7 @@ Ngữ cảnh: như phase 4 (`docs/operations/deploy.md`, biên bản `trien-khai
 
 ## Tiêu chí hoàn thành
 
-- [ ] Production chạy commit merge của PR đợt 2; kiểm sau đạt.
+- [x] Production chạy commit merge của PR đợt 2; kiểm sau đạt. (15/12 08:54: `d29ca1c`, cùng lần với đợt 1 — "Đợt 7" của biên bản phát hành Hộp tệp AI; số đo kiểm sau nghiệm thu so với mốc 205 dòng `thanh_toan`, 2.769 dòng audit.)
 - [ ] Chủ nghiệm thu: lô thử, hoàn tác, ghi lại, các lô còn lại, hoàn tác sau khi bỏ tệp; không dòng ghi trùng; số "Chưa ghi nhận" sau mốc còn lại là các dòng chủ chủ động chưa ghi hoặc bị chặn có lý do.
 - [ ] Biên bản đợt 8 đã ghi, PR biên bản đã merge; mọi tiêu chí thành công trong `plan.md` đã tick hoặc ghi rõ lý do.
 
