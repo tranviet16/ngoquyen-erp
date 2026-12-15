@@ -1,6 +1,6 @@
 # Triển khai Hộp tệp AI và nhập hóa đơn PDF lên production — 02/12/2026
 
-Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59. Từ 10:12 chạy `9f2efd2`, gồm thêm hai bản sửa #62 và #63 (xem "Đợt 2"). Từ 08:37 ngày 03/12 chạy `8260606`, gồm #68 và #69 (xem "Đợt 3"). Từ 16:17 cùng ngày chạy `993500c`, gồm #71 (xem "Đợt 4"). Từ 20:18 chạy `bf36964`, gồm #73 (xem "Đợt 5"). Từ 08:55 ngày 08/12 chạy `883329c`, gồm #75 (xem "Đợt 6"). Từ 08:54 ngày 15/12 chạy `d29ca1c`, gồm #77 và #78 (xem "Đợt 7").
+Kết quả: từ 08:53 (giờ Bangkok), production trên VIETPC chạy `ngoquyen-erp-vietpc:c954258`, tức merge của PR #59. Từ 10:12 chạy `9f2efd2`, gồm thêm hai bản sửa #62 và #63 (xem "Đợt 2"). Từ 08:37 ngày 03/12 chạy `8260606`, gồm #68 và #69 (xem "Đợt 3"). Từ 16:17 cùng ngày chạy `993500c`, gồm #71 (xem "Đợt 4"). Từ 20:18 chạy `bf36964`, gồm #73 (xem "Đợt 5"). Từ 08:55 ngày 08/12 chạy `883329c`, gồm #75 (xem "Đợt 6"). Từ 08:54 ngày 15/12 chạy `d29ca1c`, gồm #77 và #78 (xem "Đợt 7"). Từ 21:59 cùng ngày chạy `04da819`, gồm #81 (xem "Đợt 8").
 
 - Hai migration chỉ-thêm đã áp: `20261201100000_du_an_hoa_don_pdf` và `20261201120000_hop_tep_ai`.
 - Lúc phát hành, AI vẫn tắt: env không có `AI_READ_MODE`, nên compose dùng mặc định `off`. AI bật ở chế độ `cli` lúc 14:13 cùng ngày (xem "Việc còn lại").
@@ -378,18 +378,57 @@ Chưa kiểm:
 - phiên đã đăng nhập, cột "Ghi", bản xem trước và danh sách lô trên trình duyệt;
 - nghiệm thu với chủ trên sổ thật (xem "Việc còn lại").
 
+## Đợt 8 — 15/12/2026 21:59, `04da819`
+
+Từ 21:59 ngày 15/12, production chạy `ngoquyen-erp-vietpc:04da819` (image `361250621fe1`). Đợt này có #81. Khi nghiệm thu đợt 7 trên tệp #10, chủ trả lại khu "Gán người nhận và mã đối tượng": cần lọc và sắp theo cặp công trình / NCC, gợi ý theo độ khớp tên, và không hỏi công trình cho mã của chính NCC. Kế hoạch ở `plans/261215-1426-bank-mapping-pair-table/`.
+
+#81 làm những việc sau:
+- **Bảng cặp** mã đối tượng × người nhận thay cho hai bảng rời, đặt trên hai loại gán có sẵn. Lọc theo công trình, NCC, chữ và "chỉ dòng còn phải gán"; sắp theo mã, người nhận, số UNC hay tổng tiền.
+- **Gợi ý** NCC và công trình theo độ khớp tên, kèm nhãn mức khớp. Gợi ý chỉ điền sẵn, không tick sẵn; chủ tick (từng dòng hoặc hàng loạt cho dòng đang hiện) rồi lưu.
+- **Lớp mã:** mã của chính NCC không còn bị hỏi công trình.
+- **Diễn giải:** mỗi cặp có một dòng diễn giải chuyển khoản; mở ra thấy từng UNC (ngày, chứng từ, số tiền, diễn giải). Ô tìm tìm cả trong diễn giải.
+
+Không migration, không đổi env. Bộ khớp, khóa chống ghi trùng UNC và dịch vụ gán không đổi. So với `d29ca1c`, migration, schema, package và tệp Docker không đổi, nên không chạy lại `npm ci`.
+
+Các bước:
+
+1. **Kiểm trước** (chỉ đọc).
+   - CI của #81 xanh đủ check bắt buộc, kể cả `image-build`. Chủ cho merge và phát hành; #81 tự merge vào `main` lúc 16:12 thành `04da819`.
+   - Production: 70/70 migration, 0 lỗi; 0 gán người nhận, 0 gán mã, 0 lô, 0 liên kết; 10 tệp trong Hộp tệp AI (8 đã chuyển, 2 đã bỏ); 205 dòng `thanh_toan` vật tư còn sống, 2.774 dòng audit; `cong-no-vt` ở `ready`, `hop-tep-ai` ở `development`.
+2. **Build** từ worktree build, detached ở `04da819`, từ 21:50:43 đến 21:57:12.
+3. **Backup:** `erp-prod-20261215-2157.dump`, 7,1 MB, SHA-256 bắt đầu bằng `B2F04DA0D53B0EA0`, bản ngoài máy đã chép và kiểm. Uploads 10 tệp, `UPLOADS OK`.
+4. **Migrate:** `migrate status` báo "Database schema is up to date", nên không có gì để áp.
+5. **Thay container** lúc 21:58:39. Container khởi động lúc 21:58:50; `/api/health` ok ở lần hỏi lúc 21:59:21. Ứng dụng ngừng tối đa khoảng 40 giây.
+
+Các bước 2 đến 5 chạy trong một script, đọc `prod.env` một lần với duyệt của chủ. Script dừng ở lỗi đầu tiên và tự quay về `d29ca1c` nếu thay container hay kiểm health hỏng.
+
+Kiểm sau triển khai:
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Container | `04da819`, đang chạy, 0 lần khởi động lại; đủ hai mount; chỉ mở `127.0.0.1:3001` |
+| Worker AI | `status.json` ghi nhịp lúc 21:59:46 (sau lần thay container), trạng thái `idle`, hàng đợi trống |
+| CSDL | 70/70 migration, 0 lỗi; 0 gán, 0 lô, 0 liên kết; 205 dòng `thanh_toan` vật tư và 2.774 dòng audit như trước; 10 tệp như trước |
+| HTTP | `/api/health` ok; `/login` 200 trên loopback và qua `vietpc:3001`; `/hop-tep-ai` và `/hop-tep-ai/10` trả 307 khi chưa đăng nhập |
+| Log app | Không có lỗi từ lúc khởi động |
+
+Chưa kiểm:
+- phiên đã đăng nhập và bảng cặp trên production (đã xem tận mắt trên bản sao CSDL production, ngoài repo);
+- nghiệm thu với chủ trên sổ thật (xem "Việc còn lại").
+
 ## Rollback (chưa cần dùng)
 
 - **App:** chạy lệnh sau từ worktree build: `docker compose -p ngoquyen-prod -f docker/docker-compose.erp-vietpc.yml --env-file <prod env> up -d --no-build`. Chọn `RELEASE_TAG` tùy muốn quay về đâu:
-  - `883329c` bỏ đợt 7;
-  - `bf36964` bỏ đợt 6 và 7;
-  - `993500c` bỏ đợt 5 đến 7;
-  - `8260606` bỏ đợt 4 đến 7;
-  - `9f2efd2` bỏ đợt 3 đến 7;
-  - `c954258` bỏ đợt 2 đến 7;
-  - `ff3faa4` bỏ cả bảy đợt.
+  - `d29ca1c` bỏ đợt 8;
+  - `883329c` bỏ đợt 7 và 8;
+  - `bf36964` bỏ đợt 6 đến 8;
+  - `993500c` bỏ đợt 5 đến 8;
+  - `8260606` bỏ đợt 4 đến 8;
+  - `9f2efd2` bỏ đợt 3 đến 8;
+  - `c954258` bỏ đợt 2 đến 8;
+  - `ff3faa4` bỏ cả tám đợt.
 
-  Cả bảy image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
+  Cả tám image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
 - **Quay về trước đợt 3:** bản cũ đọc kết quả phiếu giao bằng schema `.strict()`. Vì vậy, tệp đã đọc bằng lời nhắc v2 (có thêm `date`, `subtotal`, `vatRate`, `vatAmount`) sẽ không mở được trang duyệt cho tới khi lên lại `8260606`. Các dòng phiếu và bút toán `thue_hd` đã ghi vẫn là dòng bình thường với bản cũ.
 - **Quay về trước đợt 4:** đây là kết quả đọc code của `8260606`, chưa chạy thử.
   - Bản cũ không biết loại `price_quote`. Tệp đã ở dạng báo giá sẽ hiện nhãn loại trống và không duyệt hay ghi được.
@@ -407,6 +446,7 @@ Chưa kiểm:
   - Muốn gỡ dòng đã ghi từ sổ ngân hàng thì hoàn tác lô bằng chính tính năng **trước** khi quay code; bản cũ không có danh sách lô.
   - Dòng sổ đã ghi vẫn là dòng `thanh_toan` bình thường, sổ công nợ vẫn đúng; chỉ mất nút ghi và nhãn "lô #N". Bản cũ khớp lại các UNC đó bằng lượt cùng ngày, cùng số tiền; ngày dữ liệu ERP có thể nhảy tới ngày dòng đã ghi mới nhất (chỉ ảnh hưởng hiển thị).
   - Mẫu «Sổ chi tiết tài khoản» có cột người nhận do #77 thêm, nên tệp loại đó đã mở đối chiếu có thể không dựng lại được báo cáo trên bản cũ. Gán người nhận / mã còn nguyên khi lên lại `d29ca1c`.
+- **Quay về trước đợt 8:** đợt 8 không đổi schema hay dữ liệu, nên chỉ cần quay container về `d29ca1c`. Gán lưu từ bảng cặp là dòng bình thường của hai bảng gán; bản cũ hiện lại chúng theo hai bảng rời.
 - **CSDL:** giữ schema.
   - Code cũ bỏ qua hai bảng và cột mới của đợt 1, hai bảng của đợt 5, hai bảng quy tắc của đợt 6 và bốn bảng của đợt 7.
   - Ràng buộc mới của đợt 4 và đợt 6 mỗi đợt chỉ thêm một giá trị. Chỉ dựng lại ràng buộc cũ khi chưa có dòng nào mang giá trị mới (`price_quotes`, `bank_reconciliation`); cách làm ghi ở đầu migration.
@@ -430,8 +470,9 @@ Chưa kiểm:
   - Ghi số liệu nghiệm thu (chỉ số đếm) vào đây.
 - **Nghiệm thu đợt 7** (chủ thao tác trên trình duyệt; các bước chi tiết ở phase 4 và phase 7 của `plans/261208-0804-hop-tep-ai-ghi-thanh-toan-ngan-hang/`):
   - Tải «Sổ chi tiết tài khoản» (toàn bộ TK 112), mở đối chiếu, gán người nhận → NCC và mã → công trình; xem "Chưa ghi nhận", "Trước mốc chuyển đổi", chiều ngược; tải Excel; đo thời gian mở trang.
+  - Từ đợt 8, gán làm trên bảng cặp (tệp #10 đang chờ bước này). Mã của NCC mà diễn giải nêu nhiều công trình thì gán «Không mang công trình» rồi lập quy tắc diễn giải; gán mã → công trình áp cho mọi UNC của mã đó.
   - Lô thử 2–3 UNC sau mốc → kiểm dòng ở sổ công nợ → hoàn tác → ghi lại, rồi các UNC sau mốc còn lại (≤ 25 dòng mỗi lô); báo đội các khoản đã ghi.
-  - Sao lưu lại trước lô ghi thật đầu tiên nếu cách bản `erp-prod-20261215-0853.dump` quá một giờ.
+  - Sao lưu lại trước lô ghi thật đầu tiên nếu cách bản `erp-prod-20261215-2157.dump` (đợt 8) quá một giờ.
   - Sau nghiệm thu: kiểm chỉ đọc theo phase 7 bước 4 bằng `scripts/hop-tep-ai-bank-payment-acceptance-checks.sql` (cách chạy ở đầu tệp; so với mốc 205 dòng `thanh_toan`, 2.769 dòng audit, ngày dữ liệu ERP 26/11/2026), rồi ghi số đếm vào đây. Chạy thử 15/12 trước nghiệm thu: mọi mục bằng 0, ngày dữ liệu ERP không đổi.
 - **Docker Desktop / WSL trên máy production:**
   - Mọi thay đổi `.wslconfig`, cài đặt Docker Desktop hay tắt WSL đều làm production ngừng, nên làm ngoài giờ làm việc.
