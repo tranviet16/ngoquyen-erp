@@ -432,7 +432,7 @@ Chưa kiểm:
   - Tải «Sổ chi tiết tài khoản» (toàn bộ TK 112), mở đối chiếu, gán người nhận → NCC và mã → công trình; xem "Chưa ghi nhận", "Trước mốc chuyển đổi", chiều ngược; tải Excel; đo thời gian mở trang.
   - Lô thử 2–3 UNC sau mốc → kiểm dòng ở sổ công nợ → hoàn tác → ghi lại, rồi các UNC sau mốc còn lại (≤ 25 dòng mỗi lô); báo đội các khoản đã ghi.
   - Sao lưu lại trước lô ghi thật đầu tiên nếu cách bản `erp-prod-20261215-0853.dump` quá một giờ.
-  - Sau nghiệm thu: kiểm chỉ đọc theo phase 7 bước 4 (so với mốc 205 dòng `thanh_toan`, 2.769 dòng audit), rồi ghi số đếm vào đây.
+  - Sau nghiệm thu: kiểm chỉ đọc theo phase 7 bước 4 bằng `scripts/hop-tep-ai-bank-payment-acceptance-checks.sql` (cách chạy ở đầu tệp; so với mốc 205 dòng `thanh_toan`, 2.769 dòng audit, ngày dữ liệu ERP 26/11/2026), rồi ghi số đếm vào đây. Chạy thử 15/12 trước nghiệm thu: mọi mục bằng 0, ngày dữ liệu ERP không đổi.
 - **Docker Desktop / WSL trên máy production:**
   - Mọi thay đổi `.wslconfig`, cài đặt Docker Desktop hay tắt WSL đều làm production ngừng, nên làm ngoài giờ làm việc.
   - Cân nhắc tắt Resource Saver.
