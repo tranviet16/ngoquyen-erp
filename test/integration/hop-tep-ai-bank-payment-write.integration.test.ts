@@ -113,12 +113,15 @@ describe("Hộp tệp AI — ghi thanh toán NCC từ sổ ngân hàng (integrat
         reviewJson: { expected: { cutoverDate: "2026-11-30" } },
       },
     });
-    const rule = await prisma.bankDescriptionRule.create({ data: { position: 10, anyPhrases: ["khu đông"], outcome: "project" } });
-    await prisma.bankDescriptionRuleProject.create({ data: { ruleId: rule.id, projectId: w.p1 } });
+    for (const [position, phrase, projectId] of [[10, "khu đông", w.p1], [20, "đường mới", w.p2]] as const) {
+      const rule = await prisma.bankDescriptionRule.create({ data: { position, anyPhrases: [phrase], outcome: "project" } });
+      await prisma.bankDescriptionRuleProject.create({ data: { ruleId: rule.id, projectId } });
+    }
     for (const [payee, supplierId] of [[A, w.s1], [B, s2]] as const) {
       await prisma.bankPayeeMapping.create({ data: { payeeKey: payeeKeyOf(payee), payeeLabel: payee, outcome: "supplier", supplierId, createdById: OWNER } });
     }
-    await prisma.bankObjectCodeMapping.create({ data: { code: objectCodeOf("DT.B"), outcome: "project", projectId: w.p2, createdById: OWNER } });
+    // Gán mã → công trình còn sót từ bản cũ, trỏ NHẦM công trình: không còn được đọc, không được quyết định công trình ghi.
+    await prisma.bankObjectCodeMapping.create({ data: { code: objectCodeOf("DT.B"), outcome: "project", projectId: w.p1, createdById: OWNER } });
     // Ngày dữ liệu ERP: thanh toán mới nhất 09/12/2026 (số lẻ, không UNC nào khớp).
     await prisma.ledgerTransaction.create({
       data: { ledgerType: "material", date: day("2026-12-09"), transactionType: "thanh_toan", entityId: w.e2, partyId: s2, projectId: w.p2, amountTt: 123_456, totalTt: 123_456 },
@@ -137,7 +140,7 @@ describe("Hộp tệp AI — ghi thanh toán NCC từ sổ ngân hàng (integrat
       const plan = await preview(selections);
       expect(plan.blocked).toEqual([]);
       expect(plan.lines.map((l) => [l.supplierId, l.projectId, l.entityId, l.side, l.projectFrom])).toEqual([
-        [w.s1, w.p1, w.e1, "both", "rule"], [w.s2, w.p2, w.e2, "tt", "code"], [w.s1, w.p1, w.e1, "hd", "chosen"],
+        [w.s1, w.p1, w.e1, "both", "rule"], [w.s2, w.p2, w.e2, "tt", "rule"], [w.s1, w.p1, w.e1, "hd", "chosen"],
       ]);
       const codes = (i: number) => plan.lines[i].warnings.map((x) => x.code);
       expect(codes(0)).toEqual(["new_pair", "new_periods", "other_uploader"]);

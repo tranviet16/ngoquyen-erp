@@ -1,7 +1,9 @@
 /**
  * Người nhận ("Ông bà") và mã đối tượng của sổ ngân hàng: cách chuẩn hóa để so với bảng gán của chủ, và cách áp các
- * gán ĐÃ LƯU lên từng dòng chi TK 331. Chỉ gán đã lưu có hiệu lực: người nhận trùng tên một NCC chỉ được chọn sẵn ở ô
- * gán (`exactSupplierOf`), không bao giờ tự thành NCC của dòng — tệp có thể do nhân viên tải lên và đã sửa cột "Ông bà".
+ * gán người nhận → NCC ĐÃ LƯU lên từng dòng chi TK 331. Mã đối tượng chỉ để gom người nhận ở khu gán: NCC vẫn lưu theo
+ * người nhận, nên một người nhận mới xuất hiện dưới mã cũ không tự nhận NCC của mã. Chỉ gán đã lưu có hiệu lực: người
+ * nhận trùng tên một NCC chỉ được chọn sẵn ở ô gán (`exactSupplierOf`), không bao giờ tự thành NCC của dòng — tệp có
+ * thể do nhân viên tải lên và đã sửa cột "Ông bà".
  *
  * Khóa chống ghi trùng một UNC không dùng các hàm này: đổi cách chuẩn hóa ở đây không được làm đổi khóa đó.
  * Module thuần.
@@ -38,38 +40,24 @@ export interface PayeeMappingRef {
   supplierId: number | null;
 }
 
-/** Gán mã đối tượng đã lưu, phần bộ khớp cần. */
-export interface CodeMappingRef {
-  id: number;
-  code: string;
-  outcome: "project" | "no_project";
-  projectId: number | null;
-}
-
 export interface MappingRefs {
   payees: readonly PayeeMappingRef[];
-  codes: readonly CodeMappingRef[];
 }
 
 /**
- * Người nhận và mã của từng dòng chi, theo các gán còn sống. Chỉ dòng có người nhận hoặc mã mới có mặt: tệp không có
- * cột người nhận (sổ tiền gửi cũ) cho bản đồ rỗng, và bộ khớp chạy y như trước.
+ * Người nhận của từng dòng chi, theo các gán còn sống. Chỉ dòng có người nhận mới có mặt: tệp không có cột người nhận
+ * (sổ tiền gửi cũ) cho bản đồ rỗng, và bộ khớp chạy y như trước.
  */
 export function resolveParties(payables: readonly BankPayable[], refs: MappingRefs): Map<number, PayableParty> {
   const byKey = new Map(refs.payees.map((m) => [m.payeeKey, m]));
-  const byCode = new Map(refs.codes.map((m) => [m.code, m]));
   const out = new Map<number, PayableParty>();
   for (const p of payables) {
-    if (p.payee === null && p.objectCode === null) continue;
-    const pm = p.payee === null ? undefined : byKey.get(payeeKeyOf(p.payee));
-    const cm = p.objectCode === null ? undefined : byCode.get(objectCodeOf(p.objectCode));
+    if (p.payee === null) continue;
+    const pm = byKey.get(payeeKeyOf(p.payee));
     out.set(p.row, {
       supplierId: pm?.outcome === "supplier" ? pm.supplierId : null,
       payeeMappingId: pm?.id ?? null,
       notSupplier: pm?.outcome === "not_supplier",
-      codeProjectId: cm?.outcome === "project" ? cm.projectId : null,
-      codeNoProject: cm?.outcome === "no_project",
-      codeMapped: cm !== undefined,
     });
   }
   return out;
@@ -79,12 +67,6 @@ export interface PayeeSummary {
   key: string;
   /** Cách viết đầu tiên gặp trong tệp. */
   label: string;
-  count: number;
-  amount: number;
-}
-
-export interface CodeSummary {
-  code: string;
   count: number;
   amount: number;
 }
@@ -107,22 +89,6 @@ export function payeesOf(payables: readonly BankPayable[]): PayeeSummary[] {
   return byAmount(out, (s) => s.label);
 }
 
-/** Mã đối tượng của các dòng chi: số UNC và tổng tiền mỗi mã, tổng tiền giảm dần. */
-export function codesOf(payables: readonly BankPayable[]): CodeSummary[] {
-  const out = new Map<string, CodeSummary>();
-  for (const p of payables) {
-    if (p.objectCode === null) continue;
-    const code = objectCodeOf(p.objectCode);
-    if (code === "") continue;
-    const s = out.get(code) ?? { code, count: 0, amount: 0 };
-    s.count++;
-    s.amount += p.amount;
-    out.set(code, s);
-  }
-  return byAmount(out, (s) => s.code);
-}
-
-/** Một cặp (mã đối tượng × người nhận) phân biệt của các dòng chi. */
 /** Một UNC của cặp: để chủ đọc nội dung chuyển khoản (diễn giải) khi quyết định gán. */
 export interface PairItem {
   /** Dòng Excel. */
@@ -133,6 +99,7 @@ export interface PairItem {
   desc: string;
 }
 
+/** Một cặp (mã đối tượng × người nhận) phân biệt của các dòng chi. */
 export interface PairSummary {
   /** Mã đối tượng đã chuẩn hóa; null khi dòng không có mã. */
   code: string | null;

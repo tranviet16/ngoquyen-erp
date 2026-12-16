@@ -28,8 +28,8 @@ export interface CashPagePayment {
 }
 
 /**
- * Người nhận và mã đối tượng của một UNC, theo các gán chủ đã lưu (`payee-normalize.ts` → `resolveParties`). Chỉ dòng
- * có người nhận hoặc mã mới có mặt trong `ReconcileInput.parties`.
+ * Người nhận của một UNC, theo các gán chủ đã lưu (`payee-normalize.ts` → `resolveParties`). Chỉ dòng có người nhận
+ * mới có mặt trong `ReconcileInput.parties`.
  */
 export interface PayableParty {
   /** NCC theo gán người nhận đã lưu; null: chưa gán, hoặc "không phải NCC". */
@@ -38,12 +38,6 @@ export interface PayableParty {
   payeeMappingId: number | null;
   /** Người nhận đã gán "không phải NCC". */
   notSupplier: boolean;
-  /** Công trình theo gán mã đối tượng; null: không có mã, mã chưa gán, hoặc "không mang công trình". */
-  codeProjectId: number | null;
-  /** Mã đã gán "không mang công trình". */
-  codeNoProject: boolean;
-  /** Mã có gán đã lưu (công trình hoặc "không mang công trình"). */
-  codeMapped: boolean;
 }
 
 /** Phía của dòng sổ đã ghi từ một UNC: cả TT và HĐ, chỉ TT, chỉ HĐ. */
@@ -79,7 +73,7 @@ export const NO_BANK_LINKS: BankLinkInput = { keys: new Map(), valid: new Map(),
 export interface ReconcileInput {
   payables: readonly BankPayable[];
   bankLinks: BankLinkInput;
-  /** Người nhận / mã đã gán theo `payable.row`; rỗng (tệp không có người nhận, hay chưa gán gì) = khớp như trước. */
+  /** Người nhận đã gán theo `payable.row`; rỗng (tệp không có người nhận, hay chưa gán gì) = khớp như trước. */
   parties: ReadonlyMap<number, PayableParty>;
   rules: readonly DescriptionRule[];
   /** Dự án chưa xóa mềm (mọi trạng thái). */
@@ -171,10 +165,6 @@ export interface PayableResult {
   payeeMappingId: number | null;
   /** UNC có NCC mà khớp dòng sổ của NCC khác (không có dòng nào của chính NCC đó). */
   otherSupplier: boolean;
-  /** Công trình lấy từ mã đối tượng, quy tắc diễn giải hay cả hai; null khi chưa rõ hoặc ngoài phạm vi. */
-  projectSource: "code" | "rule" | "both" | null;
-  /** Mã và quy tắc cho hai công trình khác nhau: ứng viên là hợp hai bên. */
-  projectConflict: boolean;
   /** Người nhận đã gán NCC nhưng quy tắc ngoài phạm vi của chủ loại dòng. */
   scopeConflict: boolean;
   /** Khóa UNC độc lập tệp. */

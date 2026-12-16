@@ -57,8 +57,8 @@ export interface PlanLine {
   projectId: number;
   entityId: number;
   side: PaymentSide;
-  /** Công trình lấy từ đâu: chủ chọn ở dòng, gán mã đối tượng, hay quy tắc diễn giải. */
-  projectFrom: "chosen" | "code" | "rule";
+  /** Công trình lấy từ đâu: chủ chọn ở dòng, hay quy tắc diễn giải. */
+  projectFrom: "chosen" | "rule";
   status: "missing" | "after_cutoff";
   warnings: Reason<WarningCode>[];
   /** Ngày rơi vào kỳ đã ký (sau mốc): ghi bằng ghi đè. */

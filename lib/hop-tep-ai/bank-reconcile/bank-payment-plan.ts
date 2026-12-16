@@ -241,7 +241,7 @@ export async function buildWritePlan(itemId: number, selections: readonly WriteS
   const liveProjects = ctx.projects.liveIds;
 
   const chosenIds = selections.flatMap((s) => (s.projectId === null ? [] : [s.projectId]));
-  const candidateProjectIds = [...new Set([...chosenIds, ...result.rows.flatMap((r) => r.candidates), ...[...ctx.input.parties.values()].flatMap((p) => (p.codeProjectId === null ? [] : [p.codeProjectId]))])];
+  const candidateProjectIds = [...new Set([...chosenIds, ...result.rows.flatMap((r) => r.candidates)])];
   const entities = new Map((await prisma.project.findMany({ where: { id: { in: candidateProjectIds } }, select: { id: true, entityId: true } })).map((p) => [p.id, p.entityId]));
 
   const blocked: BlockedLine[] = [];
@@ -282,9 +282,9 @@ export async function buildWritePlan(itemId: number, selections: readonly WriteS
       block("scope_conflict", BLOCK_DETAIL.scope_conflict!);
       continue;
     }
-    const project = projectOfLine(sel.projectId, row, party);
+    const project = projectOfLine(sel.projectId, row);
     if (project === null) {
-      block("choose_project", row.projectConflict ? "Mã đối tượng và quy tắc cho hai công trình khác nhau — chọn công trình" : "Chưa rõ công trình — chọn công trình");
+      block("choose_project", row.candidates.length > 1 ? "Nội dung có thể thuộc nhiều công trình — chọn công trình" : "Chưa rõ công trình — chọn công trình");
       continue;
     }
     const entityId = entities.get(project.projectId);

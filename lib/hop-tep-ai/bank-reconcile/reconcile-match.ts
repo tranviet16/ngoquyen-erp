@@ -140,7 +140,7 @@ function linkedScope(scope: PartyScope, link: BankLinkRef | null, erpPayments: R
   const projectId = erpPayments.find((x) => x.id === link.ledgerId)?.projectId;
   if (projectId === undefined) return scope;
   if (scope.kind === "in_scope") return { ...scope, candidates: [projectId] };
-  return { kind: "in_scope", candidates: [projectId], related: [], ruleId: null, note: null, projectSource: null, projectConflict: false };
+  return { kind: "in_scope", candidates: [projectId], related: [], ruleId: null, note: null };
 }
 
 /** Bước đầu: UNC có liên kết còn hợp lệ khớp đúng dòng sổ đã ghi từ nó. */
@@ -163,7 +163,7 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   const ruleSet = prepareRules(input.rules, input.liveProjectIds);
   const payables = [...input.payables].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.row - b.row));
   const scopes = payables.map((p) => linkedScope(
-    scopeOf(p.desc, ruleSet, input.parties.get(p.row), input.liveProjectIds), validLinkOf(input, p.row), input.erpPayments,
+    scopeOf(p.desc, ruleSet, input.parties.get(p.row)), validLinkOf(input, p.row), input.erpPayments,
   ));
   const targets: Target[] = [];
   payables.forEach((p, i) => {

@@ -15,7 +15,7 @@ import { reconcile } from "../bank-reconcile/reconcile-match";
 const CUTOVER = "2026-03-10";
 const SUPPLIERS: Record<number, NameRef> = { 1: { id: 1, name: "NCC #1", deleted: false }, 2: { id: 2, name: "NCC #2", deleted: false } };
 const party = (over: Partial<PayableParty>): PayableParty => ({
-  supplierId: null, payeeMappingId: null, notSupplier: false, codeProjectId: null, codeNoProject: false, codeMapped: false, ...over,
+  supplierId: null, payeeMappingId: null, notSupplier: false, ...over,
 });
 
 describe("mốc chuyển đổi", () => {
@@ -82,7 +82,7 @@ describe("người nhận, NCC theo gán, mã", () => {
   const otherNcc = unc("2026-03-05", 4_150_000, "khu đông", { payee: "Cong ty A" });
   const res = run([mapped, notSupplier, unmapped, otherNcc], [erp(1, "2026-03-05", EAST, 4_150_000, 4_150_000, 2)], [], {
     parties: new Map([
-      [mapped.row, party({ supplierId: 1, payeeMappingId: 5, codeProjectId: EAST, codeMapped: true })],
+      [mapped.row, party({ supplierId: 1, payeeMappingId: 5 })],
       [notSupplier.row, party({ notSupplier: true, payeeMappingId: 6 })],
       [unmapped.row, party({})],
       [otherNcc.row, party({ supplierId: 1, payeeMappingId: 5 })],
@@ -90,14 +90,13 @@ describe("người nhận, NCC theo gán, mã", () => {
   });
 
   it("cột NCC và mã", () => {
-    const codes = new Set(["DT01"]);
     expect(supplierText(rowOf(res, mapped), SUPPLIERS)).toBe("NCC #1");
     expect(supplierText(rowOf(res, notSupplier), SUPPLIERS)).toBe("Không phải NCC");
     expect(supplierText(rowOf(res, unmapped), SUPPLIERS)).toBe("Chưa gán NCC");
     expect(supplierText(rowOf(res, otherNcc), SUPPLIERS)).toBe("NCC #1");
-    expect(codeText(rowOf(res, mapped), codes)).toBe("DT01");
-    expect(codeText(rowOf(res, unmapped), codes)).toBe("DT02 (mã chưa gán)");
-    expect(codeText(rowOf(res, otherNcc), codes)).toBe("—");
+    expect(codeText(rowOf(res, mapped))).toBe("DT01");
+    expect(codeText(rowOf(res, unmapped))).toBe("DT02");
+    expect(codeText(rowOf(res, otherNcc))).toBe("—");
   });
 
   it("khớp dòng của NCC khác: lý do mang tên NCC của dòng sổ", () => {

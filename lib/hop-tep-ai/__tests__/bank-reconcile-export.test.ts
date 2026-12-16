@@ -26,7 +26,7 @@ function reportOf(result: ReconcileResult, over: Partial<BankReconcileReport> = 
       totals: { declaredThu: 0, declaredChi: 0, parsedThu: 0, parsedChi: 0, openingBalance: 0, closingBalance: 0, balanceBreaks: 0 },
     },
     cutoff: "2026-06-30", latestByProject: { [EAST]: "2026-03-01" }, reverseEnabled: true, cutover: null, cutoverError: null, mapping: null,
-    result, projects: PROJECTS,
+    content: { groups: [], autoOut: { count: 0, amount: 0 } }, projectFamilies: {}, result, projects: PROJECTS,
     suppliers: { 1: { id: 1, name: "NCC #1", deleted: false } }, entities: { 1: { id: 1, name: "Chủ thể #1", deleted: false } },
     rules: RULES.map((r) => ({ ...r, skipped: false })), rulesUpdatedAt: null, newerFile: null, ...over,
   };

@@ -65,7 +65,7 @@ export function BankRulePanel({ itemId, rules, projects }: { itemId: number; rul
         tắc dùng chung cho mọi tệp sổ ngân hàng.
       </p>
       {rules.length === 0 ? (
-        <p className="text-muted-foreground">Chưa có quy tắc nào — dòng trả NCC sẽ ở nhóm «Chưa rõ công trình». Thêm quy tắc đầu tiên ở form dưới.</p>
+        <p className="text-muted-foreground">Chưa có quy tắc nào — dòng trả NCC sẽ ở nhóm «Chưa rõ công trình». Chọn công trình ở bảng «Nội dung → Công trình» đầu trang, hoặc thêm quy tắc ở form dưới.</p>
       ) : (
         <div className="overflow-auto rounded border">
           <table className="w-full text-xs">

@@ -148,7 +148,7 @@ export function buildResults(a: {
       outLabel: null as string | null, reason: null, gapDays: null, erp: null, hints: [] as ReconcileHint[],
       flags: { lateGap: false, otherProject: false, grouped: false, split: false, ambiguousRound: false },
       supplierId: party?.supplierId ?? null, payeeMappingId: party?.payeeMappingId ?? null, otherSupplier: false,
-      projectSource: null, projectConflict: false, scopeConflict: false,
+      scopeConflict: false,
       bankKey, batchId: null, linkIssue: bankKey === null ? null : a.input.bankLinks.issues.get(bankKey) ?? null, matchedBatchId: null,
     };
     if (scope.kind === "out_of_scope") {
@@ -160,7 +160,7 @@ export function buildResults(a: {
     const m = t.match;
     return {
       ...base, status, candidates: t.candidates, related: t.related, ruleId: scope.ruleId, note: scope.note,
-      projectSource: scope.projectSource, projectConflict: scope.projectConflict, otherSupplier: m?.otherSupplier ?? false,
+      otherSupplier: m?.otherSupplier ?? false,
       batchId: m?.batchId ?? null, matchedBatchId: matchedBatchOf(m, bankKey, a.input),
       reason: m?.reason ?? null, gapDays: m?.gap ?? null, erp: m ? erpOf(m) : null,
       hints: [...t.hints, ...(OPEN.includes(status) ? hintsFor(t, openTargets, openLedger) : [])],

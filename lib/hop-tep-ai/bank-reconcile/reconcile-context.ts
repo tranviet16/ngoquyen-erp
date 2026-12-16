@@ -2,9 +2,9 @@
  * Một hàm nạp ngữ cảnh cho bộ khớp chi ngân hàng: báo cáo, xem trước quy tắc (và sau này kế hoạch ghi) dựng
  * `ReconcileInput` qua cùng một đường, nên cùng một tệp luôn cho cùng trạng thái từng dòng ở mọi nơi.
  *
- *   - Phần chung mọi tệp (`ReconcileBase`): quy tắc, dự án, ngày cắt, gán người nhận / mã, mốc chuyển đổi. Xem trước
+ *   - Phần chung mọi tệp (`ReconcileBase`): quy tắc, dự án, ngày cắt, gán người nhận, mốc chuyển đổi. Xem trước
  *     quy tắc nạp phần này MỘT lần cho mọi tệp.
- *   - Phần riêng một tệp: lát ERP theo kỳ của bản đọc, người nhận / mã của từng dòng theo gán đã lưu, khóa từng UNC
+ *   - Phần riêng một tệp: lát ERP theo kỳ của bản đọc, người nhận của từng dòng theo gán đã lưu, khóa từng UNC
  *     và các liên kết ghi từ sổ ngân hàng (chỉ liên kết còn đúng như lúc ghi mới cho "Đã ghi sổ (lô #N)").
  *   - Mốc chuyển đổi lỗi (`cutover_invalid`) không chặn báo cáo: mốc coi như không có, kèm câu báo.
  *
@@ -22,7 +22,7 @@ import type { DescriptionRule } from "./description-rules";
 import { loadMappings } from "./mapping-service";
 import { resolveParties } from "./payee-normalize";
 import { loadActiveRules, loadCutoff, loadErpSlice, loadProjects, reconcileInputOf, type ErpSlice } from "./reconcile-erp-source";
-import type { CodeMappingView, PayeeMappingView, ProjectRef } from "./reconcile-report-types";
+import type { PayeeMappingView, ProjectRef } from "./reconcile-report-types";
 import type { ReconcileInput } from "./reconcile-types";
 
 export interface ReconcileBase {
@@ -30,7 +30,7 @@ export interface ReconcileBase {
   projects: { refs: Record<number, ProjectRef>; liveIds: Set<number> };
   cutoff: string | null;
   latestByProject: Record<number, string>;
-  mappings: { payees: PayeeMappingView[]; codes: CodeMappingView[] };
+  mappings: { payees: PayeeMappingView[] };
   cutover: { date: string | null; error: string | null };
 }
 

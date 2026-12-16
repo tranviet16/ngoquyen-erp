@@ -10,17 +10,16 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { SearchableSelect, type SearchableOption } from "@/components/ui/searchable-select";
-import { createBankRule, previewBankRule } from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-actions";
-import { STATUS_LABELS } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-explain";
+import { createBankRules, previewBankRules } from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-actions";
 import type { RulePreview } from "@/lib/hop-tep-ai/bank-reconcile/rule-service";
-import { formatNumber } from "@/lib/utils/format";
+import { RulePreviewTable } from "./bank-rule-preview-table";
 
 const RULE_PREFILL_EVENT = "bank-rule-prefill";
 const RULE_FORM_ID = "bank-rule-form";
 const MAX_PROJECTS = 5;
 
 /** Nút "Thêm quy tắc" cạnh một dòng: điền diễn giải vào form quy tắc rồi cuộn tới form. */
-export function AddRuleButton({ desc }: { desc: string }) {
+export function AddRuleButton({ desc, label = "Thêm quy tắc" }: { desc: string; label?: string }) {
   return (
     <button
       type="button"
@@ -30,7 +29,7 @@ export function AddRuleButton({ desc }: { desc: string }) {
         document.getElementById(RULE_FORM_ID)?.scrollIntoView({ behavior: "smooth", block: "start" });
       }}
     >
-      Thêm quy tắc
+      {label}
     </button>
   );
 }
@@ -44,42 +43,6 @@ function PhraseBox({ label, hint, value, onChange }: { label: string; hint: stri
       <textarea value={value} onChange={(e) => onChange(e.target.value)} rows={3} className="block w-full rounded-md border bg-background px-2 py-1" />
       <span className="block text-xs text-muted-foreground">{hint}</span>
     </label>
-  );
-}
-
-function PreviewTable({ preview, itemId }: { preview: RulePreview; itemId: number }) {
-  return (
-    <div className="space-y-1">
-      <p className="text-xs text-muted-foreground">
-        Cụm sau khi chuẩn hóa: «{preview.rule.anyPhrases.join("», «")}»
-        {preview.rule.allPhrases.length > 0 && <> · thêm «{preview.rule.allPhrases.join("», «")}»</>}
-        {preview.rule.excludePhrases.length > 0 && <> · trừ «{preview.rule.excludePhrases.join("», «")}»</>}
-      </p>
-      <table className="w-full text-xs">
-        <thead><tr className="border-b text-left"><th className="px-2 py-1">Tệp sổ ngân hàng</th><th className="px-2 py-1 text-right">Dòng bắt</th><th className="px-2 py-1 text-right">Tổng tiền</th><th className="px-2 py-1">Chuyển nhóm</th><th className="px-2 py-1 text-right">Dòng khác đổi</th></tr></thead>
-        <tbody>
-          {preview.files.map((f) => (
-            <tr key={f.itemId} className="border-b align-top">
-              <td className="px-2 py-1">{f.filename}{f.itemId === itemId && " (tệp này)"}</td>
-              {f.stale ? (
-                <td colSpan={4} className="px-2 py-1 text-amber-800">Bản đọc cũ — mở tệp đó và bấm «Đọc lại tệp» để tính.</td>
-              ) : (
-                <>
-                  <td className="px-2 py-1 text-right tabular-nums">{f.caught}</td>
-                  <td className="px-2 py-1 text-right tabular-nums">{formatNumber(f.amount)}</td>
-                  <td className="px-2 py-1">
-                    {f.transitions.length === 0 ? "—" : f.transitions.map((t) => (
-                      <div key={`${t.from}>${t.to}`}>{STATUS_LABELS[t.from]} → {STATUS_LABELS[t.to]}: {t.count} dòng, {formatNumber(t.amount)}</div>
-                    ))}
-                  </td>
-                  <td className="px-2 py-1 text-right tabular-nums">{f.otherChanged}</td>
-                </>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }
 
@@ -126,7 +89,7 @@ export function BankRuleForm({ itemId, projects }: { itemId: number; projects: r
   };
 
   const runPreview = () => start(async () => {
-    const res = await previewBankRule(input);
+    const res = await previewBankRules([input]);
     if (!res.ok) {
       setPreview(null);
       setMessage({ ok: false, text: res.message });
@@ -138,7 +101,7 @@ export function BankRuleForm({ itemId, projects }: { itemId: number; projects: r
 
   const save = () => start(async () => {
     if (!preview) return;
-    const res = await createBankRule(itemId, input, preview.data.previewToken);
+    const res = await createBankRules(itemId, [input], preview.data.previewToken);
     if (!res.ok) {
       setMessage({ ok: false, text: res.message });
       return;
@@ -206,7 +169,18 @@ export function BankRuleForm({ itemId, projects }: { itemId: number; projects: r
         {!fresh && preview && <span className="text-xs text-amber-800">Form đã đổi sau lần xem trước — xem trước lại.</span>}
         {message && <span role="status" className={message.ok ? "text-emerald-700" : "text-destructive"}>{message.text}</span>}
       </div>
-      {preview && <PreviewTable preview={preview.data} itemId={itemId} />}
+      {preview && (
+        <div className="space-y-1">
+          {preview.data.rules.map((r, i) => (
+            <p key={i} className="text-xs text-muted-foreground">
+              Cụm sau khi chuẩn hóa: «{r.anyPhrases.join("», «")}»
+              {r.allPhrases.length > 0 && <> · thêm «{r.allPhrases.join("», «")}»</>}
+              {r.excludePhrases.length > 0 && <> · trừ «{r.excludePhrases.join("», «")}»</>}
+            </p>
+          ))}
+          <RulePreviewTable files={preview.data.files} itemId={itemId} />
+        </div>
+      )}
     </fieldset>
   );
 }

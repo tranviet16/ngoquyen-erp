@@ -1,7 +1,7 @@
 /**
- * Bộ khớp chi ngân hàng khi có người nhận / mã đối tượng đã gán: không gán gì thì kết quả y hệt trước (đối chứng bằng
+ * Bộ khớp chi ngân hàng khi có người nhận đã gán NCC: không gán gì thì kết quả y hệt trước (đối chứng bằng
  * mã băm chụp trước khi thêm gán); UNC đã gán NCC khớp ưu tiên dòng của chính NCC đó, không có thì khớp như cũ và gắn
- * cờ; thứ tự phạm vi và nguồn công trình. Dữ liệu tổng hợp, NCC đánh số, số tiền giả.
+ * cờ; thứ tự phạm vi; công trình chỉ theo diễn giải, không theo mã đối tượng. Dữ liệu tổng hợp, NCC đánh số, số tiền giả.
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -35,17 +35,16 @@ const BASELINE: Record<string, string> = {
 };
 
 const party = (over: Partial<PayableParty>): PayableParty => ({
-  supplierId: null, payeeMappingId: null, notSupplier: false, codeProjectId: null, codeNoProject: false, codeMapped: false, ...over,
+  supplierId: null, payeeMappingId: null, notSupplier: false, ...over,
 });
 const ofSupplier = (id: number) => party({ supplierId: id, payeeMappingId: 100 + id });
-const ofCode = (projectId: number) => party({ codeProjectId: projectId, codeMapped: true });
 
 describe("không gán gì: kết quả y hệt trước", () => {
   it.each(Object.keys(BASELINE))("dữ liệu sinh %s khớp mã băm mốc", (key) => {
     const [n, m, seed] = key.split("-").map(Number);
     const res = reconcile({ ...generated(n, m, seed), parties: new Map() });
     expect(digest(project(res))).toBe(BASELINE[key]);
-    expect(res.rows.every((r) => r.supplierId === null && !r.otherSupplier && !r.projectConflict && !r.scopeConflict)).toBe(true);
+    expect(res.rows.every((r) => r.supplierId === null && !r.otherSupplier && !r.scopeConflict)).toBe(true);
   });
 
   it("người nhận có mà chưa gán (bản đồ rỗng): như tệp không có người nhận", () => {
@@ -125,23 +124,17 @@ describe("phạm vi và công trình theo gán", () => {
     expect(rowOf(res, a).candidates).toEqual([]);
   });
 
-  it("mã đối tượng đứng trước quy tắc; mã và quy tắc khác nhau → hợp hai bên, cờ mâu thuẫn", () => {
-    const codeOnly = unc("2026-03-02", 1_110_000, "");
-    const agree = unc("2026-03-02", 2_220_000, "khu đông");
-    const clash = unc("2026-03-02", 3_330_000, "khu nam");
-    const noProject = unc("2026-03-02", 4_440_000, "khu tây");
-    const res = run([codeOnly, agree, clash, noProject], [], [], {
-      parties: new Map([[codeOnly.row, ofCode(WEST)], [agree.row, ofCode(EAST)], [clash.row, ofCode(EAST)], [noProject.row, party({ codeNoProject: true, codeMapped: true })]]),
-    });
-    const pick = (p: typeof codeOnly) => { const r = rowOf(res, p); return [r.candidates, r.projectSource, r.projectConflict]; };
-    expect(pick(codeOnly)).toEqual([[WEST], "code", false]);
-    expect(pick(agree)).toEqual([[EAST], "both", false]);
-    expect(rowOf(res, agree).related).toEqual([WEST]);
-    expect(pick(clash)).toEqual([[EAST, SOUTH], "both", true]);
-    expect(pick(noProject)).toEqual([[WEST], "rule", false]);
+  it("cùng một mã, diễn giải khác nhau → mỗi dòng theo công trình của diễn giải nó; không nói công trình thì chưa rõ", () => {
+    const code = { payee: "Cong ty A", objectCode: "DT01" };
+    const east = unc("2026-03-02", 2_220_000, "khu đông", code);
+    const south = unc("2026-03-02", 3_330_000, "khu nam", code);
+    const silent = unc("2026-03-02", 1_110_000, "", code);
+    const res = run([east, south, silent], [], [], { parties: new Map([east, south, silent].map((p) => [p.row, ofSupplier(1)])) });
+    expect([east, south, silent].map((p) => rowOf(res, p).candidates)).toEqual([[EAST], [SOUTH], []]);
+    expect(rowOf(res, east).related).toEqual([WEST]);
   });
 
-  it("quy tắc nhiều công trình chính, mã chỉ một trong số đó: vẫn khớp mọi công trình của quy tắc, không rời «Đã ghi sổ»", () => {
+  it("quy tắc nhiều công trình chính: khớp mọi công trình của quy tắc, gán NCC không làm dòng rời «Đã ghi sổ»", () => {
     const twoSites: DescriptionRule = {
       id: 8, position: 0, anyPhrases: ["khu đôi"], allPhrases: [], excludePhrases: [], outcome: "project", label: null, note: null,
       projects: [{ projectId: EAST, related: false }, { projectId: SOUTH, related: false }],
@@ -150,9 +143,9 @@ describe("phạm vi và công trình theo gán", () => {
     const ledger = [erp(1, "2026-03-08", SOUTH, 6_000_000)];
     const rules = [twoSites, ...RULES];
     const before = rowOf(run([a], ledger, [], { rules }), a);
-    const after = rowOf(run([a], ledger, [], { rules, parties: new Map([[a.row, ofCode(EAST)]]) }), a);
+    const after = rowOf(run([a], ledger, [], { rules, parties: new Map([[a.row, ofSupplier(1)]]) }), a);
     expect(before.status).toMatch(/^recorded/);
     expect([after.status, after.erp?.ids]).toEqual([before.status, [1]]);
-    expect([after.candidates, after.projectSource, after.projectConflict]).toEqual([[EAST, SOUTH], "both", false]);
+    expect(after.candidates).toEqual([EAST, SOUTH]);
   });
 });

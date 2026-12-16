@@ -18,7 +18,7 @@ import {
   projectName, recordedReason, splitReverse, splitSections, viDate,
 } from "./reconcile-view";
 import { latestPaymentOf, totalCell, totalColumns } from "./reconcile-view-totals";
-import { codeText, mappedCodesOf, supplierText } from "./reconcile-view-party";
+import { codeText, supplierText } from "./reconcile-view-party";
 
 const VND = "#,##0";
 const money = (key: string, header: string, width = 15): SheetColumn => ({ key, header, width, numFmt: VND });
@@ -31,9 +31,9 @@ function partyColumns(report: BankReconcileReport): SheetColumn[] {
   return report.ledger.hasPayee ? [text("payee", "Người nhận", 24), text("partySupplier", "NCC (theo gán)", 24), text("code", "Mã", 16)] : [];
 }
 
-function partyCells(r: PayableResult, report: BankReconcileReport, codes: ReadonlySet<string>): Row {
+function partyCells(r: PayableResult, report: BankReconcileReport): Row {
   if (!report.ledger.hasPayee) return {};
-  return { payee: r.payable.payee ?? "", partySupplier: supplierText(r, report.suppliers), code: codeText(r, codes) };
+  return { payee: r.payable.payee ?? "", partySupplier: supplierText(r, report.suppliers), code: codeText(r) };
 }
 
 function summaryRows(report: BankReconcileReport): Row[] {
@@ -85,12 +85,11 @@ function openNote(r: PayableResult, report: BankReconcileReport): string {
  */
 export function openSheetRows(report: BankReconcileReport, numbers: ReadonlyMap<number, number>): Row[] {
   const s = splitSections(report.result.rows, report.cutover);
-  const codes = mappedCodesOf(report.mapping);
   const groups: [PayableResult[], string | null][] = [[s.missing, null], [s.cash_page_only, null], [s.after_cutoff, null], [s.before_cutover, BEFORE_CUTOVER_LABEL]];
   return groups.flatMap(([rows, label]) =>
     groupByProject(rows, report.projects).flatMap((g) => g.rows.map((r) => ({
       status: label ?? STATUS_LABELS[r.status], project: g.label, date: viDate(r.payable.date), voucher: r.payable.voucher, amount: r.payable.amount,
-      desc: r.payable.desc, ...partyCells(r, report, codes), rule: ruleNo(r, numbers), note: openNote(r, report), hints: hints(r, report),
+      desc: r.payable.desc, ...partyCells(r, report), rule: ruleNo(r, numbers), note: openNote(r, report), hints: hints(r, report),
     }))));
 }
 
@@ -98,7 +97,6 @@ export function buildReconcileWorkbook(report: BankReconcileReport, computedAt: 
   const wb = createWorkbook();
   const numbers = new Map(report.rules.map((r, i) => [r.id, i + 1]));
   const s = splitSections(report.result.rows, report.cutover);
-  const codes = mappedCodesOf(report.mapping);
   const party = partyColumns(report);
   summarySheet(wb, report, computedAt);
 
@@ -110,7 +108,7 @@ export function buildReconcileWorkbook(report: BankReconcileReport, computedAt: 
   addSheet(wb, "Chưa xếp loại", [
     text("date", "Ngày", 11), text("voucher", "Số CT", 10), money("amount", "Số tiền"), text("desc", "Diễn giải", 60), ...party,
   ], s.unclassified.map((r) => ({
-    date: viDate(r.payable.date), voucher: r.payable.voucher, amount: r.payable.amount, desc: r.payable.desc, ...partyCells(r, report, codes),
+    date: viDate(r.payable.date), voucher: r.payable.voucher, amount: r.payable.amount, desc: r.payable.desc, ...partyCells(r, report),
   })));
 
   addSheet(wb, "Đã ghi sổ", [
@@ -118,7 +116,7 @@ export function buildReconcileWorkbook(report: BankReconcileReport, computedAt: 
     text("project", "Công trình ERP", 14), text("erpDate", "Ngày ERP", 11), money("tt", "TT"), money("hd", "HĐ"), text("entity", "Chủ thể", 18),
     text("reason", "Lý do", 45), text("flag", "Cờ", 10),
   ], flaggedFirst(s.recorded).map((r) => ({
-    date: viDate(r.payable.date), amount: r.payable.amount, desc: r.payable.desc, ...partyCells(r, report, codes),
+    date: viDate(r.payable.date), amount: r.payable.amount, desc: r.payable.desc, ...partyCells(r, report),
     supplier: r.erp ? nameOf(r.erp.supplierId, report.suppliers, "NCC") : "", project: r.erp ? projectCode(r.erp.projectId, report.projects) : "",
     erpDate: r.erp ? viDate(r.erp.date) : "", tt: r.erp?.tt ?? "", hd: r.erp?.hd ?? "",
     entity: r.erp ? nameOf(r.erp.entityId, report.entities, "Chủ thể") : "", reason: recordedReason(r, report.suppliers), flag: isFlagged(r) ? "Cần xem" : "",

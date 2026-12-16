@@ -3,7 +3,6 @@
  * chữ của các cột, nhóm dòng chưa ghi nhận theo NCC, và số UNC chưa có NCC / chưa rõ công trình. Module thuần.
  */
 
-import { objectCodeOf } from "./payee-normalize";
 import type { NameRef } from "./reconcile-report-types";
 import type { PayableResult } from "./reconcile-types";
 import { nameOf, type CountAmount } from "./reconcile-view";
@@ -17,15 +16,8 @@ export function supplierText(r: PayableResult, suppliers: Readonly<Record<number
   return r.payable.payee === null ? "—" : NO_SUPPLIER_LABEL;
 }
 
-/** Cột "Mã": mã đối tượng của dòng, kèm "(mã chưa gán)" khi chủ chưa gán mã đó. */
-export function codeText(r: PayableResult, mappedCodes: ReadonlySet<string>): string {
-  const code = r.payable.objectCode;
-  if (code === null) return "—";
-  return mappedCodes.has(objectCodeOf(code)) ? code : `${code} (mã chưa gán)`;
-}
-
-export const mappedCodesOf = (mapping: { codes: readonly { code: string }[] } | null): Set<string> =>
-  new Set(mapping?.codes.map((c) => c.code) ?? []);
+/** Cột "Mã": mã đối tượng của dòng. */
+export const codeText = (r: PayableResult): string => r.payable.objectCode ?? "—";
 
 export interface SupplierGroup {
   key: string;
