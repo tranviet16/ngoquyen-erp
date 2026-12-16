@@ -37,6 +37,7 @@ import {
 import { ensureMonthlyPeriodFor } from "@/lib/vat-tu-ncc/auto-monthly-period";
 import { AUTO_GENERATED_GUARD } from "./transaction-classification";
 import { toBusinessDateFromInput } from "./business-date";
+import { computeTotals } from "./compute-totals";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -67,13 +68,6 @@ export interface DeliveryEventInput {
   qty: Prisma.Decimal;
   unitPrice: Prisma.Decimal;
   content?: string | null;
-}
-
-/** Compute vat + total from amount + vatPct */
-function computeTotals(amount: Prisma.Decimal, vatPct: Prisma.Decimal) {
-  const vat = amount.times(vatPct);
-  const total = amount.plus(vat);
-  return { vat, total };
 }
 
 export class LedgerService {

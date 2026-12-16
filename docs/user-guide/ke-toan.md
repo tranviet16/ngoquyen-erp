@@ -69,6 +69,15 @@ Công nợ vật tư được theo dõi theo **cặp NCC × công trình**. Mỗ
 
 Lưới hiện 200 dòng mỗi trang, mới nhất trước; dùng nút **Trước / Sau** phía trên lưới để xem các dòng cũ hơn (dòng tổng "Hiển thị … / … bản ghi" cho biết tổng số dòng sổ).
 
+**Khoản đã ghi từ sổ ngân hàng.** Chủ AI có thể ghi thanh toán NCC thẳng từ sổ ngân hàng ([Hộp tệp AI](hop-tep-ai.md), theo lô). Ở tab **Thanh toán** của NCC, cột **Nguồn** của các dòng đó ghi **Sổ ngân hàng — lô #N** (ở lưới Nhập liệu: cột Ghi chú). Trước khi nhập một khoản chuyển khoản, xem khoản đó đã có chưa.
+
+Nếu nhập tay (hoặc sửa một dòng thành) một khoản thanh toán **cùng NCC, cùng số tiền TT hoặc HĐ, lệch tới 10 ngày** với khoản đã ghi từ sổ ngân hàng, ở công trình nào cũng vậy, hệ thống hiện các khoản đã có (ngày, số tiền, công trình, số lô) và hỏi trước khi lưu:
+
+- cùng một lần chuyển tiền: bấm **Không lưu**. Cần bổ sung số tiền HĐ thì sửa chính dòng đã có;
+- thật sự là khoản khác: bấm **Là khoản khác, vẫn lưu** để ghi thành khoản riêng.
+
+Phím Enter hay Esc lúc hộp hỏi đang mở là **Không lưu**. Dán nhiều dòng vào lưới thì hỏi chung cho mọi dòng trùng (nêu số thứ tự dòng, mỗi câu hỏi tối đa 10 khoản đã có); bấm **Không lưu** thì không dòng nào được ghi. Hệ thống không hỏi khi hai khoản đều nhập tay, khi lệch quá 10 ngày, khi gộp nhiều lần chuyển tiền thành một dòng, hay khi **đóng đợt thanh toán**: các trường hợp này vẫn phải tự kiểm.
+
 **Ghi trong giai đoạn khoá (chỉ admin)**: ở tab **Thanh toán** của NCC, admin ghi / sửa / xoá được chuyển khoản hoặc thuế hoá đơn có ngày ≤ 26/10/2026 hoặc rơi vào kỳ đã ký. Hệ thống hiện thông báo khoá kèm câu hỏi xác nhận; bấm OK thì dòng được ghi đúng ngày nhập, các bảng đối chiếu đã ký của cặp từ ngày đó trở đi được tính lại số (giữ ngày ký, ghi lại người sửa). Dòng sinh từ đợt thanh toán vẫn không sửa tay được; lưới Nhập liệu vẫn từ chối các ngày này.
 
 **Kế hoạch thanh toán** (`/thanh-toan/ke-hoach`): dòng loại **Vật tư** và **Nhân công** phải chọn **công trình** trước. Chủ thể tự điền theo công trình và bị khoá. Đợt đóng sẽ ghi "Trả tiền" vào sổ công nợ vật tư của đúng cặp NCC × công trình, với ngày là ngày đóng đợt (khoá kỳ và mốc chuyển đổi áp như nhau cho hai loại).

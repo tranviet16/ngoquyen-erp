@@ -37,6 +37,7 @@ import {
   softDeleteMaterialTransactionAction,
   softDeleteMaterialTransactionsAction,
 } from "@/lib/cong-no-vt/material-ledger-actions";
+import { BankPaymentRepeatError } from "@/lib/cong-no-vt/bank-payment-repeat";
 import { MaterialScopeError } from "@/lib/vat-tu-ncc/pair-scope";
 import { GENERIC_ACTION_MESSAGE } from "@/lib/vat-tu-ncc/action-result";
 import type { TransactionInput } from "@/lib/cong-no-vt/schemas";
@@ -99,6 +100,22 @@ describe("material ledger actions — kết quả thành công", () => {
       message: "Ngày 24/10/2026 thuộc giai đoạn đã chuyển đổi từ Excel",
       code: "cutover_locked",
     });
+  });
+
+  it("khoản lặp lại khoản ghi từ sổ ngân hàng: trả mã và các dòng sổ để client hỏi; xác nhận được chuyển xuống service", async () => {
+    const repeat = { ok: false, message: "NCC này đã có khoản thanh toán", code: "bank_repeat", bankLedgerIds: [50, 51] };
+    const opts = { confirmedBankLedgerIds: [50, 51] };
+    for (const [mock, run, args] of [
+      [mockService.createMaterialTransaction, () => createMaterialTransactionAction(TX_INPUT, opts), [TX_INPUT, opts]],
+      [mockService.patchMaterialTransaction, () => patchMaterialTransactionAction(7, { amountTt: "1" }, opts), [7, { amountTt: "1" }, opts]],
+      [mockService.adminPatchMaterialTransaction, () => adminPatchMaterialTransactionAction(7, { totalTt: "1" }, opts), [7, { totalTt: "1" }, opts]],
+      [mockService.bulkUpsertMaterialTransactions, () => bulkUpsertMaterialTransactionsAction([{ id: 7 }], opts), [[{ id: 7 }], opts]],
+    ] as const) {
+      mock.mockRejectedValueOnce(new BankPaymentRepeatError("NCC này đã có khoản thanh toán", [50, 51]));
+      await expect(run()).resolves.toEqual(repeat);
+      expect(mock).toHaveBeenCalledWith(...args);
+    }
+    expect(console.error).not.toHaveBeenCalled();
   });
 
   it("lưới sổ: patch admin trả row, bulk trả rows, xoá nhiều trả ok", async () => {

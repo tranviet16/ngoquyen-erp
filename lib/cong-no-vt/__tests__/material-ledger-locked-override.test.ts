@@ -13,6 +13,8 @@ const h = vi.hoisted(() => {
     ledgerTransaction: {
       findUnique: vi.fn(async ({ where }: { where: { id: number } }) => rows.get(where.id) ?? null),
     },
+    // Không có khoản nào ghi từ sổ ngân hàng (so trùng: cong-no-bank-payment-repeat.integration.test.ts).
+    bankPaymentLink: { findMany: vi.fn(async () => []) },
   };
   return { services, rows, tx };
 });

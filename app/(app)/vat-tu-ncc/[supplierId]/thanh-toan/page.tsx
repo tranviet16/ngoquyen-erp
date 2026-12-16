@@ -35,8 +35,13 @@ export default async function ThanhToanPage({ params, searchParams }: Props) {
   });
   if (!project) notFound();
 
-  const [txResult, entities, signedPeriods, cutoverDate, currentDebt, canCreate, canEdit, user] = await Promise.all([
+  const [txResult, bankLinks, entities, signedPeriods, cutoverDate, currentDebt, canCreate, canEdit, user] = await Promise.all([
     listMaterialTransactions({ partyId: id, projectId, transactionTypes: ["thanh_toan", "thue_hd"], pageSize: 500 }),
+    // Dòng ghi từ sổ ngân hàng (Hộp tệp AI): cột Nguồn nêu lô, để người nhập thấy khoản đã có.
+    prisma.bankPaymentLink.findMany({
+      where: { releasedAt: null, ledgerTransaction: { partyId: id, projectId, ledgerType: "material", deletedAt: null } },
+      select: { ledgerTransactionId: true, batchId: true },
+    }),
     // Chủ thể của ghi vật tư = Chủ thể của công trình (server luôn suy lại); chưa gán thì liệt kê đủ
     // để form hợp lệ — server sẽ báo lỗi "Công trình chưa gán Chủ thể" khi lưu.
     prisma.entity.findMany({
@@ -59,6 +64,7 @@ export default async function ThanhToanPage({ params, searchParams }: Props) {
   // Admin được xác nhận ghi / sửa / xoá trong kỳ đã ký / giai đoạn chuyển đổi; server kiểm lại khi lưu.
   const canOverrideLocked = user?.role === "admin" && user.isActive === true;
 
+  const bankBatchOf = new Map(bankLinks.map((l) => [l.ledgerTransactionId, l.batchId]));
   const rows: PaymentTxRow[] = txResult.items.map((t) => {
     const day = toBusinessDateUtc(t.date).getTime();
     // Cùng điều kiện với guard server (assertMaterialTypeWritable): ngày ≤ mốc chuyển đổi chặn mọi
@@ -82,6 +88,7 @@ export default async function ThanhToanPage({ params, searchParams }: Props) {
       invoiceDate: t.invoiceDate ? isoDay(t.invoiceDate) : null,
       content: t.content,
       fromRound: t.paymentRoundItemId != null,
+      bankBatchId: bankBatchOf.get(t.id) ?? null,
       locked,
       lockReason: cutoverLocked ? "cutover" : locked ? "signed" : null,
     };

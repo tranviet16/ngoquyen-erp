@@ -6,6 +6,7 @@
  * làm nó lệch ở gần mọi công trình. Module thuần.
  */
 
+import { repeatsBankPayment } from "@/lib/cong-no-vt/bank-payment-repeat";
 import type { BankPayable } from "./bank-reconcile-types";
 import type { PartyScope } from "./payable-scope";
 import type {
@@ -64,20 +65,13 @@ function ambiguousRound(t: Target, ledger: readonly LedgerRow[]): boolean {
   return ledger.filter((x) => (fam.size === 0 || fam.has(x.projectId)) && Math.abs(x.day - t.day) <= 10 && (x.tt === t.p.amount || x.hd === t.p.amount)).length >= 2;
 }
 
-/** Cửa sổ ngày của cờ "nghi trùng": dòng nhập tay lệch ≤ ngần này ngày với một dòng ghi từ sổ ngân hàng. */
-export const SUSPECT_WINDOW_DAYS = 10;
-
-const amountsOfRow = (x: { tt: number; hd: number }): number[] => [x.tt, x.hd].filter((a) => a !== 0);
-
 /**
- * Lô của dòng ghi từ sổ ngân hàng gần nhất (cùng NCC, cùng số tiền TT hoặc HĐ, lệch ≤ 10 ngày) với một khoản nhập tay:
- * đội có thể đã nhập lại một khoản đã ghi từ báo cáo. Hòa thì lấy dòng id nhỏ hơn.
+ * Lô của dòng ghi từ sổ ngân hàng gần nhất mà một khoản nhập tay lặp lại (`repeatsBankPayment`, cùng luật với câu hỏi
+ * lúc nhập tay): đội có thể đã nhập lại một khoản đã ghi từ báo cáo. Hòa thì lấy dòng id nhỏ hơn.
  */
 function suspectBatchOf(x: LedgerRow, linked: readonly { row: LedgerRow; batchId: number }[]): number | null {
-  const amounts = amountsOfRow(x);
   const hit = linked
-    .filter(({ row }) => row.supplierId === x.supplierId && Math.abs(row.day - x.day) <= SUSPECT_WINDOW_DAYS
-      && amountsOfRow(row).some((a) => amounts.includes(a)))
+    .filter(({ row }) => repeatsBankPayment(x, row))
     .sort((a, b) => Math.abs(a.row.day - x.day) - Math.abs(b.row.day - x.day) || a.row.ids[0] - b.row.ids[0])[0];
   return hit?.batchId ?? null;
 }

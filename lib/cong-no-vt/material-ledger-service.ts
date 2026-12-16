@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { Prisma } from "@prisma/client";
 import { requireReleasedModuleRequest } from "@/lib/acl/released-module-request";
 import { requireActiveAdmin } from "@/lib/admin/require-active-admin";
 import { prisma } from "@/lib/prisma";
@@ -10,11 +11,13 @@ import { assertMaterialTypeWritable, collectSupplierIds, lockSuppliers } from "@
 import { MISSING_PROJECT_MESSAGE, requireProjectId } from "@/lib/vat-tu-ncc/pair-scope";
 import { refreezeSignedPeriodsFrom, type LockedEditTx } from "@/lib/vat-tu-ncc/locked-delivery-edit";
 import { formatDmy } from "@/lib/vat-tu-ncc/period-bounds";
-import { toBusinessDateUtc } from "@/lib/ledger/business-date";
+import { toBusinessDateFromInput, toBusinessDateUtc } from "@/lib/ledger/business-date";
+import { computeTotals } from "@/lib/ledger/compute-totals";
 import { AUTO_GENERATED_GUARD, TRANSACTION_TYPE_LABELS } from "@/lib/ledger/transaction-classification";
 import { parseReportWindow, type ReportWindow } from "@/lib/ledger/report-period";
 import { transactionSchema, openingBalanceSchema } from "./schemas";
 import type { TransactionInput, OpeningBalanceInput } from "./schemas";
+import { assertNoBankRepeat, paymentFactsOf } from "./bank-payment-repeat-guard";
 import { MATERIAL_LEDGER_PATHS as REVALIDATE_PATHS } from "./material-ledger-paths";
 
 const service = new LedgerService("material");
@@ -63,6 +66,14 @@ export interface LockedLedgerOverride {
   overrideLocked?: boolean;
 }
 
+/**
+ * Ghi / sửa tay một khoản thanh toán lặp lại khoản đã ghi từ sổ ngân hàng bị từ chối (`bank_repeat`) cho tới khi người
+ * nhập xác nhận đúng các dòng sổ đó (`bank-payment-repeat-guard.ts`).
+ */
+export interface ManualLedgerWriteOptions extends LockedLedgerOverride {
+  confirmedBankLedgerIds?: number[];
+}
+
 type LedgerPlace = { partyId: number; projectId: number | null; date: Date; transactionType: string };
 
 const placeSelect = { partyId: true, projectId: true, date: true, transactionType: true } as const;
@@ -87,16 +98,27 @@ function describeAdminLedgerWrite(verb: string, place: LedgerPlace, id: number) 
   return `Admin ${verb} ${label} ngày ${formatDmy(toBusinessDateUtc(place.date))} (#${id}) trong giai đoạn khoá`;
 }
 
-export async function createMaterialTransaction(input: TransactionInput, opts: LockedLedgerOverride = {}) {
+/** Số liệu so trùng của một đầu vào đã parse, tổng tính như lúc ghi (`LedgerService`). */
+function paymentFactsOfInput(data: TransactionInput) {
+  const total = (amount: string, vatPct: string | undefined) =>
+    computeTotals(new Prisma.Decimal(amount), new Prisma.Decimal(vatPct ?? "0")).total;
+  return paymentFactsOf({
+    transactionType: data.transactionType,
+    partyId: data.partyId,
+    date: toBusinessDateFromInput(data.date),
+    totalTt: total(data.amountTt, data.vatPctTt),
+    totalHd: total(data.amountHd, data.vatPctHd),
+  });
+}
+
+export async function createMaterialTransaction(input: TransactionInput, opts: ManualLedgerWriteOptions = {}) {
   await requireReleasedModuleRequest("cong-no-vt", { minLevel: "create", scope: "module" });
   const data = transactionSchema.parse(input);
-  if (!opts.overrideLocked) {
-    const tx = await service.create(data);
-    revalidateAll([tx.partyId]);
-    return tx;
-  }
-  const adminUserId = await requireActiveAdmin();
+  const adminUserId = opts.overrideLocked ? await requireActiveAdmin() : null;
   const tx = await prisma.$transaction(async (client) => {
+    await lockSuppliers(client, [data.partyId]);
+    await assertNoBankRepeat(client, [{ id: null, before: null, after: paymentFactsOfInput(data) }], opts.confirmedBankLedgerIds);
+    if (adminUserId === null) return service.create(data, client);
     const row = await adminOverrideService.create(data, client);
     await refreezeTouchedPairs(client, [row], describeAdminLedgerWrite("ghi", row, row.id), adminUserId);
     return row;
@@ -105,12 +127,20 @@ export async function createMaterialTransaction(input: TransactionInput, opts: L
   return tx;
 }
 
-export async function updateMaterialTransaction(id: number, input: TransactionInput) {
-  const current = await prisma.ledgerTransaction.findUnique({ where: { id }, select: { ledgerType: true, deletedAt: true } });
-  if (!current || current.ledgerType !== "material" || current.deletedAt) throw new Error(`Giao dịch #${id} không tồn tại`);
+export async function updateMaterialTransaction(
+  id: number,
+  input: TransactionInput,
+  opts: Pick<ManualLedgerWriteOptions, "confirmedBankLedgerIds"> = {},
+) {
   await requireReleasedModuleRequest("cong-no-vt", { minLevel: "edit", scope: "module" });
   const data = transactionSchema.parse(input);
-  const tx = await service.update(id, data);
+  const tx = await prisma.$transaction(async (client) => {
+    const peek = await client.ledgerTransaction.findUnique({ where: { id }, select: { partyId: true } });
+    await lockSuppliers(client, collectSupplierIds([peek?.partyId], [data.partyId]));
+    const current = assertLiveMaterialRow(id, await client.ledgerTransaction.findUnique({ where: { id } }));
+    await assertNoBankRepeat(client, [{ id, before: paymentFactsOf(current), after: paymentFactsOfInput(data) }], opts.confirmedBankLedgerIds);
+    return service.update(id, data, client);
+  }, LONG_TX_OPTIONS);
   revalidateAll([tx.partyId]);
   return tx;
 }
@@ -145,20 +175,17 @@ export async function softDeleteMaterialTransactions(ids: number[]) {
   revalidateAll(records.map((record) => record.partyId));
 }
 
-/**
- * Patch a single field on an existing transaction. Reads the current row, merges
- * the patch, validates+recomputes via the existing service.update path. Returns
- * the updated DB row so the client can reconcile computed columns (vatTt, totalTt).
- */
-async function patchMaterialTransactionInternal(
-  client: LedgerWriteClient,
-  id: number,
-  patch: Record<string, unknown>,
-  ledger: LedgerService = service,
-) {
-  const current = await client.ledgerTransaction.findUnique({ where: { id } });
-  if (!current || current.ledgerType !== "material" || current.deletedAt) throw new Error(`Giao dịch #${id} không tồn tại`);
+type LedgerRow = Prisma.LedgerTransactionGetPayload<object>;
 
+/** Dòng sổ vật tư còn sống, hoặc lỗi "không tồn tại". */
+function assertLiveMaterialRow<T extends { ledgerType: string; deletedAt: Date | null }>(id: number, row: T | null | undefined): T {
+  if (!row || row.ledgerType !== "material" || row.deletedAt) throw new Error(`Giao dịch #${id} không tồn tại`);
+  return row;
+}
+
+/** Gộp patch vào dòng hiện có rồi kiểm bằng schema của nhập tay. */
+function mergeTransactionPatch(current: LedgerRow, patch: Record<string, unknown>): TransactionInput {
+  const id = current.id;
   const merged: TransactionInput = {
     date: (patch.date as string | undefined) ?? current.date.toISOString(),
     transactionType: (patch.transactionType as TransactionInput["transactionType"]) ?? (current.transactionType as TransactionInput["transactionType"]),
@@ -182,30 +209,47 @@ async function patchMaterialTransactionInternal(
     note: "note" in patch ? (patch.note as string | null) : current.note,
   };
 
-  const validated = transactionSchema.parse(merged);
-  return ledger.update(id, validated, client);
+  return transactionSchema.parse(merged);
 }
+
+/**
+ * Patch a single field on an existing transaction. Reads the current row, merges
+ * the patch, validates+recomputes via the existing service.update path. Returns
+ * the updated DB row so the client can reconcile computed columns (vatTt, totalTt).
+ */
+async function patchMaterialTransactionInternal(
+  client: LedgerWriteClient,
+  id: number,
+  patch: Record<string, unknown>,
+  ledger: LedgerService = service,
+) {
+  const current = assertLiveMaterialRow(id, await client.ledgerTransaction.findUnique({ where: { id } }));
+  return ledger.update(id, mergeTransactionPatch(current, patch), client);
+}
+
+/** Một dòng patch dưới dạng "trước → sau" để so với các khoản đã ghi từ sổ ngân hàng. */
+const manualWriteOfPatch = (current: LedgerRow, patch: Record<string, unknown>) => ({
+  id: current.id,
+  before: paymentFactsOf(current),
+  after: paymentFactsOfInput(mergeTransactionPatch(current, patch)),
+});
 
 /**
  * Server action: guard ACL rồi patch. Không nhận tham số client/authorized từ phía gọi —
  * đường bỏ qua kiểm quyền chỉ tồn tại trong hàm nội bộ (không export) cho bulk upsert.
- * `opts.overrideLocked`: xem LockedLedgerOverride (server kiểm admin).
+ * `opts`: xem LockedLedgerOverride (server kiểm admin) và ManualLedgerWriteOptions.
  */
-export async function patchMaterialTransaction(id: number, patch: Record<string, unknown>, opts: LockedLedgerOverride = {}) {
+export async function patchMaterialTransaction(id: number, patch: Record<string, unknown>, opts: ManualLedgerWriteOptions = {}) {
   await requireReleasedModuleRequest("cong-no-vt", { minLevel: "edit", scope: "module" });
-  if (!opts.overrideLocked) {
-    const tx = await patchMaterialTransactionInternal(prisma, id, patch);
-    revalidateAll([tx.partyId]);
-    return tx;
-  }
-  const adminUserId = await requireActiveAdmin();
+  const adminUserId = opts.overrideLocked ? await requireActiveAdmin() : null;
   const { before, after } = await prisma.$transaction(async (client) => {
-    // Khoá NCC cũ (và mới nếu đổi) rồi đọc lại chỗ cũ dưới khoá; update của service khoá lại (tái nhập).
+    // Khoá NCC cũ (và mới nếu đổi) rồi đọc lại dòng dưới khoá; update của service khoá lại (tái nhập).
     const peek = await client.ledgerTransaction.findUnique({ where: { id }, select: { partyId: true } });
     await lockSuppliers(client, collectSupplierIds([peek?.partyId], [patch.partyId]));
-    const old = await client.ledgerTransaction.findUnique({ where: { id }, select: placeSelect });
-    if (!old) throw new Error(`Giao dịch #${id} không tồn tại`);
-    const row = await patchMaterialTransactionInternal(client, id, patch, adminOverrideService);
+    const old = assertLiveMaterialRow(id, await client.ledgerTransaction.findUnique({ where: { id } }));
+    await assertNoBankRepeat(client, [manualWriteOfPatch(old, patch)], opts.confirmedBankLedgerIds);
+    const row = await patchMaterialTransactionInternal(client, id, patch, adminUserId === null ? service : adminOverrideService);
+    if (adminUserId === null) return { before: old, after: row };
     await refreezeTouchedPairs(client, [old, row], describeAdminLedgerWrite("sửa", row, id), adminUserId);
     return { before: old, after: row };
   }, LONG_TX_OPTIONS);
@@ -219,6 +263,7 @@ export async function patchMaterialTransaction(id: number, patch: Record<string,
 export async function adminPatchMaterialTransaction(
   id: number,
   patch: Partial<{ vatTt: number | string; totalTt: number | string; vatHd: number | string; totalHd: number | string }>,
+  opts: Pick<ManualLedgerWriteOptions, "confirmedBankLedgerIds"> = {},
 ) {
   const select = {
     ledgerType: true,
@@ -228,6 +273,8 @@ export async function adminPatchMaterialTransaction(
     date: true,
     paymentRoundItemId: true,
     deliveryId: true,
+    totalTt: true,
+    totalHd: true,
   } as const;
   const current = await prisma.ledgerTransaction.findUnique({ where: { id }, select });
   if (!current || current.ledgerType !== "material") throw new Error(`Giao dịch #${id} không tồn tại`);
@@ -256,6 +303,12 @@ export async function adminPatchMaterialTransaction(
       locked.date,
       client,
     );
+    const after = paymentFactsOf({
+      ...locked,
+      totalTt: patch.totalTt === undefined ? locked.totalTt : String(patch.totalTt ?? "0"),
+      totalHd: patch.totalHd === undefined ? locked.totalHd : String(patch.totalHd ?? "0"),
+    });
+    await assertNoBankRepeat(client, [{ id, before: paymentFactsOf(locked), after }], opts.confirmedBankLedgerIds);
     return client.ledgerTransaction.update({ where: { id }, data });
   });
   revalidateAll([current.partyId]);
@@ -267,9 +320,11 @@ export async function adminPatchMaterialTransaction(
  * the existing row; rows without `id` are created with the partial as the
  * full input (caller must include all required fields). Sequential for safety
  * (audit log + computation per row); transaction-wrapped for atomic rollback.
+ * `opts.confirmedBankLedgerIds`: xem ManualLedgerWriteOptions.
  */
 export async function bulkUpsertMaterialTransactions(
   rows: Array<Record<string, unknown> & { id?: number }>,
+  opts: Pick<ManualLedgerWriteOptions, "confirmedBankLedgerIds"> = {},
 ) {
   await requireReleasedModuleRequest("cong-no-vt", { minLevel: "edit", scope: "module" });
   assertBulkRowsHaveProject(rows);
@@ -290,6 +345,15 @@ export async function bulkUpsertMaterialTransactions(
       client,
       collectSupplierIds(existingParties.map((r) => r.partyId), rows.map((r) => r.partyId)),
     );
+    // So cả lô với các khoản đã ghi từ sổ ngân hàng trước khi ghi dòng nào: hỏi một lần cho mọi dòng trùng.
+    const currentById = new Map(
+      (updateIds.length === 0 ? [] : await client.ledgerTransaction.findMany({ where: { id: { in: updateIds } } })).map((r) => [r.id, r]),
+    );
+    await assertNoBankRepeat(client, rows.map(({ id, ...rest }) =>
+      id != null && id > 0
+        ? manualWriteOfPatch(assertLiveMaterialRow(id, currentById.get(id)), rest)
+        : { id: null, before: null, after: paymentFactsOfInput(transactionSchema.parse(rest)) },
+    ), opts.confirmedBankLedgerIds);
     const writes: Array<{ partyId: number }> = [];
     for (const row of rows) {
       const { id, ...rest } = row;
