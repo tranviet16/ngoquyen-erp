@@ -8,7 +8,7 @@ import type { PayableResult } from "./reconcile-types";
 export interface PickCandidate {
   bankKey: string;
   amount: number;
-  /** Mã và quy tắc mâu thuẫn, hay chưa rõ công trình: phải chọn công trình ở dòng. */
+  /** Nội dung chưa cho đúng một công trình: phải chọn công trình ở dòng. */
   needsProject: boolean;
 }
 
@@ -21,7 +21,6 @@ export function pickCandidatesOf(rows: readonly PayableResult[], cutover: string
   return rows.flatMap((r) => {
     if (r.bankKey === null || (r.status !== "missing" && r.status !== "after_cutoff")) return [];
     if (r.batchId !== null || r.linkIssue !== null || r.supplierId === null || r.scopeConflict || r.payable.date <= cutover) return [];
-    const known = !r.projectConflict && (r.projectSource === "code" || r.projectSource === "both" || r.candidates.length === 1);
-    return [{ bankKey: r.bankKey, amount: r.payable.amount, needsProject: !known }];
+    return [{ bankKey: r.bankKey, amount: r.payable.amount, needsProject: r.candidates.length !== 1 }];
   });
 }

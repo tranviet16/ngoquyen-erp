@@ -1,9 +1,10 @@
 /**
- * Integration test: bảng gán người nhận / mã đối tượng của "Đối chiếu chi NCC" (Postgres tạm, ACL thật, phiên giả lập).
+ * Integration test: bảng gán mã đối tượng / người nhận → NCC của "Đối chiếu chi NCC" (Postgres tạm, ACL thật, phiên giả lập).
  * Sổ chi tiết tài khoản tổng hợp, NCC đánh số, số tiền giả.
  *  - lưu lại một người nhận là `update` tại chỗ, audit giữ NCC cũ → mới; lưu song song ra đúng một gán còn sống;
- *  - NCC / công trình đã xóa mềm bị từ chối, công trình đã xong được nhận; CHECK của DB chặn dòng sai ghi thẳng SQL;
- *  - người nhận trùng tên NCC mà chưa lưu gán thì chưa có NCC (chỉ được chọn sẵn);
+ *  - NCC đã xóa mềm bị từ chối; CHECK của DB chặn dòng sai ghi thẳng SQL;
+ *  - người nhận trùng tên NCC mà chưa lưu gán thì chưa có NCC (chỉ được điền sẵn);
+ *  - gán mã → công trình còn sót từ bản cũ không còn tác dụng: công trình chỉ theo nội dung;
  *  - báo cáo và xem trước quy tắc dùng cùng gán; chỉ chủ AI dùng được action; sổ công nợ không bị ghi.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
@@ -27,9 +28,8 @@ vi.mock("@/lib/notification/sse-emitter", () => ({ broadcastToUser: vi.fn() }));
 import { env } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
 import { truncateAll, closeTestDb } from "@/test/helpers/test-db";
-import {
-  deleteBankObjectCodeMapping, deleteBankPayeeMapping, previewBankRule, saveBankObjectCodeMappings, saveBankPayeeMappings,
-} from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-actions";
+import { deleteBankPayeeMapping, previewBankRules, saveBankPayeeMappings } from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-actions";
+import { payeeKeyOf } from "@/lib/hop-tep-ai/bank-reconcile/payee-normalize";
 import { getBankReconcileReport } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-data";
 import { openedLedger, PAYEE_ENTRIES, seedBankWorld, TWIN_SUPPLIER, type BankWorld } from "@/test/helpers/bank-reconcile-world";
 import { OUTSIDER, OWNER, STAFF, as, waitForAdvisoryWaiter } from "@/test/helpers/hop-tep-ai-world";
@@ -40,7 +40,7 @@ const live = () => prisma.bankPayeeMapping.findMany({ where: { deletedAt: null }
 const audits = (table: string, id: number, action: string) =>
   prisma.auditLog.findMany({ where: { tableName: table, recordId: String(id), action }, orderBy: { createdAt: "asc" } });
 
-describe("Hộp tệp AI — gán người nhận và mã đối tượng (integration)", () => {
+describe("Hộp tệp AI — gán mã đối tượng → NCC (integration)", () => {
   let w: BankWorld;
   let s3: number;
   let twinId: number;
@@ -118,16 +118,10 @@ describe("Hộp tệp AI — gán người nhận và mã đối tượng (integ
       INSERT INTO bank_payee_mappings ("payeeKey", "payeeLabel", outcome, "updatedAt") VALUES ('người nhận c', 'x', 'not_supplier', now())`).rejects.toThrow();
   }, 60_000);
 
-  it("NCC / công trình đã xóa mềm bị từ chối; công trình đã xong được nhận; «không phải NCC» không mang NCC", async () => {
+  it("NCC đã xóa mềm bị từ chối; «không phải NCC» không mang NCC", async () => {
     const id = await openPayeeLedger();
     expect(await saveBankPayeeMappings(id, [{ payee: "Người nhận C", outcome: "supplier", supplierId: w.s2 }]))
       .toMatchObject({ ok: false, message: expect.stringContaining("NCC đã chọn không còn") });
-    const gone = await prisma.project.create({ data: { code: "HT-9", name: "Đã bỏ", status: "active", entityId: w.e1, deletedAt: new Date() } });
-    expect(await saveBankObjectCodeMappings(id, [{ code: "DT.B", outcome: "project", projectId: gone.id }]))
-      .toMatchObject({ ok: false, message: expect.stringContaining("Công trình đã chọn không còn") });
-    expect(await saveBankObjectCodeMappings(id, [{ code: " dt.b ", outcome: "project", projectId: w.p3 }])).toEqual({ ok: true, saved: 1 });
-    expect((await prisma.bankObjectCodeMapping.findFirstOrThrow()).code).toBe("DT.B");
-
     expect(await saveBankPayeeMappings(id, [{ payee: "Người nhận C", outcome: "not_supplier", supplierId: w.s1 }])).toEqual({ ok: true, saved: 1 });
     expect((await live())[0]).toMatchObject({ outcome: "not_supplier", supplierId: null });
     expect(await saveBankPayeeMappings(id, [{ payee: "Người nhận C", outcome: "supplier" }]))
@@ -150,24 +144,37 @@ describe("Hộp tệp AI — gán người nhận và mã đối tượng (integ
     const id = await openPayeeLedger();
     const before = await getBankReconcileReport(id);
     if (!before.ok) throw new Error(before.error);
-    const twin = before.report.mapping!.unmappedPayees.find((p) => p.label === TWIN_SUPPLIER)!;
-    expect(twin.exactSupplierId).toBe(twinId);
+    const twinKey = payeeKeyOf(TWIN_SUPPLIER);
+    expect(before.report.mapping!.prefills[twinKey]).toMatchObject({ tier: "exact", supplierId: twinId });
+    expect(before.report.mapping!.rows.map((r) => [r.code, r.single, r.payees.map((p) => p.payeeLabel)])).toEqual([
+      ["CT.A", true, [TWIN_SUPPLIER]], ["DT.B", true, ["Người nhận B"]], [null, false, ["Người nhận C"]],
+    ]);
     const row = (r: Awaited<ReturnType<typeof getBankReconcileReport>>) => (r.ok ? r.report.result.rows.find((x) => x.payable.payee === TWIN_SUPPLIER)! : null);
     expect(row(before)?.supplierId).toBeNull();
     expect(before.report.ledger).toMatchObject({ bookKind: "account_detail", wholeBook: true, hasPayee: true });
 
-    expect(await saveBankPayeeMappings(id, [{ payee: twin.label, outcome: "supplier", supplierId: twinId }])).toMatchObject({ ok: true });
+    expect(await saveBankPayeeMappings(id, [{ payee: TWIN_SUPPLIER, outcome: "supplier", supplierId: twinId }])).toMatchObject({ ok: true });
     const after = await getBankReconcileReport(id);
     expect(row(after)?.supplierId).toBe(twinId);
-    expect(after.ok && after.report.mapping!.unmappedPayees.map((p) => p.label)).toEqual(["Người nhận C", "Người nhận B"]);
+    expect(after.ok && Object.keys(after.report.mapping!.prefills).sort()).toEqual(["người nhận b", "người nhận c"]);
+    expect(after.ok && after.report.mapping!.rows.map((r) => r.code)).toEqual(["DT.B", null, "CT.A"]);
     await unchangedLedger();
+  });
+
+  it("gán mã → công trình còn sót từ bản cũ không có tác dụng: dòng có mã đó vẫn chưa rõ công trình", async () => {
+    const id = await openPayeeLedger();
+    await prisma.bankObjectCodeMapping.create({ data: { code: "DT.B", outcome: "project", projectId: w.p1, createdById: OWNER } });
+    const report = await getBankReconcileReport(id);
+    if (!report.ok) throw new Error(report.error);
+    expect(report.report.result.rows.find((r) => r.payable.objectCode === "DT.B")?.candidates).toEqual([]);
+    expect(report.report.content.groups.filter((g) => g.kind === "unknown").map((g) => [g.anyPhrases, g.count])).toEqual([[["đường mới"], 1]]);
   });
 
   it("xem trước quy tắc dùng cùng gán với báo cáo: người nhận «không phải NCC» không bị quy tắc mới bắt", async () => {
     const id = await openPayeeLedger();
     const rule = { anyPhrases: ["đường mới"], allPhrases: [], excludePhrases: [], outcome: "project", label: null, note: null, projects: [{ projectId: w.p1, related: false }] };
     const caught = async () => {
-      const res = await previewBankRule(rule);
+      const res = await previewBankRules([rule]);
       if (!res.ok) throw new Error(res.message);
       return res.preview.files.find((f) => f.itemId === id)!.caught;
     };
@@ -181,11 +188,8 @@ describe("Hộp tệp AI — gán người nhận và mã đối tượng (integ
   it("xóa mềm gán; xóa lần nữa báo gán không còn", async () => {
     const id = await openPayeeLedger();
     await saveBankPayeeMappings(id, [{ payee: "Người nhận B", outcome: "supplier", supplierId: w.s1 }]);
-    await saveBankObjectCodeMappings(id, [{ code: "CT.A", outcome: "no_project" }]);
     const [p] = await live();
-    const c = await prisma.bankObjectCodeMapping.findFirstOrThrow();
     expect(await deleteBankPayeeMapping(id, p.id)).toEqual({ ok: true, deleted: true });
-    expect(await deleteBankObjectCodeMapping(id, c.id)).toEqual({ ok: true, deleted: true });
     expect(await live()).toHaveLength(0);
     expect(await prisma.bankPayeeMapping.count()).toBe(1);
     expect(await deleteBankPayeeMapping(id, p.id)).toMatchObject({ ok: false, message: expect.stringContaining("Gán không còn") });
@@ -197,18 +201,13 @@ describe("Hộp tệp AI — gán người nhận và mã đối tượng (integ
   it.each([STAFF, OUTSIDER])("không phải chủ (%s): mọi action gán bị từ chối, không ghi gì", async (user) => {
     const id = await openPayeeLedger();
     await saveBankPayeeMappings(id, [{ payee: "Người nhận B", outcome: "supplier", supplierId: w.s1 }]);
-    await saveBankObjectCodeMappings(id, [{ code: "CT.A", outcome: "no_project" }]);
     const [m] = await live();
-    const code = await prisma.bankObjectCodeMapping.findFirstOrThrow();
     as(user);
     for (const res of [
       await saveBankPayeeMappings(id, [{ payee: "Người nhận C", outcome: "not_supplier" }]),
-      await saveBankObjectCodeMappings(id, [{ code: "DT.B", outcome: "no_project" }]),
       await deleteBankPayeeMapping(id, m.id),
-      await deleteBankObjectCodeMapping(id, code.id),
     ]) expect(res.ok).toBe(false);
     expect(await live()).toHaveLength(1);
-    expect(await prisma.bankObjectCodeMapping.findMany({ select: { id: true, deletedAt: true } })).toEqual([{ id: code.id, deletedAt: null }]);
     await unchangedLedger();
   });
 });

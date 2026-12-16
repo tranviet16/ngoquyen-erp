@@ -15,8 +15,6 @@ function row(over: Partial<PayableResult> & { date?: string; amount?: number } =
     linkIssue: null,
     supplierId: 1,
     scopeConflict: false,
-    projectConflict: false,
-    projectSource: "code",
     candidates: [1],
     ...rest,
   } as unknown as PayableResult;
@@ -46,12 +44,10 @@ describe("pickCandidatesOf", () => {
     expect(pickCandidatesOf([row()], null)).toEqual([]);
   });
 
-  it("asks for a project when unknown, conflicting or several rule projects", () => {
+  it("asks for a project unless the description points at exactly one", () => {
     const needs = (r: PayableResult) => pickCandidatesOf([r], CUTOVER)[0].needsProject;
     expect(needs(row())).toBe(false);
-    expect(needs(row({ projectSource: "rule", candidates: [2] }))).toBe(false);
-    expect(needs(row({ projectSource: "rule", candidates: [2, 3] }))).toBe(true);
-    expect(needs(row({ projectSource: null, candidates: [] }))).toBe(true);
-    expect(needs(row({ projectSource: "both", projectConflict: true }))).toBe(true);
+    expect(needs(row({ candidates: [2, 3] }))).toBe(true);
+    expect(needs(row({ candidates: [] }))).toBe(true);
   });
 });

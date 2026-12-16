@@ -981,6 +981,8 @@ model BankPayeeMapping {
   @@map("bank_payee_mappings")
 }
 
+// KHÔNG CÒN DÙNG: công trình của UNC lấy theo nội dung chuyển khoản (bank_description_rules), vì một mã NCC trả cho nhiều
+// công trình. Giữ bảng để lùi phiên bản ứng dụng vẫn chạy; không đọc, không ghi.
 // Gán mã đối tượng (sau TK 331 của sổ ngân hàng, đã chuẩn hóa) → công trình hoặc "không mang công trình", do chủ AI
 // lưu. Một mã có tối đa một gán còn sống: unique một phần ("code") WHERE "deletedAt" IS NULL (raw SQL).
 model BankObjectCodeMapping {

@@ -28,13 +28,6 @@ export const explainOtherSupplier = (supplier: string): string => `khớp dòng 
 /** Câu cờ của dòng ngoài phạm vi mà người nhận đã gán NCC. */
 export const SCOPE_CONFLICT_TEXT = "người nhận đã gán NCC nhưng quy tắc ngoài phạm vi loại dòng — kiểm quy tắc";
 
-/** Nguồn công trình của dòng: theo mã đối tượng, hay mã và quy tắc mâu thuẫn. Theo quy tắc (như trước) thì null. */
-export function explainProject(r: Pick<PayableResult, "projectSource" | "projectConflict">): string | null {
-  if (r.projectConflict) return "mã đối tượng và quy tắc diễn giải chỉ hai công trình khác nhau — kiểm";
-  if (r.projectSource === "code") return "công trình theo mã đối tượng";
-  return null;
-}
-
 const gapText = (gap: number | null) => (gap === null || gap === 0 ? "cùng ngày" : `lệch ${gap} ngày`);
 const byText = (r: MatchReason) =>
   r.matchedBy === "tt" ? "bằng TT" : r.matchedBy === "hd" ? "bằng HĐ" : r.matchedBy === "bank" ? "bằng cột chuyển khoản" : "bằng cột tiền mặt";
@@ -77,8 +70,8 @@ export function explainOpen(status: PayableStatus, cutoff: string): string | nul
 /** Mục "Cách đọc" của trang và sheet cùng tên của bản Excel: [mục, nghĩa]. */
 export const HOW_TO_READ: readonly (readonly [string, string])[] = [
   ["Phạm vi", "Chỉ các dòng Chi có TK đối ứng 331 (trả NCC) của tệp. Mỗi dòng nằm ở đúng một mục."],
-  ["Công trình", "Theo thứ tự: mã đối tượng đã gán công trình, rồi diễn giải theo bảng quy tắc (quy tắc đầu tiên khớp thắng). Mã và quy tắc chỉ hai công trình khác nhau thì xét cả hai và gắn cờ. Không có gì thì là «Chưa rõ công trình»."],
-  ["Gán người nhận", "Tệp có cột «Ông bà»: chủ gán mỗi người nhận vào một NCC (hoặc «Không phải NCC»), mỗi mã đối tượng vào một công trình (hoặc «Không mang công trình»). Chỉ gán đã lưu có hiệu lực; người nhận trùng tên NCC chỉ được chọn sẵn — kiểm rồi lưu."],
+  ["Công trình", "Suy ra từ nội dung chuyển khoản (diễn giải) theo bảng quy tắc, quy tắc đầu tiên khớp thắng. Mã đối tượng không quyết định công trình. Không quy tắc nào bắt thì là «Chưa rõ công trình»."],
+  ["NCC", "Tệp có cột «Ông bà»: chủ gán NCC (hoặc «Không phải NCC») theo mã đối tượng; mã dùng chung cho nhiều công ty thì gán theo từng người nhận. Chỉ gán đã lưu có hiệu lực; gợi ý chỉ được chọn sẵn — kiểm rồi lưu."],
   ["Đã ghi sổ", "Sổ công nợ vật tư có dòng thanh toán cùng công trình, số tiền bằng TT hoặc HĐ, gần ngày. Người nhận đã gán NCC thì khớp ưu tiên dòng của NCC đó; không có thì khớp dòng NCC khác và gắn cờ. Chưa gán thì không khẳng định đúng NCC; dòng có cờ nên liếc lại."],
   ["Có ở Chi tiền Dự án", "Khoản có ở trang Chi tiền Dự án (UNC so cột chuyển khoản, PC so cột tiền mặt) nhưng chưa có ở sổ công nợ NCC."],
   ["Chưa ghi nhận", "Không thấy ở cả hai nơi — cần nhập vào sổ công nợ NCC. Cột «Gợi ý» chỉ dòng ERP gần bằng để kiểm tay."],

@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import type { BankCounterEntry } from "./bank-reconcile-types";
 import { codeNormOf, payeeNormOf } from "./bank-payment-key";
-import type { PayableParty, PayableResult, PaymentSide } from "./reconcile-types";
+import type { PayableResult, PaymentSide } from "./reconcile-types";
 import type { Acknowledgement, OverridePeriod, PlanLine, BlockedLine } from "./bank-payment-labels";
 
 export * from "./bank-payment-labels";
@@ -31,15 +31,13 @@ const DAY_MS = 86_400_000;
 export const dayDiff = (a: string, b: string): number => Math.round(Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / DAY_MS);
 
 /**
- * Công trình ghi của một UNC: chủ chọn ở dòng → mã đối tượng đã gán → quy tắc diễn giải cho đúng một công trình. Mã và
- * quy tắc mâu thuẫn, hay quy tắc cho nhiều công trình mà không có mã, thì phải chọn.
+ * Công trình ghi của một UNC: chủ chọn ở dòng → quy tắc diễn giải cho đúng một công trình. Quy tắc cho nhiều công trình
+ * hay không quy tắc nào bắt thì phải chọn.
  */
 export function projectOfLine(
-  chosen: number | null, row: Pick<PayableResult, "candidates" | "projectConflict">, party: PayableParty | undefined,
+  chosen: number | null, row: Pick<PayableResult, "candidates">,
 ): { projectId: number; from: PlanLine["projectFrom"] } | null {
   if (chosen !== null) return { projectId: chosen, from: "chosen" };
-  if (row.projectConflict) return null;
-  if (party?.codeProjectId != null) return { projectId: party.codeProjectId, from: "code" };
   return row.candidates.length === 1 ? { projectId: row.candidates[0], from: "rule" } : null;
 }
 

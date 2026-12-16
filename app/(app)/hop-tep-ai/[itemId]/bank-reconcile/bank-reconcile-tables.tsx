@@ -12,7 +12,7 @@ import type { PayableResult } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-ty
 import {
   flaggedFirst, groupByProject, hintText, isFlagged, money, nameOf, openReason, projectCode, projectLabel, recordedReason, viDate,
 } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view";
-import { codeText, groupBySupplier, mappedCodesOf, supplierText } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view-party";
+import { codeText, groupBySupplier, supplierText } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view-party";
 import { AddRuleButton } from "./bank-rule-form";
 import { PickCell } from "./bank-payment-select";
 
@@ -45,20 +45,19 @@ function PartyHead({ report }: { report: BankReconcileReport }) {
   return <><th className={TH}>Người nhận</th><th className={TH}>NCC (theo gán)</th><th className={TH}>Mã</th></>;
 }
 
-function PartyCells({ r, report, codes }: { r: PayableResult; report: BankReconcileReport; codes: ReadonlySet<string> }) {
+function PartyCells({ r, report }: { r: PayableResult; report: BankReconcileReport }) {
   if (!report.ledger.hasPayee) return null;
   return (
     <>
       <td className={TD}>{r.payable.payee ?? "—"}</td>
       <td className={TD}>{supplierText(r, report.suppliers)}</td>
-      <td className={`${TD} whitespace-nowrap`}>{codeText(r, codes)}</td>
+      <td className={`${TD} whitespace-nowrap`}>{codeText(r)}</td>
     </>
   );
 }
 
 /** Dòng chưa khớp hoặc chưa xếp loại: ngày, số tiền, diễn giải, quy tắc, ghi chú, gợi ý; `pick` thêm cột "Ghi" (ô tick ghi vào sổ công nợ). */
 function OpenTable({ rows, report, numbers, addRule, pick }: { rows: PayableResult[]; report: BankReconcileReport; numbers: RuleNumbers; addRule: boolean; pick?: boolean }) {
-  const codes = mappedCodesOf(report.mapping);
   return (
     <TableFrame head={<>
       {pick && <th className={TH}>Ghi</th>}<th className={TH}>Ngày</th><th className={TH}>Số CT</th><th className={`${TH} text-right`}>Số tiền</th><th className={TH}>Diễn giải</th>
@@ -72,7 +71,7 @@ function OpenTable({ rows, report, numbers, addRule, pick }: { rows: PayableResu
           <td className={TD}>{r.payable.voucher}</td>
           <td className={NUM}>{money(r.payable.amount)}</td>
           <td className={TD}>{r.payable.desc}</td>
-          <PartyCells r={r} report={report} codes={codes} />
+          <PartyCells r={r} report={report} />
           <td className={TD}>{ruleText(r, numbers)}</td>
           <td className={TD}>{openReason(r, report.cutoff) || "—"}</td>
           <td className={TD}>{r.hints.length === 0 ? "—" : r.hints.map((h, i) => <div key={i}>{hintText(h, report)}</div>)}</td>
@@ -111,7 +110,6 @@ export function UnclassifiedTable({ rows, report, numbers }: { rows: PayableResu
 
 /** Dòng ngoài phạm vi, để mở xem từng dòng; dòng người nhận đã gán NCC mà quy tắc loại thì tô màu, xếp đầu. */
 export function OutOfScopeRows({ rows, report, numbers }: { rows: PayableResult[]; report: BankReconcileReport; numbers: RuleNumbers }) {
-  const codes = mappedCodesOf(report.mapping);
   const ordered = [...rows.filter((r) => r.scopeConflict), ...rows.filter((r) => !r.scopeConflict)];
   return (
     <TableFrame head={<>
@@ -123,7 +121,7 @@ export function OutOfScopeRows({ rows, report, numbers }: { rows: PayableResult[
           <td className={`${TD} whitespace-nowrap`}>{viDate(r.payable.date)}</td>
           <td className={NUM}>{money(r.payable.amount)}</td>
           <td className={TD}>{r.payable.desc}</td>
-          <PartyCells r={r} report={report} codes={codes} />
+          <PartyCells r={r} report={report} />
           <td className={TD}>{r.outLabel ?? "Ngoài phạm vi"}{r.scopeConflict && <div className="text-amber-800">{SCOPE_CONFLICT_TEXT}</div>}</td>
           <td className={TD}>{ruleText(r, numbers)}</td>
         </tr>
@@ -133,7 +131,6 @@ export function OutOfScopeRows({ rows, report, numbers }: { rows: PayableResult[
 }
 
 export function CashPageTable({ rows, report }: { rows: PayableResult[]; report: BankReconcileReport }) {
-  const codes = mappedCodesOf(report.mapping);
   return (
     <TableFrame head={<>
       <th className={TH}>Ngày UNC</th><th className={`${TH} text-right`}>Số tiền</th><th className={TH}>Diễn giải</th><PartyHead report={report} />
@@ -144,7 +141,7 @@ export function CashPageTable({ rows, report }: { rows: PayableResult[]; report:
           <td className={`${TD} whitespace-nowrap`}>{viDate(r.payable.date)}</td>
           <td className={NUM}>{money(r.payable.amount)}</td>
           <td className={TD}>{r.payable.desc}</td>
-          <PartyCells r={r} report={report} codes={codes} />
+          <PartyCells r={r} report={report} />
           <td className={TD}>{projectLabel(r.candidates, report.projects)}</td>
           <td className={TD}>{r.erp ? `#${r.erp.ids.join(", #")} · ${projectCode(r.erp.projectId, report.projects)} · ${viDate(r.erp.date)}` : "—"}</td>
           <td className={TD}>{explainMatch(r) ?? "—"}</td>
@@ -163,7 +160,6 @@ function SupplierCell({ id, report }: { id: number | null; report: BankReconcile
 
 /** Dòng đã ghi sổ: dòng có cờ (lệch nhiều ngày, khác công trình, số tròn dễ nhầm, khớp NCC khác) xếp đầu và tô màu. */
 export function RecordedTable({ rows, report }: { rows: PayableResult[]; report: BankReconcileReport }) {
-  const codes = mappedCodesOf(report.mapping);
   return (
     <TableFrame head={<>
       <th className={TH}>Ngày UNC</th><th className={`${TH} text-right`}>Số tiền</th><th className={TH}>Diễn giải</th><PartyHead report={report} />
@@ -176,7 +172,7 @@ export function RecordedTable({ rows, report }: { rows: PayableResult[]; report:
           <td className={`${TD} whitespace-nowrap`}>{viDate(r.payable.date)}</td>
           <td className={NUM}>{money(r.payable.amount)}</td>
           <td className={TD}>{r.payable.desc}</td>
-          <PartyCells r={r} report={report} codes={codes} />
+          <PartyCells r={r} report={report} />
           <td className={TD}><SupplierCell id={r.erp?.supplierId ?? null} report={report} /></td>
           <td className={TD}>{r.erp ? projectCode(r.erp.projectId, report.projects) : "—"}</td>
           <td className={`${TD} whitespace-nowrap`}>{r.erp ? viDate(r.erp.date) : "—"}</td>

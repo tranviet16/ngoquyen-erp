@@ -3,7 +3,7 @@
  * cao / vừa / chưa chắc / không có, và gợi ý không bao giờ có hiệu lực trước khi lưu gán. Tên NCC bịa.
  */
 import { describe, expect, it } from "vitest";
-import { coreTokens, distinctiveTokens, nameTokens, suggestSupplier } from "../bank-reconcile/name-similarity";
+import { coreTokens, distinctiveTokens, nameTokens, sameCompanyName, suggestSupplier } from "../bank-reconcile/name-similarity";
 import { resolveParties } from "../bank-reconcile/payee-normalize";
 import { unc } from "./bank-reconcile-fixture";
 
@@ -106,10 +106,18 @@ describe("gợi ý NCC", () => {
     expect(suggestSupplier("Đức Chi", [])).toEqual({ tier: "none", supplierId: null, alternatives: [] });
   });
 
+  it("cùng một công ty: gộp viết tắt, phần pháp lý, thiếu dấu; lệch dấu hay khác tên là hai công ty", () => {
+    expect(sameCompanyName("Cty TNHH Hương Sơn", "Công ty TNHH Huong Son")).toBe(true);
+    expect(sameCompanyName("Công ty TM Hoàng Kim", "CTY Thương mại Hoàng Kim")).toBe(true);
+    expect(sameCompanyName("Công ty TNHH Hưng Mộc Lan", "Công ty TNHH Hùng Mộc Lan")).toBe(false);
+    expect(sameCompanyName("Công ty TNHH Hương Sơn", "Công ty TNHH Hương Sơn Bắc")).toBe(false);
+    expect(sameCompanyName("Công ty TNHH", "Công ty CP")).toBe(false);
+  });
+
   it("gợi ý không bao giờ có hiệu lực: chưa lưu gán thì dòng chưa có NCC", () => {
     const payee = "Công ty TNHH TM DV Kim Long";
     const row = unc("2026-03-02", 1_000_000, "", { payee, objectCode: "KL01" });
     expect(suggestSupplier(payee, SUPPLIERS).tier).toBe("exact");
-    expect(resolveParties([row], { payees: [], codes: [] }).get(row.row)).toMatchObject({ supplierId: null, payeeMappingId: null, codeMapped: false });
+    expect(resolveParties([row], { payees: [] }).get(row.row)).toMatchObject({ supplierId: null, payeeMappingId: null });
   });
 });

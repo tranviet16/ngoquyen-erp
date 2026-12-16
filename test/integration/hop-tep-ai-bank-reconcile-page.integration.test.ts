@@ -5,7 +5,7 @@
  *    link "Mở nơi đã chuyển" (trỏ về chính trang này);
  *  - người tải lên mở cùng URL chỉ thấy trạng thái;
  *  - tệp không có dòng chi TK 331 ra trạng thái rỗng; sổ một tài khoản không có mục chiều ngược;
- *  - sổ chi tiết tài khoản có người nhận: khu gán, cột người nhận / NCC theo gán, chiều ngược, mục trước mốc chuyển đổi.
+ *  - sổ chi tiết tài khoản có người nhận: hai bảng gán (nội dung → công trình, mã đối tượng → NCC), cột người nhận / NCC theo gán, chiều ngược, mục trước mốc chuyển đổi.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
 import { mkdirSync, rmSync } from "node:fs";
@@ -115,7 +115,10 @@ describe("Hộp tệp AI — trang tệp sổ ngân hàng (integration)", () => 
     expect(html).toContain("Tệp là sổ một tài khoản");
     expect(html).not.toContain("ERP có, sổ ngân hàng không có");
     expect(html).toContain("Chưa có mốc chuyển đổi công nợ vật tư");
-    expect(html).not.toContain("Gán người nhận và mã đối tượng");
+    // Sổ không có người nhận vẫn gán được công trình theo nội dung; bảng NCC chỉ còn câu giải thích.
+    expect(html).toContain("1. Nội dung → Công trình");
+    expect(html).toContain("«thanh toán phí dịch vụ»");
+    expect(html).toContain("Tệp không có cột người nhận nên không gán được NCC.");
     expect(html).toContain("Tệp không có cột người nhận nên không ghi được vào sổ công nợ — chỉ đối chiếu.");
     expect(html).not.toContain(">Ghi</th>");
   });
@@ -134,9 +137,10 @@ describe("Hộp tệp AI — trang tệp sổ ngân hàng (integration)", () => 
     expect(await saveBankPayeeMappings(id, [{ payee: "Người nhận C", outcome: "supplier", supplierId: w.s1 }])).toMatchObject({ ok: true });
     const html = await pageHtml(id);
     for (const text of [
-      "Sổ chi tiết tài khoản (mọi tài khoản ngân hàng)", "Gán người nhận và mã đối tượng", "Người nhận chưa gán (2)",
-      "trùng tên — kiểm rồi lưu", "Xem các gán đã lưu", "NCC (theo gán)", "Mốc chuyển đổi 06/01/2026",
-      "Trước mốc chuyển đổi — chỉ xem, đối chiếu tay", "ERP có, sổ ngân hàng không có", "DT.B (mã chưa gán)",
+      "Sổ chi tiết tài khoản (mọi tài khoản ngân hàng)", "Gán công trình và NCC", "(1 nội dung chưa có công trình · 2 người nhận chưa có NCC)",
+      "1. Nội dung → Công trình", "«đường mới»", "Chưa rõ công trình — 1 UNC", "2. Mã đối tượng → NCC", "CT.A", "trùng tên — kiểm rồi tick",
+      "Xem trước (0 nội dung)", "Lưu NCC đã chọn (0 người nhận)", "NCC (theo gán)", "Mốc chuyển đổi 06/01/2026",
+      "Trước mốc chuyển đổi — chỉ xem, đối chiếu tay", "ERP có, sổ ngân hàng không có", "DT.B",
       // Ghi vào sổ công nợ: cột «Ghi» có ô tick cho UNC sau mốc đã gán NCC; bảng lô (chưa có lô).
       "Tick cột «Ghi»", ">Ghi</th>", 'aria-label="Chọn ghi vào sổ công nợ"', "Các lô ghi từ sổ ngân hàng (0)", "Chưa có lô nào.",
     ]) expect(html).toContain(text);

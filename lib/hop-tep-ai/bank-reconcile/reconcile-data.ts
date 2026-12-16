@@ -1,6 +1,6 @@
 /**
  * Dựng báo cáo "Đối chiếu chi NCC" của một tệp sổ ngân hàng đã mở: bản đọc lưu trong `extraction` + ngữ cảnh chung
- * (`loadReconcileContext`: dữ liệu ERP lúc này, quy tắc diễn giải, gán người nhận / mã, mốc chuyển đổi) → bộ khớp
+ * (`loadReconcileContext`: dữ liệu ERP lúc này, quy tắc diễn giải, gán người nhận, mốc chuyển đổi) → bộ khớp
  * thuần → view model kèm tên. Chỉ đọc; dựng lại mỗi lần mở, nên thêm thanh toán trong ERP, sửa quy tắc hay lưu gán
  * thì lần mở sau thấy ngay.
  *
@@ -10,11 +10,12 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { bankLedgerExtractionSchema, type BankLedgerRead } from "./bank-reconcile-types";
+import { codeSupplierRowsOf } from "./code-supplier-rows";
+import { contentGroupsOf, projectFamilies } from "./content-groups";
 import { prepareRules } from "./description-rules";
 import { BANK_HANDOFF_KIND, isStaleRead } from "./handoff-bank-ledger";
 import { suggestSupplier } from "./name-similarity";
-import { classifyCodes } from "./object-code-classify";
-import { codesOf, pairsOf, payeesOf } from "./payee-normalize";
+import { payeesOf } from "./payee-normalize";
 import { loadReconcileContext, type ReconcileBase } from "./reconcile-context";
 import { reconcile } from "./reconcile-match";
 import { loadEntityNames, loadSupplierNames, rulesUpdatedAt } from "./reconcile-erp-source";
@@ -57,32 +58,13 @@ async function liveSuppliers(): Promise<{ id: number; name: string }[]> {
   return rows.sort((a, b) => a.name.localeCompare(b.name, "vi") || a.id - b.id);
 }
 
-/**
- * Người nhận / mã của tệp chưa có gán, các cặp mã × người nhận, gợi ý điền sẵn (NCC theo tên cho người nhận chưa
- * gán, lớp mã cho mã chưa gán — chỉ so với NCC và dự án còn sống) và các gán đã lưu.
- */
+/** Các mã đối tượng của tệp kèm người nhận, gợi ý NCC cho người nhận chưa gán (chỉ so với NCC còn sống) và các gán đã lưu. */
 function mappingPanelOf(
-  read: BankLedgerRead, mappings: ReconcileBase["mappings"], suppliers: { id: number; name: string }[], projects: ReconcileBase["projects"],
+  read: BankLedgerRead, mappings: ReconcileBase["mappings"], suppliers: { id: number; name: string }[],
 ): MappingPanelData {
-  const mappedKeys = new Set(mappings.payees.map((m) => m.payeeKey));
-  const mappedCodes = new Set(mappings.codes.map((m) => m.code));
-  const unmappedPayees = payeesOf(read.payables).filter((p) => !mappedKeys.has(p.key));
-  const unmappedCodes = codesOf(read.payables).filter((c) => !mappedCodes.has(c.code));
-  const suggestions = new Map(unmappedPayees.map((p) => [p.key, suggestSupplier(p.label, suppliers)]));
-  const classes = classifyCodes(read.payables, Object.values(projects.refs));
-  return {
-    unmappedPayees: unmappedPayees.map((p) => {
-      const s = suggestions.get(p.key);
-      return { ...p, exactSupplierId: s?.tier === "exact" ? s.supplierId : null };
-    }),
-    unmappedCodes,
-    pairs: pairsOf(read.payables),
-    payeeSuggestions: Object.fromEntries(suggestions),
-    codeClasses: Object.fromEntries(unmappedCodes.map((c) => [c.code, classes[c.code]])),
-    payees: mappings.payees,
-    codes: mappings.codes,
-    supplierOptions: suppliers,
-  };
+  const saved = new Map(mappings.payees.map((m) => [m.payeeKey, m.outcome === "supplier" ? m.supplierId : null]));
+  const suggestions = new Map(payeesOf(read.payables).filter((p) => !saved.has(p.key)).map((p) => [p.key, suggestSupplier(p.label, suppliers)]));
+  return { ...codeSupplierRowsOf(read.payables, saved, suggestions), payees: mappings.payees, supplierOptions: suppliers };
 }
 
 export async function getBankReconcileReport(itemId: number, now = new Date()): Promise<BankReconcileLoad> {
@@ -123,7 +105,8 @@ export async function getBankReconcileReport(itemId: number, now = new Date()): 
         totals: read.totals, accountSummary: read.accountSummary,
       },
       cutoff, latestByProject, reverseEnabled: read.wholeBook, cutover: cutover.date, cutoverError: cutover.error,
-      mapping: suppliers === null ? null : mappingPanelOf(read, mappings, suppliers, projects), result,
+      content: contentGroupsOf(result.rows, ruleViews, projects.refs), projectFamilies: projectFamilies(projects.refs),
+      mapping: suppliers === null ? null : mappingPanelOf(read, mappings, suppliers), result,
       projects: projects.refs, suppliers: await loadSupplierNames(supplierIds), entities,
       rules: ruleViews, rulesUpdatedAt: updatedAt, newerFile,
     },

@@ -4,10 +4,9 @@
  */
 
 import type { BankBookKind, BankLedgerRead, LedgerEncoding } from "./bank-reconcile-types";
+import type { CodeSupplierRows } from "./code-supplier-rows";
+import type { ContentGroups } from "./content-groups";
 import type { RuleOutcome } from "./description-rules";
-import type { SupplierSuggestion } from "./name-similarity";
-import type { CodeClass } from "./object-code-classify";
-import type { CodeSummary, PairSummary, PayeeSummary } from "./payee-normalize";
 import type { ReconcileResult } from "./reconcile-types";
 
 export interface ProjectRef {
@@ -51,36 +50,13 @@ export interface PayeeMappingView {
   updatedAt: string;
 }
 
-/** Gán mã đối tượng còn sống. Tên công trình tra ở `projects`. */
-export interface CodeMappingView {
-  id: number;
-  code: string;
-  outcome: "project" | "no_project";
-  projectId: number | null;
-  note: string | null;
-  updatedAt: string;
-}
-
-/** Người nhận chưa gán của tệp, kèm NCC trùng tên (gợi ý bậc "exact"; chưa có hiệu lực). */
-export interface UnmappedPayee extends PayeeSummary {
-  exactSupplierId: number | null;
-}
-
 /**
- * Khu "Gán người nhận": chỉ có khi tệp có cột người nhận. Gợi ý (`payeeSuggestions`, `codeClasses`) chỉ để điền sẵn
- * ô gán, không bao giờ có hiệu lực trước khi chủ lưu.
+ * Bảng "Mã đối tượng → NCC": chỉ có khi tệp có cột người nhận. `prefills` chỉ để điền sẵn ô chọn, không bao giờ có
+ * hiệu lực trước khi chủ lưu.
  */
-export interface MappingPanelData {
-  unmappedPayees: UnmappedPayee[];
-  unmappedCodes: CodeSummary[];
-  /** Các cặp (mã × người nhận) của tệp, cho bảng gán theo cặp. */
-  pairs: PairSummary[];
-  /** Gợi ý NCC theo tên, theo khóa người nhận; chỉ người nhận chưa gán. */
-  payeeSuggestions: Record<string, SupplierSuggestion>;
-  /** Lớp mã (của NCC / công trình / chưa rõ), theo mã; chỉ mã chưa gán. */
-  codeClasses: Record<string, CodeClass>;
+export interface MappingPanelData extends CodeSupplierRows {
+  /** Mọi gán còn sống, dùng chung mọi tệp. */
   payees: PayeeMappingView[];
-  codes: CodeMappingView[];
   /** NCC chưa xóa mềm, để chọn. */
   supplierOptions: { id: number; name: string }[];
 }
@@ -117,7 +93,11 @@ export interface BankReconcileReport {
    */
   cutover: string | null;
   cutoverError: string | null;
-  /** Khu gán người nhận / mã đối tượng; null khi tệp không có cột người nhận. */
+  /** Bảng "Nội dung → Công trình": các UNC gom theo cụm từ của diễn giải. */
+  content: ContentGroups;
+  /** Các dự án còn sống cùng tiền tố mã của từng dự án, ghi kèm quy tắc mới để khớp chéo. */
+  projectFamilies: Record<number, number[]>;
+  /** Bảng "Mã đối tượng → NCC"; null khi tệp không có cột người nhận. */
   mapping: MappingPanelData | null;
   result: ReconcileResult;
   projects: Record<number, ProjectRef>;

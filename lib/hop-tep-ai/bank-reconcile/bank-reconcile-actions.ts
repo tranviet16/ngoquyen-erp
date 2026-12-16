@@ -3,7 +3,7 @@
 /**
  * Server action của "Đối chiếu chi NCC" (tệp sổ ngân hàng trong Hộp tệp AI). Mỗi action có đúng một guard phát hành
  * module `hop-tep-ai` rồi `requireAiOwner` — chỉ chủ AI. Ghi duy nhất: bản đọc và bàn giao của tệp, quy tắc diễn
- * giải, và bảng gán người nhận / mã đối tượng; không bao giờ ghi sổ công nợ hay trang Chi tiền Dự án. Trả
+ * giải, và bảng gán người nhận; không bao giờ ghi sổ công nợ hay trang Chi tiền Dự án. Trả
  * `ActionResult` (không ném).
  */
 
@@ -12,10 +12,8 @@ import { requireReleasedModuleRequest } from "@/lib/acl/released-module-request"
 import { requireAiOwner } from "@/lib/ai-spool/ai-read-mode";
 import { runInboxAction, toItemId, type ActionResult } from "../inbox-action-support";
 import { handOffBankLedger, rereadBankLedger, type BankLedgerHandoff } from "./handoff-bank-ledger";
-import {
-  deleteObjectCodeMapping, deletePayeeMapping, mappingIdOf, saveObjectCodeMappings, savePayeeMappings,
-} from "./mapping-service";
-import { createRule, deleteRule, moveRule, previewRule, ruleIdOf, type RulePreview } from "./rule-service";
+import { deletePayeeMapping, mappingIdOf, savePayeeMappings } from "./mapping-service";
+import { createRules, deleteRule, moveRule, previewRules, ruleIdOf, type RulePreview } from "./rule-service";
 
 const LOG_TAG = "hop-tep-ai/doi-chieu-ngan-hang";
 
@@ -48,22 +46,22 @@ export async function rereadBankLedgerAction(itemId: number): Promise<ActionResu
   });
 }
 
-/** Xem trước quy tắc mới trên mọi tệp sổ ngân hàng đang mở. Không ghi gì. */
-export async function previewBankRule(input: unknown): Promise<ActionResult<{ preview: RulePreview }>> {
+/** Xem trước các quy tắc mới (một danh sách) trên mọi tệp sổ ngân hàng đang mở. Không ghi gì. */
+export async function previewBankRules(inputs: unknown): Promise<ActionResult<{ preview: RulePreview }>> {
   return runInboxAction(LOG_TAG, async () => {
     const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
     await requireAiOwner(userId);
-    return { preview: await previewRule(input) };
+    return { preview: await previewRules(inputs) };
   });
 }
 
-/** Lưu quy tắc đã xem trước (mã xem trước phải còn đúng). */
-export async function createBankRule(itemId: number, input: unknown, previewToken: unknown): Promise<ActionResult<{ id: number }>> {
+/** Lưu các quy tắc đã xem trước (mã xem trước phải còn đúng). */
+export async function createBankRules(itemId: number, inputs: unknown, previewToken: unknown): Promise<ActionResult<{ ids: number[] }>> {
   return runInboxAction(LOG_TAG, async () => {
     const id = toItemId(itemId);
     const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
     await requireAiOwner(userId);
-    const created = await createRule(input, previewToken, userId);
+    const created = await createRules(inputs, previewToken, userId);
     revalidateItem(id);
     return created;
   });
@@ -104,35 +102,12 @@ export async function saveBankPayeeMappings(itemId: number, entries: unknown): P
   });
 }
 
-/** Lưu gán mã đối tượng → công trình / "không mang công trình" (nhiều dòng một lần). */
-export async function saveBankObjectCodeMappings(itemId: number, entries: unknown): Promise<ActionResult<{ saved: number }>> {
-  return runInboxAction(LOG_TAG, async () => {
-    const id = toItemId(itemId);
-    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
-    await requireAiOwner(userId);
-    const saved = await saveObjectCodeMappings(entries, userId);
-    revalidateItem(id);
-    return saved;
-  });
-}
-
 export async function deleteBankPayeeMapping(itemId: number, mappingId: number): Promise<ActionResult<{ deleted: true }>> {
   return runInboxAction(LOG_TAG, async () => {
     const id = toItemId(itemId);
     const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
     await requireAiOwner(userId);
     await deletePayeeMapping(mappingIdOf(mappingId), userId);
-    revalidateItem(id);
-    return { deleted: true as const };
-  });
-}
-
-export async function deleteBankObjectCodeMapping(itemId: number, mappingId: number): Promise<ActionResult<{ deleted: true }>> {
-  return runInboxAction(LOG_TAG, async () => {
-    const id = toItemId(itemId);
-    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
-    await requireAiOwner(userId);
-    await deleteObjectCodeMapping(mappingIdOf(mappingId), userId);
     revalidateItem(id);
     return { deleted: true as const };
   });

@@ -1,59 +1,61 @@
 /**
- * Khu "Gán người nhận và mã đối tượng" của trang đối chiếu (server component, chỉ khi tệp có cột người nhận): dựng
- * dữ liệu gọn cho khu gán phía trình duyệt — chỉ id, nhãn, tổng và gợi ý, không gửi cả báo cáo. Mở sẵn khi còn mục
- * chưa gán.
+ * Khu "Gán công trình và NCC" của trang đối chiếu (server component): hai bảng riêng — nội dung chuyển khoản → công
+ * trình, và mã đối tượng → NCC (chỉ khi tệp có cột người nhận). Chỉ gửi xuống trình duyệt phần hai bảng cần, không gửi
+ * cả báo cáo. Mở sẵn khi còn việc phải gán.
  */
 
-import type { ProjectPick, SupplierPick } from "@/lib/hop-tep-ai/bank-reconcile/mapping-pair-view";
-import type {
-  BankReconcileReport as Report, CodeMappingView, MappingPanelData, PayeeMappingView,
-} from "@/lib/hop-tep-ai/bank-reconcile/reconcile-report-types";
+import type { SearchableOption } from "@/components/ui/searchable-select";
+import type { BankReconcileReport as Report, PayeeMappingView } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-report-types";
 import { nameOf, projectName } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view";
-import { BankMappingPanel } from "./bank-mapping-panel";
+import { BankCodeSupplierTable } from "./bank-code-supplier-table";
+import { BankContentProjectTable } from "./bank-content-project-table";
+import { BankMappingSaved, NOT_SUPPLIER } from "./bank-mapping-saved";
 
-const payeeTargetLabel = (m: PayeeMappingView, report: Report) =>
+const supplierLabelOf = (m: PayeeMappingView, report: Report) =>
   (m.outcome === "supplier" ? nameOf(m.supplierId, report.suppliers, "NCC") : "Không phải NCC");
-const codeTargetLabel = (m: CodeMappingView, report: Report) =>
-  (m.outcome === "project" && m.projectId !== null ? projectName(m.projectId, report.projects) : "Không mang công trình");
 
-export function MappingSection({ itemId, mapping, report, projects }: {
-  itemId: number; mapping: MappingPanelData; report: Report; projects: { value: string; label: string }[];
-}) {
-  const open = mapping.unmappedPayees.length + mapping.unmappedCodes.length;
-  // Gán đã lưu của người nhận / mã có trong tệp, để bảng cặp hiện đích đã lưu và lọc theo nó.
-  const payeeKeys = new Set(mapping.pairs.map((p) => p.payeeKey));
-  const codes = new Set(mapping.pairs.map((p) => p.code));
-  const savedPayeeTargets = Object.fromEntries(mapping.payees.filter((m) => payeeKeys.has(m.payeeKey)).map((m) => {
-    const pick: SupplierPick = m.outcome === "supplier" ? m.supplierId : "not_supplier";
-    return [m.payeeKey, { pick, label: payeeTargetLabel(m, report) }];
-  }));
-  const savedCodeTargets = Object.fromEntries(mapping.codes.filter((m) => codes.has(m.code)).map((m) => {
-    const pick: ProjectPick = m.outcome === "project" ? m.projectId : "by_description";
-    return [m.code, { pick, label: codeTargetLabel(m, report) }];
-  }));
+export function MappingSection({ itemId, report, projects }: { itemId: number; report: Report; projects: SearchableOption[] }) {
+  const { content, mapping } = report;
+  const openGroups = content.groups.filter((g) => g.kind !== "saved");
+  const savedGroupLabels = Object.fromEntries(content.groups.filter((g) => g.kind === "saved").map((g) =>
+    [g.key, g.outLabel === null ? g.projectIds.map((id) => projectName(id, report.projects)).join(" hoặc ") : `Ngoài phạm vi: ${g.outLabel}`]));
+  const payeeKeys = new Set(mapping?.rows.flatMap((r) => r.payees.map((p) => p.payeeKey)));
+  const savedSuppliers = Object.fromEntries((mapping?.payees ?? []).filter((m) => payeeKeys.has(m.payeeKey)).map((m) => [m.payeeKey, supplierLabelOf(m, report)]));
+  const openPayees = payeeKeys.size - Object.keys(savedSuppliers).length;
+  const payeeOptions: SearchableOption[] = [
+    { value: NOT_SUPPLIER, label: "— Không phải NCC —" }, ...(mapping?.supplierOptions ?? []).map((s) => ({ value: String(s.id), label: s.name })),
+  ];
   return (
-    <details open={open > 0} className="rounded-lg border">
+    <details open={openGroups.length + openPayees > 0} className="rounded-lg border">
       <summary className="cursor-pointer select-none px-4 py-2 font-semibold">
-        Gán người nhận và mã đối tượng
-        <span className="ml-2 text-xs font-normal text-muted-foreground">({mapping.unmappedPayees.length} người nhận · {mapping.unmappedCodes.length} mã chưa gán)</span>
+        Gán công trình và NCC
+        <span className="ml-2 text-xs font-normal text-muted-foreground">
+          ({openGroups.length} nội dung chưa có công trình{mapping && ` · ${openPayees} người nhận chưa có NCC`})
+        </span>
       </summary>
-      <div className="px-4 pb-4 pt-1">
-        <BankMappingPanel
-          itemId={itemId}
-          pairs={mapping.pairs}
-          payeeSuggestions={mapping.payeeSuggestions}
-          codeClasses={mapping.codeClasses}
-          savedPayeeTargets={savedPayeeTargets}
-          savedCodeTargets={savedCodeTargets}
-          savedPayees={mapping.payees.map((m) => ({
-            id: m.id, label: m.payeeLabel, outcome: m.outcome, supplierId: m.supplierId, targetLabel: payeeTargetLabel(m, report),
-          }))}
-          savedCodes={mapping.codes.map((m) => ({
-            id: m.id, code: m.code, outcome: m.outcome, projectId: m.projectId, targetLabel: codeTargetLabel(m, report),
-          }))}
-          suppliers={mapping.supplierOptions.map((s) => ({ value: String(s.id), label: s.name }))}
-          projects={projects}
-        />
+      <div className="space-y-5 px-4 pb-4 pt-1 text-sm">
+        <p className="text-muted-foreground">
+          Chỉ những gì đã lưu mới có hiệu lực, và dùng chung cho mọi tệp sổ ngân hàng. Gợi ý chỉ điền sẵn, chưa tick — kiểm rồi tick và lưu.
+        </p>
+        <section className="space-y-2">
+          <h3 className="font-semibold">1. Nội dung → Công trình</h3>
+          <BankContentProjectTable
+            itemId={itemId} content={content} projects={projects} savedLabels={savedGroupLabels} families={report.projectFamilies}
+            projectCodes={Object.fromEntries(Object.values(report.projects).map((p) => [p.id, p.code]))}
+          />
+        </section>
+        <section className="space-y-2">
+          <h3 className="font-semibold">2. Mã đối tượng → NCC</h3>
+          {mapping === null ? <p className="text-muted-foreground">Tệp không có cột người nhận nên không gán được NCC.</p> : (
+            <>
+              <BankCodeSupplierTable itemId={itemId} rows={mapping.rows} prefills={mapping.prefills} savedLabels={savedSuppliers} payeeOptions={payeeOptions} />
+              <BankMappingSaved
+                itemId={itemId} payeeOptions={payeeOptions}
+                payees={mapping.payees.map((m) => ({ id: m.id, label: m.payeeLabel, outcome: m.outcome, supplierId: m.supplierId, targetLabel: supplierLabelOf(m, report) }))}
+              />
+            </>
+          )}
+        </section>
       </div>
     </details>
   );

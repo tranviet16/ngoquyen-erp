@@ -39,7 +39,7 @@ import { HANDOFF_STALE } from "@/lib/hop-tep-ai/handoff-tx";
 import { confirmInboxItem, detectExcelTemplates, discardInboxItem, requestInboxRead } from "@/lib/hop-tep-ai/inbox-service";
 import { EXCEL_NO_TEMPLATE } from "@/lib/hop-tep-ai/inbox-types";
 import {
-  createBankRule, deleteBankRule, moveBankRule, openBankReconciliation, previewBankRule, rereadBankLedgerAction,
+  createBankRules, deleteBankRule, moveBankRule, openBankReconciliation, previewBankRules, rereadBankLedgerAction,
 } from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-actions";
 import { BANK_LEDGER_PARSER_VERSION, bankLedgerExtractionSchema } from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-types";
 import { getBankReconcileReport } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-data";
@@ -184,36 +184,62 @@ describe("Hộp tệp AI — đối chiếu chi NCC từ sổ ngân hàng (integ
 
   it("quy tắc: xem trước rồi lưu; báo cáo đổi theo; mã cũ / thiếu mã bị từ chối; kiểm cụm và dự án", async () => {
     const id = await openedLedger();
-    const preview = await previewBankRule(ruleInput());
+    const preview = await previewBankRules([ruleInput()]);
     if (!preview.ok) throw new Error(preview.message);
     expect(preview.preview.files).toEqual([{
-      itemId: id, filename: "so-ngan-hang.xlsx", stale: false, caught: 1, amount: 2_000_000, otherChanged: 0,
+      itemId: id, filename: "so-ngan-hang.xlsx", stale: false, caught: 1, caughtByRule: [1], amount: 2_000_000, otherChanged: 0,
       transitions: [{ from: "unclassified", to: "out_of_scope", count: 1, amount: 2_000_000 }],
     }]);
-    expect(await createBankRule(id, ruleInput(), "")).toEqual({ ok: false, message: "Xem trước quy tắc trước khi lưu" });
+    expect(await createBankRules(id, [ruleInput()], "")).toEqual({ ok: false, message: "Xem trước quy tắc trước khi lưu" });
 
     const other = ruleInput({ anyPhrases: ["phí quản lý"], label: "Phí ngân hàng" });
-    const otherPreview = await previewBankRule(other);
-    expect(await createBankRule(id, ruleInput(), preview.preview.previewToken)).toMatchObject({ ok: true });
-    expect(await createBankRule(id, other, otherPreview.ok ? otherPreview.preview.previewToken : "")).toEqual({ ok: false, message: "Số liệu đã đổi — xem trước lại" });
+    const otherPreview = await previewBankRules([other]);
+    expect(await createBankRules(id, [ruleInput()], preview.preview.previewToken)).toMatchObject({ ok: true });
+    expect(await createBankRules(id, [other], otherPreview.ok ? otherPreview.preview.previewToken : "")).toEqual({ ok: false, message: "Số liệu đã đổi — xem trước lại" });
 
     const load = await getBankReconcileReport(id);
     expect(load.ok && load.report.result.rows.find((r) => r.payable.amount === 2_000_000)).toMatchObject({ status: "out_of_scope", outLabel: "Chi phí công ty" });
 
-    expect(await previewBankRule(ruleInput({ anyPhrases: ["abc"] }))).toMatchObject({ ok: false, message: expect.stringContaining("4–60") });
+    expect(await previewBankRules([ruleInput({ anyPhrases: ["abc"] })])).toMatchObject({ ok: false, message: expect.stringContaining("4–60") });
     await prisma.project.update({ where: { id: w.p2 }, data: { deletedAt: new Date() } });
     const projectRule = (projects: unknown[]) => ruleInput({ anyPhrases: ["khu tây"], outcome: "project", label: null, projects });
-    expect(await previewBankRule(projectRule([{ projectId: w.p2, related: false }]))).toEqual({ ok: false, message: `Dự án #${w.p2} đã xóa hoặc không tồn tại` });
-    expect(await previewBankRule(projectRule([{ projectId: w.p1, related: true }]))).toMatchObject({ ok: false, message: expect.stringContaining("dự án chính") });
-    expect((await previewBankRule(projectRule([{ projectId: w.p3, related: false }]))).ok).toBe(true);
+    expect(await previewBankRules([projectRule([{ projectId: w.p2, related: false }])])).toEqual({ ok: false, message: `Dự án #${w.p2} đã xóa hoặc không tồn tại` });
+    expect(await previewBankRules([projectRule([{ projectId: w.p1, related: true }])])).toMatchObject({ ok: false, message: expect.stringContaining("dự án chính") });
+    expect((await previewBankRules([projectRule([{ projectId: w.p3, related: false }])])).ok).toBe(true);
+    expect(await previewBankRules([])).toMatchObject({ ok: false });
+  });
+
+  it("nhiều quy tắc một lần: xem trước đúng thứ tự lưu, mã xem trước gắn với cả danh sách; một quy tắc sai thì không lưu cái nào", async () => {
+    const id = await openedLedger();
+    const before = await prisma.bankDescriptionRule.count();
+    const rules = [
+      ruleInput({ anyPhrases: ["phí dịch vụ"], outcome: "project", label: null, projects: [{ projectId: w.p1, related: false }] }),
+      ruleInput({ anyPhrases: ["thanh toán phí"], label: "Phí khác" }),
+    ];
+    const preview = await previewBankRules(rules);
+    if (!preview.ok) throw new Error(preview.message);
+    // Cả hai cụm đều có trong một UNC: quy tắc đứng trước bắt, quy tắc sau không còn gì — đúng như sau khi lưu.
+    expect(preview.preview.files[0]).toMatchObject({ caught: 1, caughtByRule: [1, 0] });
+    const token = preview.preview.previewToken;
+    expect(await createBankRules(id, [...rules].reverse(), token)).toMatchObject({ ok: false });
+    expect(await createBankRules(id, rules.slice(0, 1), token)).toMatchObject({ ok: false });
+    expect(await createBankRules(id, [rules[0], ruleInput({ anyPhrases: ["abc"] })], token)).toMatchObject({ ok: false });
+    expect(await prisma.bankDescriptionRule.count()).toBe(before);
+
+    const created = await createBankRules(id, rules, token);
+    if (!created.ok) throw new Error(created.message);
+    const live = await prisma.bankDescriptionRule.findMany({ where: { deletedAt: null }, orderBy: { position: "asc" } });
+    expect(live.slice(-2).map((r) => [r.id, r.anyPhrases])).toEqual([[created.ids[0], ["phí dịch vụ"]], [created.ids[1], ["thanh toán phí"]]]);
+    const load = await getBankReconcileReport(id);
+    expect(load.ok && load.report.result.rows.find((r) => r.payable.amount === 2_000_000)).toMatchObject({ ruleId: created.ids[0], candidates: [w.p1] });
   });
 
   it("hai lần lưu cùng một bản xem trước chạy song song: một lần thành, lần kia báo số liệu đã đổi, vị trí không trùng", async () => {
     const id = await openedLedger();
-    const preview = await previewBankRule(ruleInput());
+    const preview = await previewBankRules([ruleInput()]);
     if (!preview.ok) throw new Error(preview.message);
     const before = await prisma.bankDescriptionRule.count({ where: { deletedAt: null } });
-    const results = await Promise.all([1, 2].map(() => createBankRule(id, ruleInput(), preview.preview.previewToken)));
+    const results = await Promise.all([1, 2].map(() => createBankRules(id, [ruleInput()], preview.preview.previewToken)));
     expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(results.find((r) => !r.ok)).toEqual({ ok: false, message: "Số liệu đã đổi — xem trước lại" });
     const live = await prisma.bankDescriptionRule.findMany({ where: { deletedAt: null }, select: { position: true } });
@@ -224,9 +250,10 @@ describe("Hộp tệp AI — đối chiếu chi NCC từ sổ ngân hàng (integ
   it("quy tắc công trình: mỗi dòng dự án có audit riêng; lỗi giữa chừng không để lại quy tắc; đổi thứ tự; xóa mềm", async () => {
     const id = await openedLedger();
     const input = ruleInput({ anyPhrases: ["khu tây"], outcome: "project", label: null, projects: [{ projectId: w.p3, related: false }, { projectId: w.p1, related: true }] });
-    const preview = await previewBankRule(input);
-    const created = await createBankRule(id, input, preview.ok ? preview.preview.previewToken : "");
-    if (!created.ok) throw new Error(created.message);
+    const preview = await previewBankRules([input]);
+    const res = await createBankRules(id, [input], preview.ok ? preview.preview.previewToken : "");
+    if (!res.ok) throw new Error(res.message);
+    const created = { id: res.ids[0] };
     const audits = await prisma.auditLog.findMany({
       where: { tableName: "BankDescriptionRuleProject", action: "create", recordId: { startsWith: `${created.id}:` } }, orderBy: { id: "asc" },
     });
@@ -237,8 +264,10 @@ describe("Hộp tệp AI — đối chiếu chi NCC từ sổ ngân hàng (integ
     try {
       const count = await prisma.bankDescriptionRule.count();
       const failing = ruleInput({ anyPhrases: ["khu bắc"], outcome: "project", label: null, projects: [{ projectId: w.p1, related: false }] });
-      const p = await previewBankRule(failing);
-      expect((await createBankRule(id, failing, p.ok ? p.preview.previewToken : "")).ok).toBe(false);
+      // Quy tắc đầu ghi được, quy tắc sau lỗi ở DB: không quy tắc nào còn lại.
+      const batch = [ruleInput(), failing];
+      const p = await previewBankRules(batch);
+      expect((await createBankRules(id, batch, p.ok ? p.preview.previewToken : "")).ok).toBe(false);
       expect(await prisma.bankDescriptionRule.count()).toBe(count);
     } finally {
       await prisma.$executeRawUnsafe(`DROP TRIGGER test_fail_rule_project ON bank_description_rule_projects`);
@@ -262,8 +291,8 @@ describe("Hộp tệp AI — đối chiếu chi NCC từ sổ ngân hàng (integ
     for (const user of [STAFF, OUTSIDER]) {
       as(user);
       for (const res of [
-        await openBankReconciliation(id), await rereadBankLedgerAction(id), await previewBankRule(ruleInput()),
-        await createBankRule(id, ruleInput(), "0".repeat(64)), await moveBankRule(id, 1, "up"), await deleteBankRule(id, 1),
+        await openBankReconciliation(id), await rereadBankLedgerAction(id), await previewBankRules([ruleInput()]),
+        await createBankRules(id, [ruleInput()], "0".repeat(64)), await moveBankRule(id, 1, "up"), await deleteBankRule(id, 1),
       ]) {
         expect(res.ok).toBe(false);
         if (user === STAFF) expect(res).toEqual({ ok: false, message: NOT_OWNER_MESSAGE });

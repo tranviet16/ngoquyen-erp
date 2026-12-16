@@ -129,6 +129,17 @@ function accentConflict(a: ReadonlyMap<string, Set<string>>, b: ReadonlyMap<stri
   return false;
 }
 
+/**
+ * Hai cách viết người nhận có phải cùng một công ty không: cùng tập token lõi ("Cty TNHH A" / "Công ty TNHH A", có dấu /
+ * không dấu) và không lệch dấu ở từ nào cả hai bên viết có dấu ("Hưng" / "Hùng" là hai công ty). Tên chỉ có phần pháp
+ * lý thì phải trùng hẳn.
+ */
+export function sameCompanyName(a: string, b: string): boolean {
+  const [x, y] = [new Set(coreTokens(a)), new Set(coreTokens(b))];
+  if (x.size === 0 || y.size === 0) return payeeKeyOf(a) === payeeKeyOf(b);
+  return sameSet(x, y) && !accentConflict(accentFormsOf(a), accentFormsOf(b));
+}
+
 export interface SupplierRef {
   id: number;
   name: string;

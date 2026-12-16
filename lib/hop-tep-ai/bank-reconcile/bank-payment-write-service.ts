@@ -82,12 +82,12 @@ function revalidateLedger(supplierIds: Iterable<number>, itemId: number | null):
 /** Client transaction đủ cho ghi / hoàn tác lô (Pick cấu trúc vì client đã `$extends`). */
 type Tx = LockedEditTx & Pick<
   typeof prisma,
-  "bankPaymentLink" | "bankPaymentBatch" | "paymentRoundItem" | "bankPayeeMapping" | "bankObjectCodeMapping"
+  "bankPaymentLink" | "bankPaymentBatch" | "paymentRoundItem" | "bankPayeeMapping"
 >;
 
 /**
  * Kiểm lại từng dòng dưới khóa NCC (không dựng lại cả đối chiếu): UNC chưa có liên kết sống, chặn 1–2 vẫn rỗng (bỏ
- * các dòng sổ kế hoạch đã ghi nhận là đã dùng), gán người nhận / mã chưa đổi, Chủ thể và khóa kỳ như lúc xem trước.
+ * các dòng sổ kế hoạch đã ghi nhận là đã dùng), gán người nhận chưa đổi, Chủ thể và khóa kỳ như lúc xem trước.
  */
 async function recheckUnderLock(tx: Tx, plan: WritePlan): Promise<void> {
   const keys = plan.lines.map((l) => l.bankKey);
@@ -111,12 +111,6 @@ async function recheckUnderLock(tx: Tx, plan: WritePlan): Promise<void> {
       where: { id: line.payeeMappingId, deletedAt: null, outcome: "supplier", supplierId: line.supplierId }, select: { id: true },
     });
     if (!mapping) throw new Error(PLAN_CHANGED);
-    if (line.projectFrom === "code") {
-      const code = await tx.bankObjectCodeMapping.findFirst({
-        where: { code: objectCodeOf(line.objectCode ?? ""), deletedAt: null, outcome: "project", projectId: line.projectId }, select: { id: true },
-      });
-      if (!code) throw new Error(PLAN_CHANGED);
-    }
     if ((await resolveMaterialEntityId(tx, line.projectId)) !== line.entityId) throw new Error(PLAN_CHANGED);
     const kind = await lockedKindOf(tx, line.supplierId, line.projectId, dayOf(line.date));
     if (kind === "cutover" || (kind === "signed") !== line.signed) throw new Error(PLAN_CHANGED);

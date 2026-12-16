@@ -7,22 +7,16 @@ import {
   acknowledgementsMatch, amountConflicts, amountsOfSide, counterConflicts, isDigest, overridesMatch, planDigest, projectOfLine,
   requiredAcknowledgements, roundRowsNear, type PaymentRow, type PlanLine,
 } from "../bank-reconcile/bank-payment-plan-pure";
-import type { PayableParty } from "../bank-reconcile/reconcile-types";
-
-const party = (p: Partial<PayableParty> = {}): PayableParty => ({
-  supplierId: 1, payeeMappingId: 9, notSupplier: false, codeProjectId: null, codeNoProject: false, codeMapped: false, ...p,
-});
 
 describe("công trình ghi", () => {
-  it("chủ chọn → mã đối tượng → quy tắc cho đúng một công trình", () => {
-    expect(projectOfLine(7, { candidates: [3], projectConflict: true }, party({ codeProjectId: 4 }))).toEqual({ projectId: 7, from: "chosen" });
-    expect(projectOfLine(null, { candidates: [3, 4], projectConflict: false }, party({ codeProjectId: 4 }))).toEqual({ projectId: 4, from: "code" });
-    expect(projectOfLine(null, { candidates: [3], projectConflict: false }, party())).toEqual({ projectId: 3, from: "rule" });
+  it("chủ chọn → quy tắc diễn giải cho đúng một công trình", () => {
+    expect(projectOfLine(7, { candidates: [3] })).toEqual({ projectId: 7, from: "chosen" });
+    expect(projectOfLine(7, { candidates: [3, 4] })).toEqual({ projectId: 7, from: "chosen" });
+    expect(projectOfLine(null, { candidates: [3] })).toEqual({ projectId: 3, from: "rule" });
   });
-  it("mâu thuẫn hay chưa rõ → phải chọn", () => {
-    expect(projectOfLine(null, { candidates: [3, 4], projectConflict: true }, party({ codeProjectId: 4 }))).toBeNull();
-    expect(projectOfLine(null, { candidates: [3, 4], projectConflict: false }, party())).toBeNull();
-    expect(projectOfLine(null, { candidates: [], projectConflict: false }, undefined)).toBeNull();
+  it("nhiều công trình hay chưa rõ → phải chọn", () => {
+    expect(projectOfLine(null, { candidates: [3, 4] })).toBeNull();
+    expect(projectOfLine(null, { candidates: [] })).toBeNull();
   });
 });
 

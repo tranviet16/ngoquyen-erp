@@ -1,15 +1,15 @@
 /**
  * Trang "Đối chiếu chi NCC" của một tệp sổ ngân hàng đã mở (server component, chỉ chủ — trang gọi trong nhánh chủ).
  * Tính lại mỗi lần mở với dữ liệu ERP, quy tắc và gán người nhận hiện tại. Mỗi dòng chi TK 331 của tệp nằm trong đúng
- * một mục mở xem được; các mục cần làm việc mở sẵn, mục đã ổn (và mục trước mốc chuyển đổi) thu gọn. Tệp có cột người
- * nhận thì có khu gán người nhận / mã đối tượng ở trên các mục.
+ * một mục mở xem được; các mục cần làm việc mở sẵn, mục đã ổn (và mục trước mốc chuyển đổi) thu gọn. Khu gán công trình
+ * (theo nội dung chuyển khoản) và NCC (theo mã đối tượng, khi tệp có cột người nhận) ở trên các mục.
  */
 
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { bookLabelOf } from "@/lib/hop-tep-ai/bank-reconcile/bank-reconcile-types";
-import { BANK_RULES_ANCHOR } from "@/lib/hop-tep-ai/bank-reconcile/mapping-pair-view";
+import { BANK_RULES_ANCHOR } from "@/lib/hop-tep-ai/bank-reconcile/content-groups";
 import { getBankReconcileReport } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-data";
 import type { BankReconcileReport as Report, ProjectRef } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-report-types";
 import { money, projectName, ruleCatches, splitReverse, splitSections, sumAmount, viDate } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view";
@@ -159,7 +159,7 @@ export async function BankReconcileReport({ itemId }: { itemId: number }) {
     >
     <div className="space-y-4">
       <Header report={report} computedAt={new Date()} />
-      {report.mapping && <MappingSection itemId={itemId} mapping={report.mapping} report={report} projects={projectOptions} />}
+      {ledger.payableCount > 0 && <MappingSection itemId={itemId} report={report} projects={projectOptions} />}
       {ledger.payableCount > 0 && (
         <p className="text-sm text-muted-foreground">
           {blockedText ?? "Tick cột «Ghi» ở mục Chưa ghi nhận / Sau ngày dữ liệu ERP để ghi UNC vào sổ công nợ vật tư (tối đa 25 dòng một lô, xem trước rồi mới ghi)."}

@@ -1,10 +1,11 @@
 /**
  * Quy tắc suy công trình từ diễn giải (bảng `bank_description_rules`), do chủ quản lý từ trang đối chiếu.
  *
- *   - Thêm quy tắc phải qua bước xem trước: server chạy quy tắc mới (đặt cuối danh sách) trên MỌI tệp sổ ngân hàng
- *     đang mở, trả số dòng bị bắt và trạng thái trước → sau, cùng một mã băm (`previewToken`). Lúc lưu, server tính
- *     lại; mã khác (dữ liệu ERP hay quy tắc đổi giữa chừng) thì từ chối "Số liệu đã đổi — xem trước lại".
- *   - Quy tắc và các dòng dự án ghi trong một transaction, mỗi dòng một lệnh `create` (có audit, không ghi lồng nhau).
+ *   - Thêm quy tắc (một hay nhiều quy tắc một lần) phải qua bước xem trước: server chạy các quy tắc mới (đặt cuối danh
+ *     sách, đúng thứ tự gửi lên) trên MỌI tệp sổ ngân hàng đang mở, trả số dòng bị bắt và trạng thái trước → sau, cùng
+ *     một mã băm (`previewToken`). Lúc lưu, server tính lại; mã khác (dữ liệu ERP hay quy tắc đổi giữa chừng) thì từ
+ *     chối "Số liệu đã đổi — xem trước lại".
+ *   - Các quy tắc của một lần lưu và các dòng dự án ghi trong một transaction, mỗi dòng một lệnh `create` (có audit, không ghi lồng nhau).
  *   - Dự án: chưa xóa mềm, mọi trạng thái (tạm dừng / đã xong vẫn chọn được).
  *
  * Không phải file "use server"; quyền (chủ) do server action kiểm.
@@ -23,7 +24,8 @@ import { storedRead } from "./reconcile-data";
 import type { PayableStatus } from "./reconcile-types";
 
 const RULE_TX_OPTIONS = { timeout: 30_000, maxWait: 10_000 } as const;
-const PREVIEW_RULE_ID = -1;
+/** Số quy tắc tối đa của một lần xem trước / lưu. */
+const MAX_RULES_PER_SAVE = 50;
 const POSITION_STEP = 10;
 const CHANGED = "Số liệu đã đổi — xem trước lại";
 
@@ -97,6 +99,8 @@ export interface RulePreviewFile {
   stale: boolean;
   caught: number;
   amount: number;
+  /** Số dòng mỗi quy tắc bắt, theo thứ tự gửi lên. */
+  caughtByRule: number[];
   /** Trạng thái của các dòng quy tắc bắt, trước → sau. */
   transitions: { from: PayableStatus; to: PayableStatus; count: number; amount: number }[];
   /** Dòng khác đổi trạng thái theo (dòng ERP được dùng khác đi). */
@@ -104,29 +108,39 @@ export interface RulePreviewFile {
 }
 
 export interface RulePreview {
-  rule: NormalizedRule;
+  /** Các quy tắc đã chuẩn hóa, theo thứ tự gửi lên. */
+  rules: NormalizedRule[];
   files: RulePreviewFile[];
   previewToken: string;
 }
 
-export async function previewRule(raw: unknown, now = new Date()): Promise<RulePreview> {
+export async function previewRules(raw: unknown, now = new Date()): Promise<RulePreview> {
   return (await computePreview(raw, now)).preview;
+}
+
+async function normalizeRuleInputs(raw: unknown): Promise<NormalizedRule[]> {
+  if (!Array.isArray(raw) || raw.length === 0) throw new Error("Chưa có quy tắc nào để xem trước");
+  if (raw.length > MAX_RULES_PER_SAVE) throw new Error(`Tối đa ${MAX_RULES_PER_SAVE} quy tắc một lần`);
+  const out: NormalizedRule[] = [];
+  for (const r of raw) out.push(await normalizeRuleInput(r));
+  return out;
 }
 
 /** Xem trước, kèm thứ tự quy tắc mà lần xem trước đã dùng (lần lưu so lại sau khi có khóa). */
 async function computePreview(raw: unknown, now: Date): Promise<{ preview: RulePreview; order: string }> {
-  const rule = await normalizeRuleInput(raw);
+  const added = await normalizeRuleInputs(raw);
   const [files, base] = await Promise.all([
     prisma.aiInboxFile.findMany({ where: { status: "handed_off", handoffKind: BANK_HANDOFF_KIND }, select: { id: true, filename: true, extraction: true }, orderBy: { id: "asc" } }),
     loadReconcileBase(now),
   ]);
   const rules = base.rules;
-  const candidate: DescriptionRule = { ...rule, id: PREVIEW_RULE_ID, position: Number.MAX_SAFE_INTEGER };
+  // Id tạm âm và TĂNG dần: cùng vị trí thì bộ khớp xét theo id, nên thứ tự xem trước đúng bằng thứ tự lúc lưu.
+  const candidates: DescriptionRule[] = added.map((r, i) => ({ ...r, id: i - added.length, position: Number.MAX_SAFE_INTEGER }));
   const out: RulePreviewFile[] = [];
   for (const f of files) {
     const stored = storedRead(f.extraction);
     if (!stored.ok) {
-      out.push({ itemId: f.id, filename: f.filename, stale: true, caught: 0, amount: 0, transitions: [], otherChanged: 0 });
+      out.push({ itemId: f.id, filename: f.filename, stale: true, caught: 0, amount: 0, caughtByRule: added.map(() => 0), transitions: [], otherChanged: 0 });
       continue;
     }
     const { input } = await loadReconcileContext(stored.read, now, base);
@@ -135,13 +149,15 @@ async function computePreview(raw: unknown, now: Date): Promise<{ preview: RuleP
     let caught = 0;
     let amount = 0;
     let otherChanged = 0;
-    for (const r of reconcile({ ...input, rules: [...rules, candidate] }).rows) {
+    const caughtByRule = added.map(() => 0);
+    for (const r of reconcile({ ...input, rules: [...rules, ...candidates] }).rows) {
       const from = before.get(r.payable.row)!;
-      if (r.ruleId !== PREVIEW_RULE_ID) {
+      if (r.ruleId === null || r.ruleId >= 0) {
         if (from !== r.status) otherChanged++;
         continue;
       }
       caught++;
+      caughtByRule[r.ruleId + added.length]++;
       amount += r.payable.amount;
       const key = `${from}>${r.status}`;
       const t = transitions.get(key) ?? { from, to: r.status, count: 0, amount: 0 };
@@ -149,34 +165,38 @@ async function computePreview(raw: unknown, now: Date): Promise<{ preview: RuleP
       t.amount += r.payable.amount;
       transitions.set(key, t);
     }
-    out.push({ itemId: f.id, filename: f.filename, stale: false, caught, amount, transitions: [...transitions.values()], otherChanged });
+    out.push({ itemId: f.id, filename: f.filename, stale: false, caught, amount, caughtByRule, transitions: [...transitions.values()], otherChanged });
   }
-  const previewToken = createHash("sha256").update(JSON.stringify({ rule, files: out, rules: rules.map((r) => [r.id, r.position]) })).digest("hex");
-  return { preview: { rule, files: out, previewToken }, order: orderKey(rules) };
+  const previewToken = createHash("sha256").update(JSON.stringify({ added, files: out, rules: rules.map((r) => [r.id, r.position]) })).digest("hex");
+  return { preview: { rules: added, files: out, previewToken }, order: orderKey(rules) };
 }
 
-export async function createRule(raw: unknown, previewToken: unknown, ownerId: string): Promise<{ id: number }> {
+/** Lưu các quy tắc đã xem trước vào cuối danh sách, đúng thứ tự gửi lên; một transaction cho cả lần lưu. */
+export async function createRules(raw: unknown, previewToken: unknown, ownerId: string): Promise<{ ids: number[] }> {
   if (typeof previewToken !== "string" || !/^[0-9a-f]{64}$/.test(previewToken)) throw new Error("Xem trước quy tắc trước khi lưu");
   const { preview, order } = await computePreview(raw, new Date());
   if (preview.previewToken !== previewToken) throw new Error(CHANGED);
-  const rule = preview.rule;
   return withUserContext(ownerId, () =>
     prisma.$transaction(async (tx) => {
       await lockRules(tx);
       const live = await tx.bankDescriptionRule.findMany({ where: { deletedAt: null }, select: { id: true, position: true }, orderBy: [{ position: "asc" }, { id: "asc" }] });
       if (orderKey(live) !== order) throw new Error(CHANGED);
       const last = await tx.bankDescriptionRule.aggregate({ where: { deletedAt: null }, _max: { position: true } });
-      const created = await tx.bankDescriptionRule.create({
-        data: {
-          position: (last._max.position ?? 0) + POSITION_STEP, anyPhrases: rule.anyPhrases, allPhrases: rule.allPhrases,
-          excludePhrases: rule.excludePhrases, outcome: rule.outcome, label: rule.label, note: rule.note, createdById: ownerId,
-        },
-        select: { id: true },
-      });
-      for (const p of rule.projects) {
-        await tx.bankDescriptionRuleProject.create({ data: { ruleId: created.id, projectId: p.projectId, related: p.related } });
+      const ids: number[] = [];
+      for (const [i, rule] of preview.rules.entries()) {
+        const created = await tx.bankDescriptionRule.create({
+          data: {
+            position: (last._max.position ?? 0) + (i + 1) * POSITION_STEP, anyPhrases: rule.anyPhrases, allPhrases: rule.allPhrases,
+            excludePhrases: rule.excludePhrases, outcome: rule.outcome, label: rule.label, note: rule.note, createdById: ownerId,
+          },
+          select: { id: true },
+        });
+        for (const p of rule.projects) {
+          await tx.bankDescriptionRuleProject.create({ data: { ruleId: created.id, projectId: p.projectId, related: p.related } });
+        }
+        ids.push(created.id);
       }
-      return { id: created.id };
+      return { ids };
     }, RULE_TX_OPTIONS),
   );
 }
