@@ -21,6 +21,7 @@ import {
   softDeleteMaterialTransaction,
   softDeleteMaterialTransactions,
   type LockedLedgerOverride,
+  type ManualLedgerWriteOptions,
 } from "./material-ledger-service";
 import type { TransactionInput } from "./schemas";
 
@@ -33,10 +34,13 @@ type OpeningRow = Awaited<ReturnType<typeof patchMaterialOpeningBalance>>;
 // ── Sổ (ledger_transactions) ──────────────────────────────────────────────────
 
 // `opts.overrideLocked`: admin đã xác nhận ghi trong kỳ đã ký / giai đoạn chuyển đổi (service kiểm admin).
+// `opts.confirmedBankLedgerIds`: người nhập đã xác nhận khoản này khác các khoản đã ghi từ sổ ngân hàng (`bank_repeat`).
+
+type BankRepeatOptions = Pick<ManualLedgerWriteOptions, "confirmedBankLedgerIds">;
 
 export async function createMaterialTransactionAction(
   input: TransactionInput,
-  opts: LockedLedgerOverride = {},
+  opts: ManualLedgerWriteOptions = {},
 ): Promise<ActionResult<{ id: number }>> {
   return runAction(LOG_TAG, async () => {
     await requireReleasedModuleRequest("cong-no-vt", { minLevel: "create", scope: "module" });
@@ -48,7 +52,7 @@ export async function createMaterialTransactionAction(
 export async function patchMaterialTransactionAction(
   id: number,
   patch: Record<string, unknown>,
-  opts: LockedLedgerOverride = {},
+  opts: ManualLedgerWriteOptions = {},
 ): Promise<ActionResult<{ row: TransactionRow }>> {
   return runAction(LOG_TAG, async () => {
     await requireReleasedModuleRequest("cong-no-vt", { minLevel: "edit", scope: "module" });
@@ -59,17 +63,21 @@ export async function patchMaterialTransactionAction(
 export async function adminPatchMaterialTransactionAction(
   id: number,
   patch: Record<string, unknown>,
+  opts: BankRepeatOptions = {},
 ): Promise<ActionResult<{ row: Awaited<ReturnType<typeof adminPatchMaterialTransaction>> }>> {
   return runAction(LOG_TAG, async () => {
     await requireReleasedModuleRequest("cong-no-vt", { minLevel: "read", scope: "module" });
-    return { row: await adminPatchMaterialTransaction(id, patch as Parameters<typeof adminPatchMaterialTransaction>[1]) };
+    return { row: await adminPatchMaterialTransaction(id, patch as Parameters<typeof adminPatchMaterialTransaction>[1], opts) };
   });
 }
 
-export async function bulkUpsertMaterialTransactionsAction(rows: BulkRows): Promise<ActionResult<{ rows: TransactionRow[] }>> {
+export async function bulkUpsertMaterialTransactionsAction(
+  rows: BulkRows,
+  opts: BankRepeatOptions = {},
+): Promise<ActionResult<{ rows: TransactionRow[] }>> {
   return runAction(LOG_TAG, async () => {
     await requireReleasedModuleRequest("cong-no-vt", { minLevel: "edit", scope: "module" });
-    return { rows: (await bulkUpsertMaterialTransactions(rows)) as TransactionRow[] };
+    return { rows: (await bulkUpsertMaterialTransactions(rows, opts)) as TransactionRow[] };
   });
 }
 

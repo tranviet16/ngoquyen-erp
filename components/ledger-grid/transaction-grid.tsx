@@ -7,8 +7,10 @@ import { toast } from "sonner";
 import type { DataGridColumn, DataGridHandlers, SelectOption } from "@/components/data-grid";
 import { adminEditable } from "@/lib/utils/admin-editable";
 import { TRANSACTION_TYPES, TRANSACTION_TYPE_LABELS, type TransactionType } from "@/lib/ledger/transaction-classification";
+import { createBankRepeatConfirm } from "./bank-repeat-confirm";
 import { NEW_ROW_PROJECT_REQUIRED_MESSAGE, NewRowProjectSelect } from "./new-row-project-select";
 import { unwrapActionResult } from "./unwrap-action-result";
+import { useBankRepeatDialog } from "./use-bank-repeat-dialog";
 import { useLedgerSelectOptions, type LedgerPartyKind } from "./use-ledger-select-options";
 import type { ItemType } from "@/lib/master-data/quick-create-types";
 
@@ -46,14 +48,17 @@ export interface TxRow {
   note: string | null;
 }
 
+type BankRepeatOptions = { confirmedBankLedgerIds?: number[] };
+
 /**
  * Server action của lưới. Mỗi action trả thẳng dữ liệu (sổ nhân công, ném khi lỗi) hoặc
- * `{ ok, row | rows } | { ok: false, message }` (sổ vật tư) — xem unwrapActionResult.
+ * `{ ok, row | rows } | { ok: false, message }` (sổ vật tư) — xem unwrapActionResult. `opts` chỉ sổ vật tư dùng: các khoản
+ * đã ghi từ sổ ngân hàng mà người nhập xác nhận là khoản khác (createBankRepeatConfirm).
  */
 export interface TxActions {
-  patch: (id: number, patch: Record<string, unknown>) => Promise<unknown>;
-  adminPatch?: (id: number, patch: Record<string, unknown>) => Promise<unknown>;
-  bulkUpsert: (rows: Array<Record<string, unknown> & { id?: number }>) => Promise<unknown>;
+  patch: (id: number, patch: Record<string, unknown>, opts?: BankRepeatOptions) => Promise<unknown>;
+  adminPatch?: (id: number, patch: Record<string, unknown>, opts?: BankRepeatOptions) => Promise<unknown>;
+  bulkUpsert: (rows: Array<Record<string, unknown> & { id?: number }>, opts?: BankRepeatOptions) => Promise<unknown>;
   softDeleteMany: (ids: number[]) => Promise<unknown>;
 }
 
@@ -133,6 +138,7 @@ export function LedgerTransactionGrid({
   itemTypes,
 }: Props) {
   const router = useRouter();
+  const { ask: askBankRepeat, dialog: bankRepeatDialog } = useBankRepeatDialog();
   const [newRowProjectId, setNewRowProjectId] = useState<number | null>(null);
   const { entities, partyOptions, projects, items, create } = useLedgerSelectOptions({
     entities: baseEntities,
@@ -174,24 +180,25 @@ export function LedgerTransactionGrid({
   const handlers: DataGridHandlers<TxRow> = {
     ...(canEdit ? { onCellEdit: async (rowId: number, col: string, value: unknown) => {
       const useAdmin = isAdmin && actions.adminPatch && ADMIN_RAW_COLS.has(col as keyof TxRow);
+      const write = useAdmin ? actions.adminPatch! : actions.patch;
       const updated = unwrapActionResult(
-        useAdmin
-          ? await actions.adminPatch!(rowId, { [col]: value })
-          : await actions.patch(rowId, { [col]: value }),
+        await createBankRepeatConfirm(askBankRepeat)((confirmedBankLedgerIds) => write(rowId, { [col]: value }, { confirmedBankLedgerIds })),
         "row",
       );
       router.refresh();
       return dbTxToRow(updated as Record<string, unknown>);
     }, onBulkPaste: async (patches: Array<Partial<TxRow>>) => {
-      const result = unwrapActionResult(await actions.bulkUpsert(
-        patches.map((p) => {
-          // Dòng dán mới thiếu công trình lấy "Công trình cho dòng mới" (server vẫn kiểm bắt buộc).
-          const row = p as Record<string, unknown> & { id?: number };
-          return requireProject && !row.id && row.projectId == null && newRowProjectId != null
-            ? { ...row, projectId: newRowProjectId }
-            : row;
-        }),
-      ), "rows");
+      const pasted = patches.map((p) => {
+        // Dòng dán mới thiếu công trình lấy "Công trình cho dòng mới" (server vẫn kiểm bắt buộc).
+        const row = p as Record<string, unknown> & { id?: number };
+        return requireProject && !row.id && row.projectId == null && newRowProjectId != null
+          ? { ...row, projectId: newRowProjectId }
+          : row;
+      });
+      const result = unwrapActionResult(
+        await createBankRepeatConfirm(askBankRepeat)((confirmedBankLedgerIds) => actions.bulkUpsert(pasted, { confirmedBankLedgerIds })),
+        "rows",
+      );
       router.refresh();
       return (result as Record<string, unknown>[]).map(dbTxToRow);
     } } : {}),
@@ -243,11 +250,12 @@ export function LedgerTransactionGrid({
       role={isAdmin ? "admin" : undefined}
     />
   );
-  if (!requireProject || !canCreate) return grid;
+  if (!requireProject || !canCreate) return <>{grid}{bankRepeatDialog}</>;
   return (
     <div className="space-y-2">
       <NewRowProjectSelect projects={projects} value={newRowProjectId} onChange={setNewRowProjectId} />
       {grid}
+      {bankRepeatDialog}
     </div>
   );
 }

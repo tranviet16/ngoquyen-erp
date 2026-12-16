@@ -13,6 +13,8 @@ import { Label } from "@/components/ui/label";
 import { DateInput, isoToDmy } from "@/components/ui/date-input";
 import { SortableTableHead } from "@/components/sortable-table/sortable-table-head";
 import { useSortableRows } from "@/components/sortable-table/use-sortable-rows";
+import { BankRepeatCancelled, createBankRepeatConfirm } from "@/components/ledger-grid/bank-repeat-confirm";
+import { useBankRepeatDialog } from "@/components/ledger-grid/use-bank-repeat-dialog";
 import {
   createMaterialTransactionAction,
   patchMaterialTransactionAction,
@@ -40,6 +42,8 @@ export type PaymentTxRow = {
   content: string | null;
   /** Dòng sinh từ đợt thanh toán — chỉ xem. */
   fromRound: boolean;
+  /** Lô đã ghi dòng này từ sổ ngân hàng (Hộp tệp AI), null nếu không phải. */
+  bankBatchId: number | null;
   /** Ngày ghi sổ ≤ mốc chuyển đổi hoặc rơi vào kỳ NCC đã ký — chỉ xem (server cũng từ chối). */
   locked: boolean;
   /** Lý do khoá để hiển thị: giai đoạn chuyển đổi từ Excel hoặc kỳ đã ký. */
@@ -64,6 +68,11 @@ interface Props {
 
 /** Lỗi khoá kỳ mà admin được phép xác nhận để vẫn ghi / sửa / xoá. */
 const isLockedRefusal = (r: ActionResult) => !r.ok && (r.code === "signed_period" || r.code === "cutover_locked");
+
+function sourceLabel(r: PaymentTxRow) {
+  if (r.fromRound) return "Đợt thanh toán";
+  return r.bankBatchId === null ? "Nhập tay" : `Sổ ngân hàng — lô #${r.bankBatchId}`;
+}
 
 const LOCK_CONFIRM_TAIL =
   "Công nợ, báo cáo và bảng đối chiếu đã ký của kỳ này và các kỳ sau sẽ được cập nhật theo " +
@@ -102,6 +111,7 @@ export function ThanhToanClient({
   const [, startTransition] = useTransition();
   const [editingId, setEditingId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const { ask: askBankRepeat, dialog: bankRepeatDialog } = useBankRepeatDialog();
 
   const entityMap = useMemo(() => new Map(entities.map((e) => [e.id, e.name])), [entities]);
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p.code])), [projects]);
@@ -138,7 +148,7 @@ export function ThanhToanClient({
     invoiceNo: { accessor: (r: PaymentTxRow) => r.invoiceNo, kind: "text" as const },
     invoiceDate: { accessor: (r: PaymentTxRow) => r.invoiceDate, kind: "date" as const },
     content: { accessor: (r: PaymentTxRow) => r.content, kind: "text" as const },
-    source: { accessor: (r: PaymentTxRow) => (r.fromRound ? "Đợt thanh toán" : "Nhập tay"), kind: "text" as const },
+    source: { accessor: sourceLabel, kind: "text" as const },
     locked: { accessor: (r: PaymentTxRow) => (r.locked ? 1 : 0), kind: "number" as const },
   }), [entityMap, projectMap]);
   const { sort, sortedRows, toggleSort } = useSortableRows(rows, sortColumns);
@@ -178,7 +188,9 @@ export function ThanhToanClient({
     setSaving(true);
     try {
       // Action trả { ok, … }: lỗi khoá kỳ / mốc chuyển đổi hiện trên toast cả ở bản production.
-      const save = (overrideLocked: boolean): Promise<ActionResult> =>
+      // Khoản lặp lại khoản đã ghi từ sổ ngân hàng thì hỏi trước khi ghi.
+      const confirmBankRepeat = createBankRepeatConfirm(askBankRepeat);
+      const save = (overrideLocked: boolean): Promise<ActionResult> => confirmBankRepeat<ActionResult>((confirmedBankLedgerIds) =>
         editingId != null
           ? patchMaterialTransactionAction(
               editingId,
@@ -193,9 +205,9 @@ export function ThanhToanClient({
                 invoiceDate: payload.invoiceDate,
                 content: payload.content,
               },
-              { overrideLocked },
+              { overrideLocked, confirmedBankLedgerIds },
             )
-          : createMaterialTransactionAction(payload, { overrideLocked });
+          : createMaterialTransactionAction(payload, { overrideLocked, confirmedBankLedgerIds }));
       let result = await save(false);
       // Ngày thuộc kỳ đã ký / giai đoạn chuyển đổi: admin xác nhận thì ghi lại với cờ bỏ qua khoá.
       if (canOverrideLocked && isLockedRefusal(result) && !result.ok) {
@@ -214,6 +226,10 @@ export function ThanhToanClient({
       resetForm();
       startTransition(() => router.refresh());
     } catch (err) {
+      if (err instanceof BankRepeatCancelled) {
+        toast.info(err.message);
+        return;
+      }
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
@@ -246,6 +262,7 @@ export function ThanhToanClient({
 
   return (
     <div className="space-y-4">
+      {bankRepeatDialog}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold tracking-tight">Thanh toán và thuế hoá đơn</h2>
@@ -374,7 +391,7 @@ export function ThanhToanClient({
               </td></tr>
             )}
             {sortedRows.map((r) => {
-              // Dòng nhập tay; dòng trong kỳ khoá chỉ admin sửa/xoá được (có hỏi xác nhận).
+              // Dòng nhập tay hoặc ghi từ sổ ngân hàng; dòng trong kỳ khoá chỉ admin sửa/xoá được (có hỏi xác nhận).
               const manual = !r.fromRound && (!r.locked || canOverrideLocked);
               return (
                 <tr key={r.id} className={editingId === r.id ? "border-t bg-muted/40" : "border-t"}>
@@ -387,7 +404,7 @@ export function ThanhToanClient({
                   <td className="px-3 py-2 whitespace-nowrap">{r.invoiceNo ?? ""}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{r.invoiceDate ? formatDate(r.invoiceDate) : ""}</td>
                   <td className="px-3 py-2 max-w-64 truncate">{r.content ?? ""}</td>
-                  <td className="px-3 py-2 whitespace-nowrap">{r.fromRound ? "Đợt thanh toán" : "Nhập tay"}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{sourceLabel(r)}</td>
                   <td className="px-3 py-2 whitespace-nowrap">
                     {r.lockReason === "cutover" ? "Đã chuyển đổi" : r.locked ? "Kỳ đã ký" : ""}
                   </td>
