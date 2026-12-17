@@ -47,14 +47,13 @@ Do these on VIETPC as an administrator. Nothing here is automated by the ERP.
    scripts\ai-worker\install-ai-worker.ps1 -ClaudeExe <path> -ClaudeSha256 <hash> -NodeExe <path> -NodeSha256 <hash>
    ```
    It checks both hashes, copies the worker to `C:\nq-ai-worker` (read-only for the worker account), blocks outbound network for the worker's `node.exe` (only `claude.exe` may go out), and registers the task "NgoQuyen AI Worker": every minute, run whether the user is logged on or not, never two at once. Then edit `C:\nq-ai-worker\worker-config.json` (`spoolDir`, `claudeExe`, `expectedCliVersion`).
-5. **Token.** As `nq-ai-worker` (for example `runas /user:nq-ai-worker powershell`):
+5. **Token.** As `nq-ai-worker` (for example `runas /user:nq-ai-worker powershell`), run `claude setup-token`. It prints a one-year token for the owner's Team/Enterprise seat, starting with `sk-ant-oat01-`. In that console window, select only the token, from `sk-ant-oat01-` to its last character, and press Enter to copy it. Then, in the same window:
    ```powershell
-   claude setup-token
    C:\nq-ai-worker\run-ai-worker.ps1 -SetToken
    ```
-   `setup-token` prints a one-year token for the owner's Team/Enterprise seat. `-SetToken` asks for it as a SecureString and stores it with DPAPI, readable only by `nq-ai-worker` on this machine. Never pass the token on a command line, in a file, or in an env file.
+   `-SetToken` reads the token from the clipboard: do not paste it at the prompt, which would put it in the command history. The token is longer than one console line, so the copy holds a line break at each wrap. `-SetToken` removes every space and line break to rejoin it, and stores it only if what is left is one `sk-ant-oat01-` token of 80 to 160 characters. A cut token, or extra text copied with it, is rejected and nothing is stored: copy again and rerun. It stores the token with DPAPI, readable only by `nq-ai-worker` on this machine, prints only its length, and clears the clipboard. Never pass the token on a command line, in a file, or in an env file.
 
-   The token is longer than one console line. When you select it in the console, the console inserts a line break at each wrap. Pasted into `-SetToken`, that stores a cut token, and every call then fails with 401. Join it into a single line before pasting. If the probe shows 401 everywhere, set the token again.
+   Remote-control tools (TeamViewer, UltraViewer) copy the clipboard to the viewing computer, and Windows clipboard history (Win+V) keeps its own copy. Turn the tool's clipboard sync off for this step, or do it at the machine, and delete the entry from clipboard history if that is on. If the probe shows 401 everywhere, the stored token is wrong: set it again.
 
 ## Probe (gate before enabling `cli`)
 
@@ -93,7 +92,7 @@ Acting on the results:
 
 ## Token rotation and revocation
 
-- **Rotate** before the one-year expiry: run `claude setup-token` again as `nq-ai-worker`, then `run-ai-worker.ps1 -SetToken`. The next run uses it.
+- **Rotate** before the one-year expiry: as `nq-ai-worker`, run `claude setup-token` again, copy the new token and run `run-ai-worker.ps1 -SetToken`, exactly as in setup step 5. If it rejects the copy, the old token stays stored and the worker keeps using it; copy again. Otherwise the next run uses the new token. If `-SetToken` asks for the token at a prompt instead of reading the clipboard, the installed worker is older than the clipboard flow: reinstall it (setup step 4) first, so a wrapped paste cannot store a cut token.
 - **Revoke** (lost machine, staff change, suspicion): revoke the token at claude.ai, then `run-ai-worker.ps1 -ClearToken`. With no stored token the task stops before the worker starts, so no heartbeat is written: after 7 minutes the owner's page shows "Máy đọc AI không chạy". Queued PDFs keep waiting and nothing is charged. (Revoking at claude.ai alone, without `-ClearToken`, gives "AI tạm dừng" instead: the worker runs and `claude auth status` fails.)
 
 ## Upgrading Claude Code
