@@ -416,19 +416,56 @@ Chưa kiểm:
 - phiên đã đăng nhập và bảng cặp trên production (đã xem tận mắt trên bản sao CSDL production, ngoài repo);
 - nghiệm thu với chủ trên sổ thật (xem "Việc còn lại").
 
+## Đợt 9 đến 12 — 16/12 đến 18/12/2026
+
+Bốn đợt chạy cùng script như đợt 8: đọc `prod.env` một lần với duyệt của chủ, build, backup (cả uploads, bản ngoài máy đã chép và kiểm), `migrate status`, thay container, kiểm `/api/health`, và tự quay về bản trước nếu thay container hay health hỏng. Không đợt nào có migration hay đổi env. Từ `04da819`, schema chỉ thêm một chú thích, còn package và tệp Docker không đổi.
+
+| Đợt | Bản | Nội dung | Build | Backup (SHA-256 đầu) | Thay container → health ok |
+|---|---|---|---|---|---|
+| 9 | `2e63e66` (image `dbe1318289ca`) | #83 | 16/12 16:45:41–16:52:10 | `erp-prod-20261216-1652.dump` (`638B97E4821D4040`) | 16:53:08 → 16:53:44 |
+| 10 | `07dcb59` (image `b5c3d9d9b00e`) | #84 | 17/12 02:51:25–02:55:44 | `erp-prod-20261217-0255.dump` (`48A7B15EE02C07EA`) | 02:56:27 → 02:56:39 |
+| 11 | `0c54268` (image `331406672de6`) | #85 | 18/12 00:47:10–00:50:27 | `erp-prod-20261218-0050.dump` (`AF32B080FA55BC7B`) | 00:50:48 → 00:51:01 |
+| 12 | `cce3a6b` (image `dc805ae8858b`) | #86 | 18/12 00:54:31–00:57:28 | `erp-prod-20261218-0057.dump` (`72ADF4946F35880C`) | 00:57:35 → 00:57:44 |
+
+Mỗi đợt làm gì:
+- **Đợt 9 (#83).** Công trình của UNC lấy theo nội dung chuyển khoản, NCC lấy theo mã đối tượng, vì một mã NCC có thể trả cho nhiều công trình. Khu gán thành hai bảng riêng: **Nội dung → Công trình** (mỗi dòng lưu thành một quy tắc diễn giải) và **Mã đối tượng → NCC**. Bảng gán mã → công trình cũ (`bank_object_code_mappings`) chỉ được đánh dấu "không còn dùng" trong schema: giữ lại để lùi phiên bản, không đọc, không ghi.
+- **Đợt 10 (#84).** Khi ai nhập tay ở sổ công nợ vật tư một khoản thanh toán cùng NCC, cùng số tiền, lệch tới 10 ngày với dòng đã ghi từ sổ ngân hàng, sổ hiện dòng đó và phải xác nhận mới lưu. Tab Thanh toán ghi nguồn «Sổ ngân hàng — lô #N».
+- **Đợt 11 (#85).**
+  - Sửa lỗi sập trang đối chiếu sau khi ghi một lô hoặc khi xem trước lại. Nguyên nhân: Chrome mới trả Promise từ `scrollIntoView()`; effect viết dạng biểu thức trả Promise đó ra, React coi nó là hàm dọn dẹp và gọi khi gỡ bản xem trước. Thêm test quét mọi effect trả về thứ không phải hàm.
+  - Nút của hai bảng gán và thanh «Ghi vào sổ công nợ» nằm trên thanh nổi ở góc dưới phải màn hình; trước đó thanh ghi nằm tận cuối trang.
+  - Trước khi phát hành đã thử trên bản sao CSDL production (ngoài repo): xem trước lại hai lần và ghi hai lô, không sập; ba thanh nổi xếp chồng, không đè nhau ở 1280×720.
+- **Đợt 12 (#86).** Khung ứng dụng cao đúng một màn hình và `<main>` là hộp cuộn của trang, nên các phần tử `sticky` của trang (thanh nhảy mục DT-TT, thanh của trang duyệt nhập liệu) dính ngay dưới topbar. `<main>` về đầu khi chuyển trang; khi in, khung giãn ra đủ cả trang.
+
+Kiểm sau đợt 11 và 12 (đăng nhập, trên production):
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Container | `cce3a6b`, đang chạy, 0 lần khởi động lại |
+| Trang đối chiếu tệp #10 | mở được, không sập; có ô nổi; cửa sổ không cuộn, `<main>` cuộn |
+| Ghi sau đợt 11 | lô #3 (1 dòng) ghi xong, trang không sập |
+| DT-TT | khi cuộn, thanh nhảy mục dính ngay dưới topbar (cách đỉnh 64 px) |
+| Chuyển trang | từ cuối trang đối chiếu sang trang khác, `<main>` về đầu |
+| Console | chỉ có lỗi tải trang trong lúc thay container |
+
+Kiểm sau đợt 9 và 10 không ghi lại ở đây.
+
 ## Rollback (chưa cần dùng)
 
 - **App:** chạy lệnh sau từ worktree build: `docker compose -p ngoquyen-prod -f docker/docker-compose.erp-vietpc.yml --env-file <prod env> up -d --no-build`. Chọn `RELEASE_TAG` tùy muốn quay về đâu:
-  - `d29ca1c` bỏ đợt 8;
-  - `883329c` bỏ đợt 7 và 8;
-  - `bf36964` bỏ đợt 6 đến 8;
-  - `993500c` bỏ đợt 5 đến 8;
-  - `8260606` bỏ đợt 4 đến 8;
-  - `9f2efd2` bỏ đợt 3 đến 8;
-  - `c954258` bỏ đợt 2 đến 8;
-  - `ff3faa4` bỏ cả tám đợt.
+  - `0c54268` bỏ đợt 12;
+  - `07dcb59` bỏ đợt 11 và 12;
+  - `2e63e66` bỏ đợt 10 đến 12;
+  - `04da819` bỏ đợt 9 đến 12;
+  - `d29ca1c` bỏ đợt 8 đến 12;
+  - `883329c` bỏ đợt 7 đến 12;
+  - `bf36964` bỏ đợt 6 đến 12;
+  - `993500c` bỏ đợt 5 đến 12;
+  - `8260606` bỏ đợt 4 đến 12;
+  - `9f2efd2` bỏ đợt 3 đến 12;
+  - `c954258` bỏ đợt 2 đến 12;
+  - `ff3faa4` bỏ cả mười hai đợt.
 
-  Cả tám image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
+  Cả mười hai image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
 - **Quay về trước đợt 3:** bản cũ đọc kết quả phiếu giao bằng schema `.strict()`. Vì vậy, tệp đã đọc bằng lời nhắc v2 (có thêm `date`, `subtotal`, `vatRate`, `vatAmount`) sẽ không mở được trang duyệt cho tới khi lên lại `8260606`. Các dòng phiếu và bút toán `thue_hd` đã ghi vẫn là dòng bình thường với bản cũ.
 - **Quay về trước đợt 4:** đây là kết quả đọc code của `8260606`, chưa chạy thử.
   - Bản cũ không biết loại `price_quote`. Tệp đã ở dạng báo giá sẽ hiện nhãn loại trống và không duyệt hay ghi được.
@@ -447,6 +484,11 @@ Chưa kiểm:
   - Dòng sổ đã ghi vẫn là dòng `thanh_toan` bình thường, sổ công nợ vẫn đúng; chỉ mất nút ghi và nhãn "lô #N". Bản cũ khớp lại các UNC đó bằng lượt cùng ngày, cùng số tiền; ngày dữ liệu ERP có thể nhảy tới ngày dòng đã ghi mới nhất (chỉ ảnh hưởng hiển thị).
   - Mẫu «Sổ chi tiết tài khoản» có cột người nhận do #77 thêm, nên tệp loại đó đã mở đối chiếu có thể không dựng lại được báo cáo trên bản cũ. Gán người nhận / mã còn nguyên khi lên lại `d29ca1c`.
 - **Quay về trước đợt 8:** đợt 8 không đổi schema hay dữ liệu, nên chỉ cần quay container về `d29ca1c`. Gán lưu từ bảng cặp là dòng bình thường của hai bảng gán; bản cũ hiện lại chúng theo hai bảng rời.
+- **Quay về trước đợt 9 đến 12:** các đợt này không đổi schema hay dữ liệu, nên chỉ cần quay container. Đây là kết quả đọc code, chưa chạy thử.
+  - Trước đợt 9: bản cũ suy công trình theo gán mã → công trình trước, rồi mới theo quy tắc diễn giải, nên một số UNC có thể đổi mục. Quy tắc và gán người nhận đã lưu vẫn còn khi lên lại `2e63e66`.
+  - Trước đợt 10: nhập tay trùng dòng ghi từ sổ ngân hàng không còn bị hỏi xác nhận.
+  - Trước đợt 11: trang đối chiếu lại sập sau khi ghi hay khi xem trước lại trên Chrome mới, và thanh ghi về cuối trang.
+  - Trước đợt 12: các thanh `sticky` của trang lại không dính; thanh nổi của trang đối chiếu không bị ảnh hưởng.
 - **CSDL:** giữ schema.
   - Code cũ bỏ qua hai bảng và cột mới của đợt 1, hai bảng của đợt 5, hai bảng quy tắc của đợt 6 và bốn bảng của đợt 7.
   - Ràng buộc mới của đợt 4 và đợt 6 mỗi đợt chỉ thêm một giá trị. Chỉ dựng lại ràng buộc cũ khi chưa có dòng nào mang giá trị mới (`price_quotes`, `bank_reconciliation`); cách làm ghi ở đầu migration.
@@ -469,11 +511,18 @@ Chưa kiểm:
   - Đo thời gian mở trang tệp, mục tiêu dưới 2 giây.
   - Ghi số liệu nghiệm thu (chỉ số đếm) vào đây.
 - **Nghiệm thu đợt 7** (chủ thao tác trên trình duyệt; các bước chi tiết ở phase 4 và phase 7 của `plans/261208-0804-hop-tep-ai-ghi-thanh-toan-ngan-hang/`):
-  - Tải «Sổ chi tiết tài khoản» (toàn bộ TK 112), mở đối chiếu, gán người nhận → NCC và mã → công trình; xem "Chưa ghi nhận", "Trước mốc chuyển đổi", chiều ngược; tải Excel; đo thời gian mở trang.
-  - Từ đợt 8, gán làm trên bảng cặp (tệp #10 đang chờ bước này). Mã của NCC mà diễn giải nêu nhiều công trình thì gán «Không mang công trình» rồi lập quy tắc diễn giải; gán mã → công trình áp cho mọi UNC của mã đó.
-  - Lô thử 2–3 UNC sau mốc → kiểm dòng ở sổ công nợ → hoàn tác → ghi lại, rồi các UNC sau mốc còn lại (≤ 25 dòng mỗi lô); báo đội các khoản đã ghi.
-  - Sao lưu lại trước lô ghi thật đầu tiên nếu cách bản `erp-prod-20261215-2157.dump` (đợt 8) quá một giờ.
-  - Sau nghiệm thu: kiểm chỉ đọc theo phase 7 bước 4 bằng `scripts/hop-tep-ai-bank-payment-acceptance-checks.sql` (cách chạy ở đầu tệp; so với mốc 205 dòng `thanh_toan`, 2.769 dòng audit, ngày dữ liệu ERP 26/11/2026), rồi ghi số đếm vào đây. Chạy thử 15/12 trước nghiệm thu: mọi mục bằng 0, ngày dữ liệu ERP không đổi.
+  - ~~Tải sổ, mở đối chiếu, gán~~: xong trên tệp #10. Ngày 17/12, trên hai bảng của đợt 9, chủ lưu 57 gán người nhận → NCC và 17 quy tắc từ bảng Nội dung → Công trình. Ngày 18/12, hai người nhận tiền điện và tiền nước đổi sang «Không phải NCC». Còn: tải Excel, đo thời gian mở trang.
+  - ~~Lô thử~~: ngày 17/12, lô #1 (2 dòng) ghi rồi hoàn tác; lô #2 ghi lại hai dòng đó.
+  - **Ghi thật** ngày 18/12: lô #3 (1 dòng) sau đợt 11, rồi lô #4 (1 dòng) và lô #5 (5 dòng). Ngay trước lô #4 đã sao lưu `erp-prod-20261218-0117.dump`.
+  - **Kiểm chỉ đọc** bằng `scripts/hop-tep-ai-bank-payment-acceptance-checks.sql` sau lô #5:
+    - 9 dòng của các lô còn sống, 9 liên kết; 0 liên kết trên dòng đã xóa hay ở lô đã hoàn tác; 0 khóa trùng.
+    - 0 dòng tới hết mốc chuyển đổi; 9 dòng chờ duyệt, 0 đã duyệt; 0 lô ghi đè kỳ đã ký.
+    - Ngày dữ liệu ERP vẫn 26/11/2026; 0 khoản nhập tay từ lúc phát hành.
+  - **Còn lại:**
+    - Chủ duyệt 9 dòng ở sổ công nợ vật tư.
+    - Chủ nhập giá trị nghiệm thu (lấy hàng) cho 4 cặp NCC × công trình mới chỉ có thanh toán.
+    - Chủ kiểm lại 1 UNC; 3 UNC chờ chốt kỳ 26/12 rồi mở lại trang.
+    - Báo đội các khoản đã ghi.
 - **Docker Desktop / WSL trên máy production:**
   - Mọi thay đổi `.wslconfig`, cài đặt Docker Desktop hay tắt WSL đều làm production ngừng, nên làm ngoài giờ làm việc.
   - Cân nhắc tắt Resource Saver.
