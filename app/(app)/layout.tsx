@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { Topbar } from "@/components/layout/topbar";
+import { AppMain } from "@/components/layout/app-main";
 import { QuickCreateProvider } from "@/components/master-data/quick-create/quick-create-provider";
 
 /**
@@ -46,13 +47,12 @@ export default async function AppLayout({
     <SidebarProvider style={{ "--sidebar-width": "17rem" } as React.CSSProperties}>
       {/* Tạo danh mục ngay trong ô chọn: chỉ admin (server kiểm lại khi tạo). */}
       <QuickCreateProvider enabled={session.user.role === "admin"}>
-        <div className="nq-app-shell flex min-h-screen w-full">
+        {/* Khung cao đúng một màn hình, trang cuộn trong <AppMain> chứ không cuộn cả cửa sổ. */}
+        <div className="nq-app-shell flex h-svh w-full">
           <AppSidebar />
           <div className="flex min-w-0 flex-1 flex-col">
             <Topbar />
-            <main className="nq-main flex-1 overflow-auto">
-              {children}
-            </main>
+            <AppMain>{children}</AppMain>
           </div>
         </div>
       </QuickCreateProvider>

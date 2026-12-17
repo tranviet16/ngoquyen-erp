@@ -168,12 +168,14 @@
     backdrop-filter: blur(10px);
   }
 
-  .nq-main {
+  /* Not on .nq-main itself: main is the page's scroll box, and a scroll box's padding offsets
+     every `sticky top-0` inside it, leaving a gap under the topbar. */
+  .nq-main-content {
     padding: 24px 28px 44px;
   }
 
   @media (max-width: 768px) {
-    .nq-main {
+    .nq-main-content {
       padding: 18px 16px 32px;
     }
   }
@@ -289,8 +291,14 @@
     display: none !important;
   }
 
-  /* The shell makes main a scroll box; printing a scroll box clips it to its height. */
-  main {
+  /* On screen the shell is one viewport tall and main is the page's scroll box; printed as is,
+     both would clip the page to a single screen. */
+  .nq-app-shell {
+    height: auto !important;
+  }
+
+  main,
+  .nq-main-content {
     padding: 0 !important;
     margin: 0 !important;
     overflow: visible !important;
