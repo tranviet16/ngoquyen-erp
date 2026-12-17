@@ -65,7 +65,11 @@ export function BankPaymentPreview({
   const router = useRouter();
   const [pending, start] = useTransition();
   const ref = useRef<HTMLElement>(null);
-  useEffect(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), [plan.token]);
+  // Thân hàm trong ngoặc nhọn: Chrome mới trả Promise từ scrollIntoView; trả nó ra thì React coi là hàm dọn dẹp và gọi
+  // khi gỡ bản xem trước (sau khi ghi, hoặc xem trước lại), làm sập trang.
+  useEffect(() => {
+    ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [plan.token]);
   const groups = WARNING_CODES.filter((code) => plan.lines.some((l) => l.warnings.some((w) => w.code === code)));
   const [acked, setAcked] = useState<Set<WarningCode>>(new Set());
   const [overrides, setOverrides] = useState<Set<number>>(new Set());
