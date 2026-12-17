@@ -4,10 +4,10 @@
  * Thanh nút nổi ở góc dưới phải màn hình cho trang đối chiếu ngân hàng (thanh «Ghi vào sổ công nợ» và hàng nút của hai
  * bảng gán).
  *
- * Không dùng `sticky`: khung ứng dụng để cả tài liệu cuộn, còn `main` khai báo `overflow-auto` (mà không bao giờ tự cuộn),
- * nên phần tử `sticky` bên trong bám theo `main` và không bao giờ dính vào màn hình — thanh nằm yên ở chỗ của nó, có khi
- * tận cuối trang. Ở đây các thanh được portal vào một ô `fixed` chung, xếp theo cột nên nhiều thanh cùng hiện không đè
- * nhau. Nút trong thanh rời khỏi `<fieldset disabled>` của bảng, nên nơi dùng phải tự khóa nút khi đang chạy.
+ * Không dùng `sticky`: thanh `sticky` chỉ dính trong phạm vi khối chứa nó, nên cuộn qua bảng của nó là thanh trôi mất,
+ * trong khi thanh phải luôn thấy được dù đang xem phần nào của báo cáo dài (vd. đang tick ở mục cuối trang). Ở đây các
+ * thanh được portal vào một ô `fixed` chung, xếp theo cột nên nhiều thanh cùng hiện không đè nhau. Nút trong thanh rời
+ * khỏi `<fieldset disabled>` của bảng, nên nơi dùng phải tự khóa nút khi đang chạy.
  */
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
