@@ -27,6 +27,8 @@ const TH = "px-2 py-1 text-left font-medium";
 const TD = "px-2 py-1 align-top";
 const NUM = "px-2 py-1 text-right align-top tabular-nums";
 export const viDay = (iso: string) => iso.split("-").reverse().join("/");
+/** Neo của bản xem trước, để thanh nổi cuộn tới nút Ghi. */
+export const BANK_PAYMENT_PREVIEW_ID = "bank-payment-preview";
 const nameOr = (map: Record<number, string>, id: number, label: string) => map[id] ?? `${label} #${id}`;
 
 /** Danh sách kỳ đã ký phải ghi đè, mỗi kỳ một ô tick. Dùng chung cho ghi lô và hoàn tác lô. */
@@ -65,7 +67,11 @@ export function BankPaymentPreview({
   const router = useRouter();
   const [pending, start] = useTransition();
   const ref = useRef<HTMLElement>(null);
-  useEffect(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), [plan.token]);
+  // Thân hàm trong ngoặc nhọn: Chrome mới trả Promise từ scrollIntoView; trả nó ra thì React coi là hàm dọn dẹp và gọi
+  // khi gỡ bản xem trước (sau khi ghi, hoặc xem trước lại), làm sập trang.
+  useEffect(() => {
+    ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [plan.token]);
   const groups = WARNING_CODES.filter((code) => plan.lines.some((l) => l.warnings.some((w) => w.code === code)));
   const [acked, setAcked] = useState<Set<WarningCode>>(new Set());
   const [overrides, setOverrides] = useState<Set<number>>(new Set());
@@ -87,7 +93,7 @@ export function BankPaymentPreview({
   });
 
   return (
-    <section ref={ref} className="scroll-mt-4 space-y-3 rounded-lg border p-4 text-sm" aria-label="Xem trước ghi vào sổ công nợ">
+    <section ref={ref} id={BANK_PAYMENT_PREVIEW_ID} className="scroll-mt-20 space-y-3 rounded-lg border p-4 text-sm" aria-label="Xem trước ghi vào sổ công nợ">
       <h3 className="font-semibold">Xem trước ghi vào sổ công nợ vật tư</h3>
       <p className="text-muted-foreground">
         Mỗi dòng ghi một khoản thanh toán (chưa duyệt) vào sổ công nợ vật tư, nội dung là diễn giải UNC. Dòng ghi xong vẫn sửa / xóa

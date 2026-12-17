@@ -17,7 +17,7 @@ import {
 import type { RulePreview } from "@/lib/hop-tep-ai/bank-reconcile/rule-service";
 import { normalizeRecordName } from "@/lib/master-data/name-match";
 import { formatNumber } from "@/lib/utils/format";
-import { anyMatches, DescToggle, hiddenTicksText, HINT, MappingFilter, NUM, TD, TH, TickBox, UncList } from "./bank-mapping-parts";
+import { anyMatches, DescToggle, hiddenTicksText, HINT, MappingActionBar, MappingFilter, NUM, TD, TH, TickBox, UncList } from "./bank-mapping-parts";
 import { AddRuleButton } from "./bank-rule-form";
 import { RulePreviewTable } from "./bank-rule-preview-table";
 import { useMappingChoices, type Choice } from "./use-mapping-choices";
@@ -184,23 +184,27 @@ export function BankContentProjectTable({ itemId, content, projects, projectCode
             </table>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" size="sm" variant="outline" onClick={runPreview} disabled={inputs.length === 0}>{pending ? "Đang tính…" : `Xem trước (${inputs.length} nội dung)`}</Button>
-          <Button type="button" size="sm" onClick={save} disabled={!fresh}>Lưu {inputs.length} quy tắc</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={c.uncheckAll} disabled={inputs.length === 0}>Bỏ chọn tất cả</Button>
-          {inputs.length > 0 && !fresh && <span className="text-xs text-muted-foreground">{preview ? "Lựa chọn đã đổi — xem trước lại." : "Xem trước rồi mới lưu được."}</span>}
+        {/* Kết quả xem trước nằm trên hàng nút, để nút Lưu vẫn ngay dưới khi đang đọc kết quả. */}
+        {fresh && (
+          <div className="space-y-1 rounded border p-2">
+            {mismatches.map((m) => (
+              <p key={m.key} className={`text-xs ${HINT}`}>Cụm {m.phrases} bắt {m.caught} UNC, trong khi bảng đang xếp {m.listed} — kiểm lại trước khi lưu.</p>
+            ))}
+            <RulePreviewTable files={preview.data.files} itemId={itemId} />
+          </div>
+        )}
+        {/* Nút của bước kế tiếp tô đậm: Xem trước khi chưa xem (hoặc lựa chọn đã đổi), Lưu khi bản xem trước còn mới. */}
+        {/* Thanh nổi ra khỏi fieldset nên mỗi nút tự khóa khi đang chạy. */}
+        <MappingActionBar active={inputs.length > 0 || message !== null} label="Bảng 1 · Nội dung → Công trình:">
+          <Button type="button" size="sm" variant={fresh ? "outline" : "default"} onClick={runPreview} disabled={pending || inputs.length === 0}>{pending ? "Đang chạy…" : `Xem trước (${inputs.length} nội dung)`}</Button>
+          <Button type="button" size="sm" variant={fresh ? "default" : "outline"} onClick={save} disabled={pending || !fresh}>Lưu {inputs.length} quy tắc</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={c.uncheckAll} disabled={pending || inputs.length === 0}>Bỏ chọn tất cả</Button>
+          {inputs.length > 0 && !fresh && <span className={`text-xs ${HINT}`}>{preview ? "Lựa chọn đã đổi — xem trước lại rồi mới lưu." : "Bước 1: Xem trước. Bước 2: Lưu."}</span>}
+          {fresh && <span className="text-xs text-muted-foreground">Kiểm kết quả xem trước phía trên rồi bấm Lưu.</span>}
           {hidden && <span className={`text-xs ${HINT}`}>{hidden}</span>}
           {message && <span role="status" className={message.ok ? "text-emerald-700" : "text-destructive"}>{message.text}</span>}
-        </div>
+        </MappingActionBar>
       </fieldset>
-      {fresh && (
-        <div className="space-y-1 rounded border p-2">
-          {mismatches.map((m) => (
-            <p key={m.key} className={`text-xs ${HINT}`}>Cụm {m.phrases} bắt {m.caught} UNC, trong khi bảng đang xếp {m.listed} — kiểm lại trước khi lưu.</p>
-          ))}
-          <RulePreviewTable files={preview.data.files} itemId={itemId} />
-        </div>
-      )}
     </div>
   );
 }

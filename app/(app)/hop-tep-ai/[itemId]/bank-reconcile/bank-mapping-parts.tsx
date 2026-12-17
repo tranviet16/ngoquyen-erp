@@ -2,7 +2,7 @@
 
 /**
  * Phần dùng chung của hai bảng gán (nội dung → công trình, mã đối tượng → NCC): ô lọc, nút mở diễn giải, danh sách từng
- * UNC, và ô tick có trạng thái "một phần".
+ * UNC, ô tick có trạng thái "một phần", và hàng nút lưu nổi ở góc dưới màn hình.
  */
 
 import type { ReactNode } from "react";
@@ -11,6 +11,7 @@ import type { PairItem } from "@/lib/hop-tep-ai/bank-reconcile/payee-normalize";
 import { viDate } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-view";
 import { normalizeRecordName } from "@/lib/master-data/name-match";
 import { formatNumber } from "@/lib/utils/format";
+import { FloatingBar } from "./bank-floating-dock";
 
 export const TH = "px-2 py-1 text-left font-medium";
 export const TD = "px-2 py-1 align-top";
@@ -34,6 +35,15 @@ export function MappingFilter({ text, pendingOnly, onText, onPendingOnly, placeh
       </label>
     </div>
   );
+}
+
+/**
+ * Hàng nút lưu của một bảng gán. Khi đã có ô tick (hoặc thông báo), hàng nút thành thanh nổi ở góc dưới màn hình, ghi
+ * tên bảng: các dòng nằm trong khung cuộn riêng nên hàng nút ở dưới khung dễ khuất. Chưa tick gì thì nằm dưới bảng.
+ */
+export function MappingActionBar({ active, label, children }: { active: boolean; label: string; children: ReactNode }) {
+  if (active) return <FloatingBar label={label}>{children}</FloatingBar>;
+  return <div className="flex flex-wrap items-center gap-3">{children}</div>;
 }
 
 /** Nhắc bên nút lưu: ô đang tick mà bộ lọc che thì vẫn được lưu. */
