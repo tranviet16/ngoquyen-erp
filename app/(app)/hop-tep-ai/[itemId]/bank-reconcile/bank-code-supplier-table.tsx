@@ -16,7 +16,7 @@ import { MAX_MAPPING_ENTRIES } from "@/lib/hop-tep-ai/bank-reconcile/payee-norma
 import { normalizeRecordName } from "@/lib/master-data/name-match";
 import { formatNumber } from "@/lib/utils/format";
 import { SupplierCell } from "./bank-code-supplier-cell";
-import { anyMatches, DescToggle, hiddenTicksText, HINT, MappingFilter, NUM, TD, TH, UncList } from "./bank-mapping-parts";
+import { anyMatches, DescToggle, hiddenTicksText, HINT, MappingActionBar, MappingFilter, NUM, TD, TH, UncList } from "./bank-mapping-parts";
 import { payeeEntryOf } from "./bank-mapping-saved";
 import { useMappingChoices } from "./use-mapping-choices";
 
@@ -199,13 +199,13 @@ export function BankCodeSupplierTable({ itemId, rows, prefills, savedLabels, pay
           </div>
         )}
       </fieldset>
-      <div className="flex flex-wrap items-center gap-3">
+      <MappingActionBar active={c.picked.length > 0 || error !== null} label="Bảng 2 · Mã đối tượng → NCC:">
         <Button type="button" size="sm" onClick={save} disabled={pending || c.picked.length === 0}>
           {pending ? "Đang lưu…" : `Lưu NCC đã chọn (${c.picked.length} người nhận)`}
         </Button>
         {hidden && <p className={`text-xs ${HINT}`}>{hidden}</p>}
         {error && <p role="alert" className="text-destructive">{error}</p>}
-      </div>
+      </MappingActionBar>
     </div>
   );
 }

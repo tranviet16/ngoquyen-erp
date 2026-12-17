@@ -15,7 +15,8 @@ import type { WritePlan } from "@/lib/hop-tep-ai/bank-reconcile/bank-payment-pla
 import type { PickCandidate } from "@/lib/hop-tep-ai/bank-reconcile/bank-payment-view";
 import type { PaymentSide } from "@/lib/hop-tep-ai/bank-reconcile/reconcile-types";
 import { formatNumber } from "@/lib/utils/format";
-import { BankPaymentPreview, type PreviewNames } from "./bank-payment-preview";
+import { FloatingBar, FloatingDockProvider } from "./bank-floating-dock";
+import { BANK_PAYMENT_PREVIEW_ID, BankPaymentPreview, type PreviewNames } from "./bank-payment-preview";
 
 type Pick = { projectId: number | null; side: PaymentSide };
 
@@ -49,8 +50,10 @@ export function BankPaymentProvider({
   }, [candidates, picks, projects]);
   return (
     <Ctx.Provider value={value}>
-      {children}
-      <PaymentBar itemId={itemId} names={names} clear={() => setPicks(new Map())} />
+      <FloatingDockProvider>
+        {children}
+        <PaymentBar itemId={itemId} names={names} clear={() => setPicks(new Map())} />
+      </FloatingDockProvider>
     </Ctx.Provider>
   );
 }
@@ -112,15 +115,22 @@ function PaymentBar({ itemId, names, clear }: { itemId: number; names: PreviewNa
 
   return (
     <>
+      {/* Thanh nổi ở góc dưới màn hình: bản xem trước (và nút Ghi) hiện ở cuối trang, trang tự cuộn tới đó. */}
       {(selections.length > 0 || message) && (
-        <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-lg border bg-background p-3 text-sm shadow-md">
-          <span className="font-medium">Ghi vào sổ công nợ: {selections.length} dòng · {formatNumber(total)}</span>
+        <FloatingBar label={`Ghi vào sổ công nợ: ${selections.length} dòng · ${formatNumber(total)}`}>
           {tooMany && <span className="text-destructive">Tối đa {MAX_BATCH_ROWS} dòng một lô</span>}
           {needProject && <span className="text-amber-800">Chọn công trình cho dòng chưa rõ công trình</span>}
-          <Button type="button" size="sm" variant="outline" onClick={runPreview} disabled={pending || selections.length === 0 || tooMany || needProject}>Xem trước</Button>
+          <Button type="button" size="sm" variant={preview?.key === key ? "outline" : "default"} onClick={runPreview} disabled={pending || selections.length === 0 || tooMany || needProject}>
+            {pending ? "Đang tính…" : "Xem trước"}
+          </Button>
+          {preview?.key === key && (
+            <Button type="button" size="sm" onClick={() => document.getElementById(BANK_PAYMENT_PREVIEW_ID)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+              Tới nút Ghi ↓
+            </Button>
+          )}
           <Button type="button" size="sm" variant="ghost" onClick={() => { clear(); setPreview(null); setMessage(null); }} disabled={pending}>Bỏ chọn</Button>
           {message && <span role="status" className={message.ok ? "text-emerald-700" : "text-destructive"}>{message.text}</span>}
-        </div>
+        </FloatingBar>
       )}
       {preview && (
         <BankPaymentPreview
