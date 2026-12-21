@@ -1,0 +1,190 @@
+{
+  "source": "ai_inbox_files #11 (báo giá 15.12, đọc chỉ-đọc 2026-12-21)",
+  "vatIncluded": "yes",
+  "vatRate": null,
+  "total": "27,278,818",
+  "lines": [
+    {
+      "name": "Nối góc 45 độ fun ĐK 60 PN8",
+      "unit": "Cái",
+      "quantity": "50",
+      "unitPrice": "12,204",
+      "amount": "610,200",
+      "discountPercent": "18",
+      "amountAfterDiscount": "500,364"
+    },
+    {
+      "name": "Nối góc 90 độ fun ĐK 60 PN8",
+      "unit": "Cái",
+      "quantity": "50",
+      "unitPrice": "14,364",
+      "amount": "718,200",
+      "discountPercent": "18",
+      "amountAfterDiscount": "588,924"
+    },
+    {
+      "name": "Ba chạc 45 độ CB fun ĐK 110-60 T10",
+      "unit": "Cái",
+      "quantity": "70",
+      "unitPrice": "59,292",
+      "amount": "4,150,440",
+      "discountPercent": "18",
+      "amountAfterDiscount": "3,403,361"
+    },
+    {
+      "name": "Đầu nối CB ĐK 125-110 PN6",
+      "unit": "Cái",
+      "quantity": "14",
+      "unitPrice": "45,468",
+      "amount": "636,552",
+      "discountPercent": "18",
+      "amountAfterDiscount": "521,973"
+    },
+    {
+      "name": "Đầu nối CB ĐK 48-42 PN10",
+      "unit": "Cái",
+      "quantity": "14",
+      "unitPrice": "4,752",
+      "amount": "66,528",
+      "discountPercent": "18",
+      "amountAfterDiscount": "54,553"
+    },
+    {
+      "name": "Ba chạc 45 độ fun ĐK 75 (T10)",
+      "unit": "Cái",
+      "quantity": "120",
+      "unitPrice": "45,576",
+      "amount": "5,469,120",
+      "discountPercent": "18",
+      "amountAfterDiscount": "4,484,678"
+    },
+    {
+      "name": "Đầu nối CB ĐK 75-60 PN8",
+      "unit": "Cái",
+      "quantity": "90",
+      "unitPrice": "11,772",
+      "amount": "1,059,480",
+      "discountPercent": "18",
+      "amountAfterDiscount": "868,774"
+    },
+    {
+      "name": "Ba chạc 45 độ fun ĐK 60 (T10)",
+      "unit": "Cái",
+      "quantity": "120",
+      "unitPrice": "23,760",
+      "amount": "2,851,200",
+      "discountPercent": "18",
+      "amountAfterDiscount": "2,337,984"
+    },
+    {
+      "name": "Đai ốc 60 (đai treo)",
+      "unit": "Bộ",
+      "quantity": "295",
+      "unitPrice": "9,500",
+      "amount": "2,802,500",
+      "discountPercent": null,
+      "amountAfterDiscount": "2,802,500"
+    },
+    {
+      "name": "Đầu nối thẳng fun ĐK 60 PN8",
+      "unit": "Cái",
+      "quantity": "20",
+      "unitPrice": "8,316",
+      "amount": "166,320",
+      "discountPercent": "18",
+      "amountAfterDiscount": "136,382"
+    },
+    {
+      "name": "Ba chạc 90 độ CB fun ĐK 110-60 PN6",
+      "unit": "Cái",
+      "quantity": "10",
+      "unitPrice": "51,408",
+      "amount": "514,080",
+      "discountPercent": "18",
+      "amountAfterDiscount": "421,546"
+    },
+    {
+      "name": "Nối thẳng PPR ĐK 50 (10c/1T)",
+      "unit": "Cái",
+      "quantity": "30",
+      "unitPrice": "17,280",
+      "amount": "518,400",
+      "discountPercent": "28",
+      "amountAfterDiscount": "373,248"
+    },
+    {
+      "name": "Đầu nối CB PPR ĐK 63-25",
+      "unit": "Cái",
+      "quantity": "5",
+      "unitPrice": "27,540",
+      "amount": "137,700",
+      "discountPercent": "28",
+      "amountAfterDiscount": "99,144"
+    },
+    {
+      "name": "Đầu nối CB PPR ĐK 50-25",
+      "unit": "Cái",
+      "quantity": "10",
+      "unitPrice": "14,256",
+      "amount": "142,560",
+      "discountPercent": "28",
+      "amountAfterDiscount": "102,643"
+    },
+    {
+      "name": "Đai ốc 48 (đai treo)",
+      "unit": "Bộ",
+      "quantity": "50",
+      "unitPrice": "8,500",
+      "amount": "425,000",
+      "discountPercent": null,
+      "amountAfterDiscount": "425,000"
+    },
+    {
+      "name": "Đai ốc 48 (đai treo)",
+      "unit": "Bộ",
+      "quantity": "50",
+      "unitPrice": "8,500",
+      "amount": "425,000",
+      "discountPercent": null,
+      "amountAfterDiscount": "425,000"
+    },
+    {
+      "name": "Ba chạc 45 độ CB fun ĐK 125-110 T10",
+      "unit": "Cái",
+      "quantity": "70",
+      "unitPrice": "135,216",
+      "amount": "9,465,120",
+      "discountPercent": "18",
+      "amountAfterDiscount": "7,761,398"
+    },
+    {
+      "name": "Bạc CB fun ĐK 110-60 PN10",
+      "unit": "Cái",
+      "quantity": "70",
+      "unitPrice": "34,344",
+      "amount": "2,404,080",
+      "discountPercent": "18",
+      "amountAfterDiscount": "1,971,346"
+    }
+  ],
+  "expectedPreVat8": [
+    9266,
+    10906,
+    45018,
+    34522,
+    3608,
+    34604,
+    8938,
+    18040,
+    8796,
+    6314,
+    39032,
+    11520,
+    18360,
+    9504,
+    7870,
+    7870,
+    102664,
+    26076
+  ]
+}
