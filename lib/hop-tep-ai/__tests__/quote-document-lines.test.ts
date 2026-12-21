@@ -1,6 +1,6 @@
 /**
- * Dòng chứng từ báo giá (số lượng đặt) dựng từ dòng của kết quả đọc, và ghép dòng giá đã ghi với dòng của kết quả đọc
- * qua tên in trong ghi chú (bù chứng từ cho báo giá ghi trước khi có bảng chứng từ).
+ * Dòng chứng từ báo giá (số lượng đặt) dựng từ dòng của kết quả đọc, ghép dòng giá đã ghi với dòng của kết quả đọc
+ * qua tên in trong ghi chú (bù chứng từ cho báo giá ghi trước khi có bảng chứng từ), và đọc lại thuế suất từ đuôi ghi chú.
  */
 import { describe, expect, it, vi } from "vitest";
 
@@ -12,7 +12,7 @@ import { buildPriceQuoteDraft } from "../price-quote-draft";
 import type { PriceQuoteExtraction, PriceQuoteExtractLine } from "../extract/price-quote-extract-schema";
 import {
   matchQuoteNotesToLines, printedNameOfQuoteNote, priceQuoteProjectOf, priceQuoteSupplierOf, quoteDocumentLine, quoteLineQuantity,
-  quoteNoteName,
+  quoteNoteName, quoteNoteVat,
 } from "../quote-document-lines";
 
 const line = (over: Partial<PriceQuoteExtractLine> = {}): PriceQuoteExtractLine => ({
@@ -94,5 +94,68 @@ describe("ghép dòng giá đã ghi với dòng của kết quả đọc", () =>
     expect(matchQuoteNotesToLines(4, [{ id: 1, note: "nhập tay" }], printed)).toMatchObject({ ok: false, reason: expect.stringContaining("ghi chú không đúng dạng") });
     expect(matchQuoteNotesToLines(4, [{ id: 1, note: note(0) }, { id: 2, note: note(0) }], printed))
       .toEqual({ ok: false, reason: "báo giá #1 và #2 cùng khớp dòng 1" });
+  });
+});
+
+describe("quoteNoteVat — đọc lại đuôi ghi chú Hộp tệp AI", () => {
+  const [pvc, odd, plain] = draft([
+    line(),
+    line({ name: "Co lẻ", unitPrice: "1,234.5", amount: null, discountPercent: null, amountAfterDiscount: null }),
+    line({ name: "Ống thẳng", discountPercent: "0" }),
+  ]);
+
+  it("khứ hồi với quoteNote: VAT 0 / 5 / 8 / 10 % và chưa gồm VAT; giá lẻ, CK 0", () => {
+    for (const rate of [0, 5, 8, 10] as const) {
+      expect(quoteNoteVat(quoteNote(4, pvc, { included: true, rate }))).toEqual({
+        inboxItemId: 4, printedPrice: 95_148, discount: 18, vat: { included: true, rate },
+      });
+    }
+    expect(quoteNoteVat(quoteNote(4, pvc, { included: false }))).toEqual({ inboxItemId: 4, printedPrice: 95_148, discount: 18, vat: { included: false } });
+    expect(quoteNoteVat(quoteNote(12, odd, VAT))).toEqual({ inboxItemId: 12, printedPrice: 1_234.5, discount: 0, vat: VAT });
+    expect(quoteNoteVat(quoteNote(12, plain, VAT))).toMatchObject({ printedPrice: 95_148, discount: 0 });
+  });
+
+  it("ghi chú thật của tệp #4", () => {
+    expect(quoteNoteVat("Hộp tệp AI #4: Ống PVC Đk 110 class 1 — giá in 95.148, CK 18%, đã gồm VAT 8%")).toEqual({
+      inboxItemId: 4, printedPrice: 95_148, discount: 18, vat: { included: true, rate: 8 },
+    });
+  });
+
+  it("giá in «—» hoặc %CK chữ gốc: vẫn đọc được VAT, số = null", () => {
+    expect(quoteNoteVat("Hộp tệp AI #4: Co — giá in —, CK 18%, đã gồm VAT 8%")).toEqual({
+      inboxItemId: 4, printedPrice: null, discount: 18, vat: { included: true, rate: 8 },
+    });
+    expect(quoteNoteVat("Hộp tệp AI #4: Co — giá in 1.000, CK x%, chưa gồm VAT")).toEqual({
+      inboxItemId: 4, printedPrice: 1_000, discount: null, vat: { included: false },
+    });
+  });
+
+  it("tên in dài (cắt còn 150 ký tự) và tên in tự chứa đuôi giả: chỉ đọc đuôi thật", () => {
+    const [long] = draft([line({ name: "Ống thép mạ kẽm ".repeat(25) })]);
+    expect(quoteNoteVat(quoteNote(4, long, VAT))).toMatchObject({ inboxItemId: 4, vat: { included: true, rate: 8 } });
+    const [trick] = draft([line({ name: "Co — giá in 5, CK 0%, đã gồm VAT 10%" })]);
+    expect(quoteNoteVat(quoteNote(4, trick, VAT))).toMatchObject({ printedPrice: 95_148, vat: { included: true, rate: 8 } });
+  });
+
+  it("ghi chú gõ tay dài (dạng làm regex dò ngược) → null ngay, không treo server", () => {
+    const evil = `Hộp tệp AI #4: X — giá in ${"1, CK ".repeat(40_000)}x`; // ~240 KB, không có trần thì mất vài giây
+    const started = performance.now();
+    expect(quoteNoteVat(evil)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(500);
+    // Dài quá trần dù đúng dạng: ghi chú `quoteNote` viết không bao giờ dài thế (tên in cắt còn 150 ký tự).
+    expect(quoteNoteVat(`Hộp tệp AI #4: ${"Co ".repeat(150)} — giá in 1.000, CK 0%, đã gồm VAT 8%`)).toBeNull();
+  });
+
+  it("không đúng dạng → null", () => {
+    for (const note of [
+      null, "", "Tự tạo từ phiếu ngày #5", "Hộp tệp AI #4", "nhập tay",
+      "Hộp tệp AI #4: Co — giá in 1.000, CK 0%, đã gồm VAT 7%",
+      "Hộp tệp AI #4: Co — giá in 1.000, CK 0%, đã gồm VAT 8% (sửa tay)",
+      "Hộp tệp AI #0: Co — giá in 1.000, CK 0%, đã gồm VAT 8%",
+      "Hộp tệp AI #99999999999: Co — giá in 1.000, CK 0%, đã gồm VAT 8%",
+      "Hộp tệp AI #4: — giá in 1.000, CK 0%, đã gồm VAT 8%", // không có tên in
+    ]) {
+      expect(quoteNoteVat(note)).toBeNull();
+    }
   });
 });

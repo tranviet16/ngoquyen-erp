@@ -2,9 +2,11 @@
 
 /**
  * Trang duyệt báo giá NCC AI đã đọc chi tiết. NCC chỉ đọc (theo lựa chọn chủ đã xác nhận); chủ chọn ngày hiệu lực,
- * cách hiểu giá in — "đã gồm VAT" kèm thuế suất 0 / 5 / 8 / 10 %, hoặc "chưa gồm VAT" — và từng dòng: ghi hay không,
- * giá ghi (giá trước VAT, sau chiết khấu, tính sẵn, sửa được, đồng nguyên) và vật tư có sẵn hoặc "Tạo vật tư mới"
- * (`price-quote-line-row.tsx`). Bản đang sửa chỉ nằm ở trình duyệt.
+ * cách hiểu giá in — "đã gồm VAT" kèm thuế suất 0 / 5 / 8 / 10 % (có gợi ý từ báo giá trước của NCC), hoặc "chưa gồm
+ * VAT" (`price-quote-vat-choice.tsx`) — và từng dòng (`price-quote-line-row.tsx`): ghi hay không, giá sau CK như in kèm
+ * trạng thái đối chiếu, giá ghi (giá trước VAT, sau chiết khấu; chỉ tính sẵn khi số in khớp, dòng Lệch chọn giá theo
+ * ĐG × CK hoặc theo thành tiền in; sửa được, đồng nguyên) và vật tư có sẵn hoặc "Tạo vật tư mới". Dưới bảng là trạng
+ * thái tổng sau CK so với tổng in. Bản đang sửa chỉ nằm ở trình duyệt.
  *
  * Bấm ghi: server kiểm báo giá đang có cùng NCC × vật tư × ngày hiệu lực (cùng ngày thì giá ghi sau lặng lẽ thắng); có
  * trường hợp chưa tick thì không ghi gì và trả danh sách để tick xác nhận từng trường hợp, rồi ghi lại.
@@ -19,16 +21,16 @@ import { commitPriceQuote } from "@/lib/hop-tep-ai/inbox-service";
 import { formatPlain, isoToDmy, slipDateWarning, taxCodeMismatch } from "@/lib/hop-tep-ai/delivery-draft";
 import { todayInVietnam } from "@/lib/du-an/dt-hd-tt/invoice-pdf/parse-vn-number";
 import {
-  QUOTE_VAT_RATES, quoteLineProblems, quotePriceValue, quoteTotalWarning, repeatedItemProblems,
-  type QuoteDraftLine, type QuoteVatChoice, type QuoteVatRate,
+  quoteLineProblems, quotePriceValue, quoteTotalCheck, repeatedItemProblems,
+  type QuoteDraftLine, type QuoteTotalCheck, type QuoteVatChoice, type QuoteVatRate,
 } from "@/lib/hop-tep-ai/price-quote-draft";
 import type { QuoteDuplicate } from "@/lib/hop-tep-ai/price-quote-duplicates";
 import type { PriceQuoteReviewModel } from "@/lib/hop-tep-ai/price-quote-review-data";
+import { vatSuggestion } from "@/lib/hop-tep-ai/price-quote-vat-suggestion";
 import { PriceQuoteLineRow } from "./price-quote-line-row";
+import { PriceQuoteVatChoice, type VatMode } from "./price-quote-vat-choice";
 
 const cell = "px-2 py-1.5 align-top";
-type VatMode = "" | "included" | "excluded";
-const VAT_READ_LABELS = { yes: "giá đã gồm VAT", no: "giá chưa gồm VAT", unknown: "không ghi rõ VAT" } as const;
 
 export function PriceQuoteReview({ model }: { model: PriceQuoteReviewModel }) {
   const { draft } = model;
@@ -93,14 +95,15 @@ export function PriceQuoteReview({ model }: { model: PriceQuoteReviewModel }) {
   if ((duplicates ?? []).some((d) => !acks.has(d.key))) problems.push("tick xác nhận từng báo giá cùng ngày");
   const duplicateLines = new Set((duplicates ?? []).flatMap((d) => d.lineIndexes));
 
-  // Cảnh báo của bản nháp (gồm cảnh báo Excel bị cắt do server thêm) và các phép kiểm trên bản đang sửa — không chặn ghi.
+  // Cảnh báo của bản nháp (gồm cảnh báo Excel bị cắt do server thêm) và MST in khác MST của NCC — không chặn ghi.
   const warnings = [...draft.warnings];
   if (taxCodeMismatch(draft.printedSupplierTaxCode, model.supplier.taxCode)) {
     warnings.push("MST in trên báo giá khác MST của NCC đã chọn — kiểm lại NCC (chọn nhầm thì bỏ tệp rồi tải lên lại).");
   }
-  const totalWarning = quoteTotalWarning(lines, draft.printedTotal);
-  if (totalWarning) warnings.push(`${totalWarning}.`);
-  const dateWarning = effectiveFrom ? slipDateWarning(effectiveFrom, todayInVietnam(), "báo giá") : null;
+  const totalCheck = quoteTotalCheck(lines, draft.printedTotal);
+  const today = todayInVietnam();
+  const dateWarning = effectiveFrom ? slipDateWarning(effectiveFrom, today, "báo giá") : null;
+  const suggestion = vatSuggestion(model.lastVat, effectiveFrom, today);
 
   function submit() {
     if (problems.length > 0 || !vat) return;
@@ -153,33 +156,9 @@ export function PriceQuoteReview({ model }: { model: PriceQuoteReviewModel }) {
           {draft.dateText && <span className="block text-xs text-muted-foreground">Ngày in: {draft.dateText}</span>}
           {dateWarning && <span className="block text-xs text-amber-800">{dateWarning}</span>}
         </label>
-        <fieldset className="space-y-1 sm:col-span-2">
-          <legend className="font-medium">Giá in trên báo giá</legend>
-          <p className="text-xs text-muted-foreground">
-            AI đọc: {VAT_READ_LABELS[draft.vatIncluded]}{draft.printedVatRate && <> · thuế suất in {draft.printedVatRate}</>}.
-            Báo giá ghi giá <span className="font-medium">trước VAT, sau chiết khấu</span>: giá in × (1 − %CK) ÷ (1 + VAT%) — phiếu ngày
-            lưu giá trước VAT nên giá đã gồm VAT sẽ bị tính thuế hai lần.
-          </p>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <label className="flex items-center gap-2">
-              <input type="radio" name="quote-vat" checked={vatMode === "included"} onChange={() => setVatMode("included")} />
-              Giá in đã gồm VAT
-            </label>
-            {vatMode === "included" && (
-              <select
-                aria-label="Thuế suất VAT" className="rounded-md border bg-background px-2 py-1"
-                value={vatRate} onChange={(e) => setVatRate(e.target.value)}
-              >
-                <option value="">— chọn thuế suất —</option>
-                {QUOTE_VAT_RATES.map((r) => <option key={r} value={String(r)}>{r}%</option>)}
-              </select>
-            )}
-            <label className="flex items-center gap-2">
-              <input type="radio" name="quote-vat" checked={vatMode === "excluded"} onChange={() => setVatMode("excluded")} />
-              Giá in chưa gồm VAT
-            </label>
-          </div>
-        </fieldset>
+        <PriceQuoteVatChoice
+          draft={draft} vatMode={vatMode} vatRate={vatRate} onModeChange={setVatMode} onRateChange={setVatRate} suggestion={suggestion}
+        />
       </div>
 
       {warnings.length > 0 && (
@@ -187,10 +166,12 @@ export function PriceQuoteReview({ model }: { model: PriceQuoteReviewModel }) {
           {warnings.map((w, i) => <li key={i}>{w}</li>)}
         </ul>
       )}
-      {draft.printedTotal !== null && <p className="text-sm text-muted-foreground">Tổng in trên báo giá: {formatPlain(draft.printedTotal)}</p>}
+      {totalCheck && (
+        <p className={totalCheck.status === "mismatch" ? "text-sm text-amber-800" : "text-sm text-muted-foreground"}>{totalText(totalCheck, draft.printedTotal)}</p>
+      )}
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1180px] text-sm">
+        <table className="w-full min-w-[1300px] text-sm">
           <thead className="border-b text-left text-muted-foreground">
             <tr>
               <th className={cell}>
@@ -202,7 +183,8 @@ export function PriceQuoteReview({ model }: { model: PriceQuoteReviewModel }) {
               <th className={`${cell} text-right`}>SL</th>
               <th className={`${cell} text-right`}>Giá in</th>
               <th className={`${cell} text-right`}>%CK</th>
-              <th className={`${cell} w-36`}>Giá ghi (trước VAT)</th>
+              <th className={`${cell} w-40 text-right`}>Giá sau CK (như in)</th>
+              <th className={`${cell} w-48`}>Giá ghi (trước VAT)</th>
               <th className={`${cell} w-80`}>
                 <div>Vật tư</div>
                 {(unchosen.length > 0 || creating.length > 0) && (
@@ -263,6 +245,22 @@ export function PriceQuoteReview({ model }: { model: PriceQuoteReviewModel }) {
       {result && <p role="status" className={result.ok ? "text-sm text-emerald-700" : "text-sm text-destructive"}>{result.text}</p>}
     </fieldset>
   );
+}
+
+/** Dòng trạng thái của tổng sau chiết khấu các dòng so với TỔNG CỘNG in (chỉ để báo, không chặn ghi). */
+/** Số dòng kể tên tối đa trong dòng trạng thái tổng (báo giá tới 300 dòng). */
+const MAX_LISTED_LINES = 10;
+
+function totalText(check: QuoteTotalCheck, printedTotal: number | null): string {
+  if (check.status === "unknown") {
+    const printed = printedTotal !== null ? ` ${formatPlain(printedTotal)}` : "";
+    const shown = check.missingLines.slice(0, MAX_LISTED_LINES).join(", ");
+    const more = check.missingLines.length > MAX_LISTED_LINES ? ` … (${check.missingLines.length} dòng)` : "";
+    return `Chưa so được với tổng in${printed}: dòng ${shown}${more} không có thành tiền sau chiết khấu, cũng không tính được.`;
+  }
+  return check.status === "match"
+    ? `Tổng sau chiết khấu các dòng ${formatPlain(check.sum)} khớp TỔNG CỘNG in.`
+    : `Tổng sau chiết khấu các dòng ${formatPlain(check.sum)} khác tổng in ${formatPlain(check.printed)}.`;
 }
 
 function duplicateText(d: QuoteDuplicate, effectiveFrom: string, items: ReadonlyMap<number, { name: string }>): string {

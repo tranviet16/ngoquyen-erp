@@ -8,7 +8,10 @@
  *    trang Báo giá;
  *  - báo giá cùng ngày hiệu lực phải tick; hai dòng tạo cùng vật tư mới bị từ chối; lỗi ở một dòng (giá hoặc dòng chứng
  *    từ) rollback tất cả; tệp xác nhận không có công trình bị từ chối; module Vật tư – NCC / Dữ liệu nền tảng chưa mở bị
- *    từ chối; nhân viên bị từ chối.
+ *    từ chối; nhân viên bị từ chối;
+ *  - nguồn gợi ý thuế suất (`lastVat`): báo giá Hộp tệp AI gần nhất của NCC, chỉ khi dòng đó có trong bàn giao của tệp;
+ *    bỏ dòng đã xóa và dòng tự tạo từ phiếu ngày; ghi chú giả → không gợi ý; dòng nguồn sửa sau khi ghi (kể cả chỉ sửa
+ *    ghi chú cho khớp giá) → `edited`, trang chỉ hiện chữ; giá bị sửa → `priceChanged`.
  * Số liệu bốn dòng lấy từ một báo giá thật; tên NCC là giả.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
@@ -74,6 +77,8 @@ import { getPriceQuoteReview, SUPPLIER_GONE, type PriceQuoteReviewModel } from "
 import { PRICE_QUOTE_PROMPT_VERSION } from "@/lib/hop-tep-ai/extract/price-quote-extract-prompt";
 import type { PriceQuoteExtraction } from "@/lib/hop-tep-ai/extract/price-quote-extract-schema";
 import { lockSuppliers } from "@/lib/vat-tu-ncc/period-lock";
+import { updatePriceQuote } from "@/lib/vat-tu-ncc/price-quote-service";
+import { vatSuggestion } from "@/lib/hop-tep-ai/price-quote-vat-suggestion";
 import {
   OK_STDOUT, OWNER, STAFF, as, classification, fileOf, inboxAudits, inboxRow, jobOf, makeProposed, pngBytes,
   seedInboxWorld, upload, waitForAdvisoryWaiter, workerPublishes, type InboxWorld,
@@ -444,6 +449,53 @@ describe("Hộp tệp AI — báo giá NCC (integration)", () => {
     const onlyExisting = quotePayload(pvc, { lines: [quotePayload(pvc).lines[0]] });
     expect(await commitPriceQuote(id, onlyExisting)).toMatchObject({ ok: true, committed: true, createdItemIds: [] });
     expect(await quotes(w)).toHaveLength(1);
+  });
+
+  it("gợi ý thuế suất: báo giá Hộp tệp AI gần nhất của NCC, chỉ khi có trong bàn giao; dòng sửa sau khi ghi thì đánh dấu", async () => {
+    const first = await extractedQuote(w);
+    expect((await reviewOf(first)).lastVat).toBeNull(); // NCC chưa có báo giá Hộp tệp AI nào
+    const res = await commitPriceQuote(first, quotePayload(pvc));
+    expect(res).toMatchObject({ ok: true, committed: true });
+    if (!res.ok || !res.committed) return;
+
+    // Dòng ghi sau cùng của tệp trước: «Đầu bịt ren ĐK 21», giá in 756, CK 18 %, VAT 8 % → lưu 574.
+    const next = await extractedQuote(w);
+    const fromFirst = {
+      inboxItemId: first, printedPrice: 756, discount: 18, vat: { included: true, rate: 8 }, effectiveFrom: DATE, edited: false, priceChanged: false,
+    } as const;
+    // Vừa ghi: createdAt = updatedAt (cùng một lần ghi) — nguồn tin được, trang hiện nút một chạm.
+    expect((await reviewOf(next)).lastVat).toEqual(fromFirst);
+    expect(vatSuggestion(fromFirst, DATE, DATE)).toMatchObject({ kind: "offer", rate: 8 });
+
+    const at = new Date("2026-12-01T00:00:00Z");
+    // Dòng Hộp tệp AI mới hơn đã xóa và dòng tự tạo từ phiếu ngày mới hơn: bỏ qua.
+    await prisma.supplierPriceQuote.create({
+      data: { supplierId: w.s1, itemId: pvc, unitPrice: 1, effectiveFrom: at, note: `Hộp tệp AI #${first}: X — giá in 1, CK 0%, đã gồm VAT 10%`, deletedAt: new Date() },
+    });
+    await prisma.supplierPriceQuote.create({ data: { supplierId: w.s1, itemId: pvc, unitPrice: 2, effectiveFrom: at, note: "Tự tạo từ phiếu ngày #5" } });
+    expect((await reviewOf(next)).lastVat).toEqual(fromFirst);
+
+    // Ghi chú giả nhập tay (không có trong bàn giao của tệp nào) mới hơn: không gợi ý, không lùi về dòng cũ.
+    const forged = await prisma.supplierPriceQuote.create({
+      data: { supplierId: w.s1, itemId: pvc, unitPrice: 3, effectiveFrom: at, note: `Hộp tệp AI #${first}: Đầu bịt ren ĐK 21 — giá in 756, CK 18%, đã gồm VAT 0%` },
+    });
+    expect((await reviewOf(next)).lastVat).toBeNull();
+    await prisma.supplierPriceQuote.update({ where: { id: forged.id }, data: { deletedAt: new Date() } });
+
+    // Sửa ghi chú dòng nguồn thật ở trang Báo giá cho khớp giá lưu (VAT 0 %, giá in = 574): giá vẫn khớp ghi chú, nhưng
+    // dòng đã sửa sau khi ghi → `edited`, trang chỉ hiện chữ, không nút.
+    const source = res.quoteIds[3];
+    const sourceRow = await prisma.supplierPriceQuote.findUniqueOrThrow({ where: { id: source } });
+    as(OWNER);
+    const rewritten = `Hộp tệp AI #${first}: Đầu bịt ren ĐK 21 — giá in 574, CK 0%, đã gồm VAT 0%`;
+    await updatePriceQuote(source, { supplierId: w.s1, itemId: sourceRow.itemId, unitPrice: 574, effectiveFrom: DATE, note: rewritten });
+    const afterNoteEdit = (await reviewOf(next)).lastVat;
+    expect(afterNoteEdit).toEqual({ ...fromFirst, printedPrice: 574, discount: 0, vat: { included: true, rate: 0 }, edited: true });
+    expect(vatSuggestion(afterNoteEdit, DATE, DATE)).toMatchObject({ kind: "info" });
+
+    // Sửa giá dòng nguồn mà giữ ghi chú gốc: vừa `edited` vừa `priceChanged`.
+    await updatePriceQuote(source, { supplierId: w.s1, itemId: sourceRow.itemId, unitPrice: 562, effectiveFrom: DATE, note: sourceRow.note ?? undefined });
+    expect((await reviewOf(next)).lastVat).toEqual({ ...fromFirst, edited: true, priceChanged: true });
   });
 
   it("không ghi giá nào: giữ dạng chỉ tóm tắt", async () => {
