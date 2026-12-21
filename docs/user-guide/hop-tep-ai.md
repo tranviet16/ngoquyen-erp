@@ -207,7 +207,24 @@ Trên trang duyệt:
 
 - **Ngày hiệu lực:** điền sẵn ngày của báo giá, sửa được; bắt buộc. Ngày ở tương lai hoặc cách hôm nay hơn một năm có cảnh báo.
 - **Giá in trên báo giá:** chọn **Giá in đã gồm VAT** (rồi chọn thuế suất **0 / 5 / 8 / 10 %** — điền sẵn chỉ khi báo giá in thuế suất) hoặc **Giá in chưa gồm VAT**. Hệ thống chọn sẵn theo câu VAT in trên báo giá; báo giá không ghi rõ thì phải chọn. Đổi lựa chọn thì giá ghi của mọi dòng tính lại.
-- **Từng dòng:** tick ở cột đầu (tick sẵn) để ghi; bỏ tick để không ghi dòng đó. Cột **Giá ghi (trước VAT)** tính sẵn theo công thức trên, gõ đè được (đồng nguyên, kiểu Việt Nam: 72.242); bấm **Theo giá tính** để bỏ số đã gõ.
+  - Phiếu ghi "đã gồm VAT" mà không in thuế suất: dưới lựa chọn có **băng vàng** "Báo giá không in thuế suất — chọn thuế suất để ra giá ghi", và nếu NCC này đã có báo giá ghi từ Hộp tệp AI thì kèm nút **Lần trước với NCC này: 8% (tệp #4, báo giá 23/11/2026)** — bấm một lần là chọn thuế suất đó. Hệ thống không bao giờ tự chọn; chọn xong thì băng biến mất.
+  - Nút chỉ hiện khi dòng giá gần nhất của NCC thật sự được ghi từ tệp đó (có trong phần đã chuyển của tệp), **chưa sửa lần nào** sau khi ghi và giá lưu còn đúng bằng giá tính từ ghi chú. Dòng đó đã sửa ở trang Báo giá (sửa giá, ghi chú hay ngày — kể cả đổi ngày chứng từ), hoặc lúc duyệt đã gõ tay / chọn giá theo thành tiền, thì chỉ hiện chữ **"… kiểm lại thuế suất"**, không có nút. Dòng giá gần nhất không ghi từ Hộp tệp AI (nhập tay, ghi chú chép lại) hoặc lần trước "chưa gồm VAT" thì không hiện gì.
+  - Lần trước là **8 %** mà ngày hiệu lực **sau 31/12/2026** (mức giảm còn 8 % chỉ áp dụng đến hết ngày đó): chỉ hiện chữ nhắc **hỏi lại NCC thuế suất**, không có nút; vẫn tự chọn 8 % trong danh sách được.
+- **Từng dòng:** tick ở cột đầu (tick sẵn) để ghi; bỏ tick để không ghi dòng đó.
+- **Cột Giá sau CK (như in):** ĐG × (1 − %CK), chưa trừ VAT — để so với giấy. Dưới số là **trạng thái đối chiếu** (bằng chữ): hệ thống tính SL × ĐG × (1 − CK) và so với **thành tiền sau chiết khấu in** (không in thì với **thành tiền in**):
+  - **Khớp** — hai bên ra cùng đơn giá sau CK (lệch không quá 1 đồng, hoặc nửa đồng mỗi đơn vị khi NCC làm tròn đơn giá trước khi nhân). Phiếu chỉ in cột "Thành tiền" mà cột đó đã trừ CK cũng được nhận ra là Khớp;
+  - **Khớp ĐG — %CK chưa đối chiếu** — thành tiền in khớp SL × ĐG, nhưng có %CK mà không có số nào để kiểm %CK;
+  - **Không đối chiếu được: <lý do>** — thiếu số để so (không in SL, không in thành tiền, SL quá 6 chữ số thập phân…);
+  - **Lệch** — số in không khớp. Thường là máy đọc chép nhầm một số, hoặc NCC làm tròn thành tiền tới trăm / nghìn.
+
+  Phép so bắt được hầu hết lỗi chép số nhưng không phải mọi lỗi lệch 1 đồng ở đơn giá: khi SL rất nhỏ (như SL 1), hoặc %CK từ 50 % trở lên, sai 1 đồng vẫn nằm trong dung sai làm tròn.
+- **Cột Giá ghi (trước VAT):** tính sẵn theo công thức trên cho dòng **Khớp**, **Khớp ĐG** và **Không đối chiếu được** (như trước). Chưa chọn VAT thì ô ghi "chọn VAT". Dòng **Lệch** để **trống** (ô ghi "chọn giá", lỗi đỏ "số in lệch — chọn giá"), dưới ô hiện **Tính X ≠ in Y** và hai nút:
+  - **Theo ĐG × CK: …** — giá tính từ đơn giá in như dòng khớp;
+  - **Theo thành tiền sau CK in ÷ SL: …** (hoặc **Theo thành tiền in × (1 − CK) ÷ SL: …** khi phiếu chỉ in thành tiền) — giá suy ra từ thành tiền in.
+
+  Số đầu trên nút là **số như in** (chưa trừ VAT) để so với giấy; đã chọn thuế suất thì nút ghi thêm **"→ ghi 72.016"** — giá trước VAT sẽ lưu. Cả hai nút đều quy về giá trước VAT và đổi theo khi đổi thuế suất. Bấm lại nút kia để đổi.
+- **Gõ đè giá:** gõ được ở mọi dòng (đồng nguyên, kiểu Việt Nam: 72.242). Giá gõ tay **thắng** mọi giá tính, **không đổi theo VAT**, và phải là **giá trước VAT** — đừng gõ số như in khi giá in đã gồm VAT. Bấm **Theo giá tính** để bỏ số đã gõ.
+- **Tổng:** dưới các cảnh báo có một dòng so tổng sau chiết khấu các dòng với **TỔNG CỘNG** in: khớp (chữ xám), khác (chữ vàng), hoặc "Chưa so được với tổng in: dòng …" khi có dòng không tính được (kể tên tối đa 10 dòng). Dòng có thành tiền sau CK in, hoặc chỉ in cột "Thành tiền" đã trừ CK mà hiện **Khớp**, thì cộng đúng số in của dòng; dòng khác cộng SL × ĐG × (1 − CK). Dòng tổng chỉ để báo, không đổi trạng thái của dòng nào.
 - **Vật tư:** hệ thống tìm vật tư trong danh mục có **tên giống tên in** (không phân biệt hoa thường, dấu, dấu câu, khoảng trắng):
   - đúng một vật tư giống tên **và** cùng ĐVT ("m³" = "m3" = "khối", "Cái" = "cái") → chọn sẵn vật tư đó;
   - có vật tư giống tên mà không chọn sẵn được (khác ĐVT, hoặc nhiều vật tư) → dòng **để trống**, dưới ô có nút **Giống tên: …** để chọn nhanh; bạn chọn một vật tư (nút hoặc ô tìm kiếm) hoặc tự tick **Tạo vật tư mới** — dòng này không bao giờ tự tạo vật tư mới;
@@ -215,7 +232,7 @@ Trên trang duyệt:
 
   Ô **Tạo vật tư mới cho dòng chưa chọn** ở đầu cột Vật tư tick một lần cho mọi dòng đang để trống; bỏ tick thì mọi dòng đang tạo mới về để trống. Chỉ dòng tick **Tạo vật tư mới** mới tạo vật tư: vật tư mới là loại vật liệu, mã tự cấp **VTBG-0001, VTBG-0002…**, xem và sửa ở **Danh mục → Vật tư**. Hai dòng tạo cùng một vật tư (trùng tên và ĐVT), hay hai dòng gán cùng một vật tư, bị chặn — mỗi vật tư một giá.
 - **ĐVT khác:** vật tư có sẵn mà ĐVT khác ĐVT in (ví dụ báo giá theo kg, danh mục theo tấn) thì giá ghi là giá theo **ĐVT danh mục**: đổi số ở cột Giá ghi (ví dụ giá kg × 1.000) rồi tick **Đã đổi giá ghi về giá theo «tấn»**. Chưa tick thì không ghi được (server cũng kiểm lại). Đổi vật tư thì phải tick lại.
-- **Cảnh báo màu vàng** (không chặn): SL × ĐG khác thành tiền in; SL × ĐG × (1 − CK) khác thành tiền sau chiết khấu in; tổng sau chiết khấu các dòng khác tổng in; MST in khác MST của NCC đã chọn; số in không đọc được; dòng tạo mới mà danh mục đã có vật tư giống tên. **Lỗi màu đỏ** (chặn ghi): chưa có giá ghi, giá không phải đồng nguyên, chưa chọn vật tư, ĐVT khác chưa tick, vật tư mới thiếu tên / ĐVT.
+- **Cảnh báo màu vàng** (không chặn): SL × ĐG khác thành tiền in (khi dòng còn có thành tiền sau chiết khấu để đối chiếu); MST in khác MST của NCC đã chọn; số in không đọc được; dòng tạo mới mà danh mục đã có vật tư giống tên. SL × ĐG × (1 − CK) khác thành tiền sau chiết khấu in giờ là trạng thái **Lệch** của dòng, không còn là cảnh báo. **Lỗi màu đỏ** (chặn ghi): **số in lệch — chọn giá**, chưa có giá ghi, giá không phải đồng nguyên, chưa chọn vật tư, ĐVT khác chưa tick, vật tư mới thiếu tên / ĐVT.
 - **NCC đã bị xóa** khỏi danh mục sau khi xác nhận: trang không hiện bảng duyệt mà báo rõ; giữ tệp dạng chỉ tóm tắt, hoặc bỏ tệp rồi tải lên lại với NCC đúng.
 
 Bấm **Ghi vào Báo giá**. Module **Vật tư – NCC** phải đã mở; có dòng tạo vật tư mới thì module **Dữ liệu nền tảng** cũng phải đã mở (chỉ gán vật tư có sẵn thì không cần).

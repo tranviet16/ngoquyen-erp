@@ -3,7 +3,9 @@
  * trình, các dòng giữ số lượng đặt để so với thực nhập. Dùng chung cho:
  *   - lúc ghi báo giá từ Hộp tệp AI (`price-quote-commit.ts`): mỗi dòng chủ giữ lại → một dòng chứng từ;
  *   - script bù chứng từ cho báo giá ghi trước khi có bảng này (`quote-document-backfill.ts`): ghép từng dòng giá đã
- *     ghi với dòng của kết quả đọc qua tên in trong ghi chú "Hộp tệp AI #<id>: <tên in> — giá in …".
+ *     ghi với dòng của kết quả đọc qua tên in trong ghi chú "Hộp tệp AI #<id>: <tên in> — giá in …";
+ *   - trang duyệt báo giá đọc lại thuế suất người duyệt đã chọn ở báo giá trước của NCC từ đuôi ghi chú
+ *     (`quoteNoteVat`) — ghi chú chỉ là manh mối, trang còn kiểm dòng đó có trong bàn giao của tệp.
  *
  * Số lượng đọc như trang duyệt (chữ kiểu Việt Nam đã đổi theo kiểu số của tài liệu, `parseQuoteLine`); không đọc
  * được, âm, quá lớn hoặc quá 3 chữ số thập phân (cột Decimal(18, 3)) → null ("không đọc được SL").
@@ -12,8 +14,9 @@
  */
 
 import type { Prisma } from "@prisma/client";
+import { parseNumberText } from "@/lib/du-an/dt-hd-tt/invoice-pdf/parse-vn-number";
 import { INBOX_NOTE_PREFIX } from "./delivery-duplicates";
-import { parseQuoteLine, type QuoteDraftLine } from "./price-quote-draft";
+import { parseQuoteLine, QUOTE_VAT_RATES, type QuoteDraftLine, type QuoteVatChoice, type QuoteVatRate } from "./price-quote-draft";
 
 /** Tên in tối đa trong ghi chú báo giá (ghi chú còn chỗ cho giá in, CK, VAT). */
 export const MAX_NOTE_NAME = 150;
@@ -87,6 +90,59 @@ export function printedNameOfQuoteNote(note: string | null, inboxItemId: number)
   if (!note?.startsWith(prefix)) return null;
   const end = note.lastIndexOf(NOTE_NAME_END);
   return end <= prefix.length ? null : note.slice(prefix.length, end);
+}
+
+/** Đuôi ghi chú Hộp tệp AI: số tệp, giá in và %CK đọc lại (null khi ghi chú giữ chữ gốc / "—"), cách tính VAT. */
+export interface QuoteNoteVat {
+  inboxItemId: number;
+  printedPrice: number | null;
+  discount: number | null;
+  vat: QuoteVatChoice;
+}
+
+/** Id lớn nhất của cột int4 (tra `ai_inbox_files` bằng số lớn hơn thì Prisma ném lỗi). */
+const MAX_INT4 = 2_147_483_647;
+/**
+ * Ghi chú dài nhất còn đọc: `quoteNote` viết tối đa khoảng 250 ký tự (tên in cắt còn `MAX_NOTE_NAME`). Ghi chú gõ tay ở
+ * trang Báo giá không giới hạn độ dài, mà `NOTE_TAIL` có hai nhóm `.+` dò ngược theo bình phương độ dài — ghi chú vài
+ * MB làm treo server mỗi lần mở trang duyệt của NCC đó. Dài hơn ngưỡng → không phải ghi chú `quoteNote` viết.
+ */
+const MAX_NOTE_LENGTH = 400;
+/** Ngay sau `INBOX_NOTE_PREFIX`: số tệp rồi ": ". */
+const NOTE_ITEM_ID = /^(\d+): /;
+/** Phần sau tên in: giá in, %CK, cách tính VAT — đúng như `quoteNote` viết, neo cuối chuỗi. */
+const NOTE_TAIL = /^(.+), CK (.+)%, (?:đã gồm VAT (\d{1,2})%|chưa gồm VAT)$/;
+
+/** Số trong ghi chú (viết bằng `formatPlain`, kiểu Việt Nam); null khi là chữ gốc, "—" hoặc âm. */
+function noteNumber(raw: string): number | null {
+  const n = parseNumberText(raw, "vn");
+  return n !== null && Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+/**
+ * Đọc lại đuôi ghi chú do `quoteNote` viết: "Hộp tệp AI #<id>: <tên in> — giá in <P>, CK <d>%, đã gồm VAT <N>%" hoặc
+ * "…, chưa gồm VAT". Chỉ đọc phần sau " — giá in " cuối cùng (tên in có thể tự chứa chuỗi đó). null khi ghi chú không
+ * đúng dạng, dài quá `MAX_NOTE_LENGTH`, thuế suất ngoài 0 / 5 / 8 / 10 % hoặc số tệp không phải id hợp lệ.
+ */
+export function quoteNoteVat(note: string | null): QuoteNoteVat | null {
+  if (!note || note.length > MAX_NOTE_LENGTH) return null;
+  const s = note.trimEnd();
+  if (!s.startsWith(INBOX_NOTE_PREFIX)) return null;
+  const head = NOTE_ITEM_ID.exec(s.slice(INBOX_NOTE_PREFIX.length));
+  if (!head) return null;
+  const inboxItemId = Number(head[1]);
+  if (!Number.isSafeInteger(inboxItemId) || inboxItemId < 1 || inboxItemId > MAX_INT4) return null;
+  const end = s.lastIndexOf(NOTE_NAME_END);
+  if (end <= INBOX_NOTE_PREFIX.length + head[0].length) return null;
+  const tail = NOTE_TAIL.exec(s.slice(end + NOTE_NAME_END.length));
+  if (!tail) return null;
+  let vat: QuoteVatChoice = { included: false };
+  if (tail[3] !== undefined) {
+    const rate = Number(tail[3]);
+    if (!(QUOTE_VAT_RATES as readonly number[]).includes(rate)) return null;
+    vat = { included: true, rate: rate as QuoteVatRate };
+  }
+  return { inboxItemId, printedPrice: noteNumber(tail[1]), discount: noteNumber(tail[2]), vat };
 }
 
 export type QuoteLineMatch = { ok: true; lineIndexes: number[] } | { ok: false; reason: string };

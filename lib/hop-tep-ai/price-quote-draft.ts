@@ -3,8 +3,10 @@
  *   - kiểu số của cả tài liệu chọn theo các dòng (`chooseNumberStyle`); ô số đổi sang chữ kiểu Việt Nam
  *     (`toVnNumberText`) — báo giá Excel thường viết kiểu Anh ("95,148", "18.0");
  *   - mỗi dòng: SL, đơn giá in, %CK (không in = 0), thành tiền in trước / sau chiết khấu;
- *   - kiểm số học, chỉ cảnh báo: SL × ĐG ≈ thành tiền in; SL × ĐG × (1 − CK) ≈ thành tiền sau CK in; tổng sau CK của
- *     các dòng ≈ tổng in;
+ *   - đối chiếu từng dòng (`quoteLineCheck`, số nguyên lớn ở `price-quote-verify.ts`): SL × ĐG × (1 − CK) so với
+ *     thành tiền sau CK in (không in thì với thành tiền in) — Khớp / Khớp ĐG (%CK chưa đối chiếu) / Không đối chiếu được /
+ *     Lệch. Khớp mới tự điền giá ghi; dòng Lệch chặn ghi cho tới khi người duyệt chọn giá theo ĐG × CK hoặc theo thành
+ *     tiền in ÷ SL (`priceBasis`), hoặc gõ giá. Tổng sau CK của các dòng so với tổng in (`quoteTotalCheck`) chỉ để báo;
  *   - giá ghi vào Báo giá là giá TRƯỚC VAT, sau chiết khấu: ĐG in × (1 − CK%) ÷ (1 + VAT%) khi giá in đã gồm VAT,
  *     ĐG in × (1 − CK%) khi chưa gồm; làm tròn nửa lên tới đồng, tính bằng số nguyên lớn (không lệch vì số thực).
  *     Phiếu ngày lưu giá trước VAT và trang Báo giá tự điền giá cho phiếu, nên giá đã gồm VAT sẽ bị tính thuế hai lần;
@@ -25,6 +27,13 @@ import { formatPlain, parseSlipDate, unitKey, unitMismatch, type CatalogItem } f
 import { MAX_PRICE_QUOTE_LINES } from "./extract/price-quote-extract-schema";
 import type { PriceQuoteExtractLine, PriceQuoteExtraction } from "./extract/price-quote-extract-schema";
 import { chooseNumberStyle, numberStyleWarning, toVnNumberText, unreadableCount, type NumberStyle, type NumberStyleScore } from "./number-style";
+import {
+  checkQuoteNumbers, MAX_CHECK_NUMBER, preVatUnitPrice, QUANTITY_DECIMALS, quoteAmountMatches, usableCheckNumber, usableQuantity,
+  type QuoteLineCheck,
+} from "./price-quote-verify";
+
+export { preVatUnitPrice };
+export type { QuoteLineCheck };
 
 /** Thuế suất VAT chủ chọn được khi giá in đã gồm VAT. */
 export const QUOTE_VAT_RATES = [0, 5, 8, 10] as const;
@@ -63,7 +72,17 @@ export interface QuoteDraftLine {
   unitConfirmed: boolean;
   /** Giá ghi người duyệt gõ (kiểu Việt Nam); null = theo giá tính từ giá in, %CK và VAT. */
   priceEdit: string | null;
+  /**
+   * Dòng Lệch: người duyệt chọn giá theo ĐG × CK (`list`) hay theo thành tiền in ÷ SL (`amount`); null = chưa chọn
+   * (dòng Lệch để trống giá ghi). Chỉ ở trình duyệt, không gửi lên; dòng không Lệch bỏ qua giá trị này.
+   */
+  priceBasis: QuotePriceBasis | null;
 }
+
+/** Cơ sở giá ghi của một dòng Lệch. */
+export type QuotePriceBasis = "list" | "amount";
+/** Lỗi chặn ghi của dòng Lệch khi chưa chọn cơ sở giá và chưa gõ giá. */
+export const QUOTE_MISMATCH_PROBLEM = "số in lệch — chọn giá";
 
 export interface PriceQuoteDraft {
   /** Ngày hiệu lực mặc định (ISO) = ngày báo giá; null khi không in hoặc không hiểu. */
@@ -178,27 +197,6 @@ export function parseQuoteDate(raw: string | null): string | null | "invalid" {
   return m ? parseSlipDate(`${m[1]}/${m[2]}/${m[3]}`) : "invalid";
 }
 
-// Hằng số nguyên lớn dựng bằng BigInt() — tsconfig nhắm ES2017, không dùng được literal `1n`.
-const SCALE = BigInt(1_000_000);
-const HUNDRED = BigInt(100);
-const TWO = BigInt(2);
-
-/** Số không âm (tối đa 6 chữ số thập phân) → số nguyên lớn nhân 10^6. */
-function scaled(n: number): bigint {
-  const [int, frac = ""] = n.toFixed(6).split(".");
-  return BigInt(int) * SCALE + BigInt(frac.padEnd(6, "0"));
-}
-
-/**
- * Giá trước VAT, sau chiết khấu, làm tròn nửa lên tới đồng: `price × (100 − discount) ÷ (100 + VAT)` (VAT = 0 khi giá
- * in chưa gồm VAT). `price` ≥ 0, `discount` trong 0–100.
- */
-export function preVatUnitPrice(price: number, discountPercent: number, vat: QuoteVatChoice): number {
-  const num = scaled(price) * (HUNDRED * SCALE - scaled(discountPercent));
-  const den = SCALE * (HUNDRED * SCALE + scaled(vat.included ? vat.rate : 0));
-  return Number((TWO * num + den) / (TWO * den));
-}
-
 /** Giá tính từ giá in, %CK và VAT đã chọn; null khi chưa chọn VAT hoặc thiếu / không đọc được số. */
 export function computedQuotePrice(l: LineCells, vat: QuoteVatChoice | null): number | null {
   if (!vat) return null;
@@ -208,11 +206,52 @@ export function computedQuotePrice(l: LineCells, vat: QuoteVatChoice | null): nu
   return preVatUnitPrice(p.price, discount, vat);
 }
 
+/**
+ * Trạng thái đối chiếu của một dòng (`checkQuoteNumbers`), kèm lý do khi thiếu số để so: giá in, %CK, SL không dùng
+ * được. Thành tiền không dùng được (NaN, âm, quá lớn) coi như không in — cảnh báo "không đọc được …" vẫn hiện.
+ */
+export function quoteLineCheck(l: LineCells): QuoteLineCheck {
+  const p = parseQuoteLine(l);
+  const unverifiable = (reason: string): QuoteLineCheck => ({ status: "unverifiable", reason });
+  if (!usableCheckNumber(p.price)) return unverifiable("không đọc được giá in");
+  const discount = discountOf(p);
+  if (discount === null) return unverifiable("%CK không dùng được");
+  if (p.qty === null) return unverifiable("không in SL");
+  if (Number.isNaN(p.qty) || p.qty >= MAX_CHECK_NUMBER) return unverifiable("không đọc được SL");
+  if (p.qty <= 0) return unverifiable("SL phải > 0");
+  if (!usableQuantity(p.qty)) return unverifiable(`SL quá ${QUANTITY_DECIMALS} chữ số thập phân`);
+  return checkQuoteNumbers({ qty: p.qty, price: p.price, discount, amount: p.amount, amountAfter: p.amountAfter });
+}
+
+/**
+ * Giá theo thành tiền in của dòng Lệch: thành tiền × (1 − CK của thành tiền) ÷ SL ÷ (1 + VAT%), chia VAT trước khi làm
+ * tròn. null khi dòng không Lệch hoặc giá quá lớn.
+ */
+export function amountBasisPrice(l: LineCells, vat: QuoteVatChoice): number | null {
+  const check = quoteLineCheck(l);
+  const qty = parseQuoteLine(l).qty;
+  if (check.status !== "mismatch" || qty === null) return null;
+  const price = preVatUnitPrice(check.printed, check.amountDiscount, vat, qty);
+  return price === null || price >= MAX_QUOTE_PRICE ? null : price;
+}
+
+/**
+ * Giá ghi tính sẵn của dòng: chưa chọn VAT → null. Dòng Lệch: theo cơ sở người duyệt chọn (`list` = ĐG × CK, `amount`
+ * = thành tiền in ÷ SL), chưa chọn → null. Dòng khác: giá tính từ giá in, %CK và VAT (bỏ qua `priceBasis`).
+ */
+export function quoteLinePrice(l: QuoteDraftLine, vat: QuoteVatChoice | null): number | null {
+  if (!vat) return null;
+  if (quoteLineCheck(l).status !== "mismatch") return computedQuotePrice(l, vat);
+  if (l.priceBasis === "list") return computedQuotePrice(l, vat);
+  if (l.priceBasis === "amount") return amountBasisPrice(l, vat);
+  return null;
+}
+
 /** Chữ của ô giá ghi: giá người duyệt gõ, không thì giá tính (kiểu Việt Nam); "" khi chưa tính được. */
 export function quotePriceText(l: QuoteDraftLine, vat: QuoteVatChoice | null): string {
   if (l.priceEdit !== null) return l.priceEdit;
-  const computed = computedQuotePrice(l, vat);
-  return computed === null ? "" : formatPlain(computed);
+  const price = quoteLinePrice(l, vat);
+  return price === null ? "" : formatPlain(price);
 }
 
 /** Giá ghi đọc được (đồng nguyên, ≥ 0); null khi trống hoặc không hợp lệ. */
@@ -234,7 +273,9 @@ export function quoteLineProblems(l: QuoteDraftLine, vat: QuoteVatChoice | null,
   const problems: string[] = [];
   const text = quotePriceText(l, vat);
   const price = parseNumberText(text, "vn", MONEY);
-  if (price === null) {
+  // Dòng Lệch chưa chọn giá: báo ngay cả khi chưa chọn VAT (người duyệt cần biết dòng nào phải chọn).
+  if (l.priceEdit === null && l.priceBasis === null && quoteLineCheck(l).status === "mismatch") problems.push(QUOTE_MISMATCH_PROBLEM);
+  else if (price === null) {
     if (vat || l.priceEdit !== null) problems.push("chưa có giá ghi");
   } else if (Number.isNaN(price)) problems.push(`không đọc được giá ghi «${text}»`);
   else if (price < 0) problems.push("giá ghi phải ≥ 0");
@@ -254,7 +295,11 @@ export function quoteLineProblems(l: QuoteDraftLine, vat: QuoteVatChoice | null,
   return problems;
 }
 
-/** Cảnh báo không chặn của một dòng: số in không đọc được, %CK ngoài 0–100, sai lệch số học. */
+/**
+ * Cảnh báo không chặn của một dòng: số in không đọc được, %CK ngoài 0–100, SL × ĐG lệch thành tiền in khi đã có
+ * thành tiền sau CK để đối chiếu (không có thì phép so này chính là trạng thái của dòng). Lệch sau CK là trạng thái
+ * Lệch, không cảnh báo lặp. Chạy mỗi lần render dòng: không ném lỗi với bất kỳ số nào.
+ */
 export function quoteLineWarnings(l: QuoteDraftLine): string[] {
   const p = parseQuoteLine(l);
   const warnings: string[] = [];
@@ -264,25 +309,37 @@ export function quoteLineWarnings(l: QuoteDraftLine): string[] {
   ];
   for (const [value, label, text] of cells) if (value !== null && Number.isNaN(value)) warnings.push(`không đọc được ${label} «${text}»`);
   if (ok(p.discount) && discountOf(p) === null) warnings.push(`%CK «${l.discountText}» ngoài 0–100`);
-  const check = arithmetic(p);
-  if (check.gross) warnings.push(`SL × ĐG = ${formatPlain(check.gross[0])}, khác thành tiền in ${formatPlain(check.gross[1])}`);
-  if (check.net) warnings.push(`SL × ĐG × (1 − CK) = ${formatPlain(check.net[0])}, khác thành tiền sau CK in ${formatPlain(check.net[1])}`);
+  if (usableCheckNumber(p.amountAfter) && usableCheckNumber(p.qty) && usableCheckNumber(p.price) && usableCheckNumber(p.amount)
+    && quoteAmountMatches(p.qty, p.price, 0, p.amount) === false) {
+    warnings.push(`SL × ĐG = ${formatPlain(p.qty * p.price)}, khác thành tiền in ${formatPlain(p.amount)}`);
+  }
   return warnings;
 }
 
-/** Tổng sau chiết khấu của các dòng (số in, không thì SL × ĐG × (1 − CK)) so với tổng in; null khi khớp hoặc không so được. */
-export function quoteTotalWarning(lines: readonly QuoteDraftLine[], printedTotal: number | null): string | null {
+/**
+ * Tổng sau chiết khấu của các dòng (thành tiền sau CK in; dòng chỉ in cột "Thành tiền" đã trừ CK — Khớp qua cột đó —
+ * cộng số in đó; còn lại SL × ĐG × (1 − CK)) so với tổng in, dung sai 1 đồng mỗi dòng. `sum` đã làm tròn tới đồng. `unknown`: các dòng (từ 1) không tính được; null khi không in tổng hoặc
+ * không có dòng. Chỉ để báo — không đổi trạng thái của dòng nào.
+ */
+export type QuoteTotalCheck = { status: "match" | "mismatch"; sum: number; printed: number } | { status: "unknown"; missingLines: number[] };
+
+export function quoteTotalCheck(lines: readonly QuoteDraftLine[], printedTotal: number | null): QuoteTotalCheck | null {
   if (printedTotal === null || lines.length === 0) return null;
   let sum = 0;
+  const missingLines: number[] = [];
   for (const l of lines) {
     const p = parseQuoteLine(l);
     const discount = discountOf(p);
+    const check = quoteLineCheck(l);
     if (ok(p.amountAfter)) sum += p.amountAfter;
+    // NCC làm tròn đơn giá sau CK rồi mới nhân SL: dòng hiện "Khớp" thì tổng cũng phải cộng đúng số in của dòng đó.
+    else if (check.status === "match" && check.against === "after" && ok(p.amount)) sum += p.amount;
     else if (ok(p.qty) && ok(p.price) && discount !== null) sum += p.qty * p.price * (1 - discount / 100);
-    else return null;
+    else missingLines.push(l.index + 1);
   }
-  if (Math.abs(sum - printedTotal) <= ROUNDING_TOLERANCE * lines.length) return null;
-  return `Tổng sau chiết khấu các dòng ${formatPlain(Math.round(sum))} khác tổng in ${formatPlain(printedTotal)}`;
+  if (missingLines.length > 0) return { status: "unknown", missingLines };
+  const status = Math.abs(sum - printedTotal) <= ROUNDING_TOLERANCE * lines.length ? "match" : "mismatch";
+  return { status, sum: Math.round(sum), printed: printedTotal };
 }
 
 /** Số dòng (theo kết quả đọc, từ 1) của các nhóm có cùng khóa, từ hai dòng trở lên. */
@@ -346,7 +403,7 @@ export function buildPriceQuoteDraft(x: PriceQuoteExtraction, items: readonly Ca
         : candidates.length > 0 ? { mode: "existing", itemId: null } : { mode: "new", name, unit };
       return {
         index, include: true, printedName: name, printedUnit: unit, ...lineCells(l, style), note: (l.note ?? "").trim(),
-        item, candidates, unitConfirmed: false, priceEdit: null,
+        item, candidates, unitConfirmed: false, priceEdit: null, priceBasis: null,
       };
     }),
     warnings,

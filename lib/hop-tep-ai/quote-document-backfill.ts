@@ -27,7 +27,8 @@ import {
 export const BACKFILL_DOCUMENT_NOTE = "Bù chứng từ cho báo giá ghi trước khi lưu số lượng đặt";
 
 const id = z.number().int().positive();
-const handoffSchema = z.object({
+/** Hình bàn giao báo giá đã ghi (`ai_inbox_files.handoff` khi `handoffKind` = "price_quotes"). */
+export const handoffSchema = z.object({
   kind: z.literal("price_quotes"),
   supplierId: id,
   quoteIds: z.array(id).min(1),
