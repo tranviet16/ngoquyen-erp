@@ -449,23 +449,59 @@ Kiểm sau đợt 11 và 12 (đăng nhập, trên production):
 
 Kiểm sau đợt 9 và 10 không ghi lại ở đây.
 
+## Đợt 13 — 22/12/2026 01:02, `fff275d`
+
+Từ 01:02 ngày 22/12, production chạy `ngoquyen-erp-vietpc:fff275d` (image `4278f40c80ff`). Đợt này có #88. Kế hoạch ở `plans/261221-0932-hop-tep-ai-quote-net-price-verify/`, hướng dẫn ở §4e của `docs/user-guide/hop-tep-ai.md`.
+
+#88 làm những việc sau trên trang duyệt báo giá NCC:
+- **Đối chiếu từng dòng.** Cột Giá sau CK có trạng thái đối chiếu: hệ thống tính SL × ĐG × (1 − CK) và so với thành tiền sau CK in (không in thì với thành tiền in). Dòng khớp được điền giá như trước. Dòng **Lệch** để trống giá và chặn ghi, cho tới khi chủ chọn giá theo ĐG in, giá suy từ thành tiền in, hoặc gõ tay.
+- **Tổng.** Một dòng so tổng sau CK của các dòng với TỔNG CỘNG in, và kể tên tối đa 10 dòng chưa tính được. Dòng này chỉ để báo.
+- **Gợi ý thuế suất.** Phiếu ghi "đã gồm VAT" mà không in thuế suất thì hiện nút chọn thuế suất của lần báo giá trước với cùng NCC. Nút chỉ hiện khi dòng nguồn do Hộp tệp AI ghi và chưa sửa lần nào; trường hợp khác chỉ hiện chữ.
+
+Không có migration, không đổi env. So với `cce3a6b`, schema, migration, package và tệp Docker không đổi, nên không chạy lại `npm ci`.
+
+Các bước:
+
+1. **Kiểm trước** (chỉ đọc).
+   - CI của #88 xanh. Chủ cho merge, rồi cho phát hành. CI trên `main` ở `fff275d` xanh, kể cả `image-build`. Nội dung `fff275d` trùng với commit cuối của #88.
+   - Production chạy `cce3a6b`, `/api/health` ok. Worker AI `idle`, hàng đợi trống.
+2. **Build** từ worktree build, detached ở `fff275d`, từ 00:58:18 đến 01:01:53.
+3. **Backup:** `erp-prod-20261222-0101.dump`, 7,1 MB, SHA-256 bắt đầu bằng `5C112CD08336115E`. Bản ngoài máy đã chép và kiểm. Uploads 13 tệp, `UPLOADS OK`.
+4. **Migrate:** `migrate status` báo "Database schema is up to date".
+5. **Thay container** lúc 01:02:23. `/api/health` ok lúc 01:02:37.
+
+Các bước chạy bằng cùng script như đợt 8 đến 12: đọc `prod.env` một lần với duyệt của chủ, và tự quay về `cce3a6b` nếu thay container hay kiểm health hỏng.
+
+Kiểm sau triển khai:
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Container | `fff275d`, đang chạy, 0 lần khởi động lại; đủ hai mount; chỉ mở `127.0.0.1:3001` |
+| Worker AI | `status.json` ghi nhịp lúc 01:02:46, sau lần thay container; trạng thái `idle`, hàng đợi trống |
+| CSDL | 70/70 migration, 0 lỗi (kiểm chỉ đọc) |
+| HTTP | `/api/health` ok; `/login` 200 trên loopback và qua `vietpc:3001`; `/hop-tep-ai` và `/hop-tep-ai/10` trả 307 khi chưa đăng nhập |
+| Log app | Không có lỗi từ lúc khởi động |
+
+Chưa kiểm: phiên đã đăng nhập và trang duyệt báo giá trên production. Tính năng đã được xem trên CSDL thử, ngoài production.
+
 ## Rollback (chưa cần dùng)
 
 - **App:** chạy lệnh sau từ worktree build: `docker compose -p ngoquyen-prod -f docker/docker-compose.erp-vietpc.yml --env-file <prod env> up -d --no-build`. Chọn `RELEASE_TAG` tùy muốn quay về đâu:
-  - `0c54268` bỏ đợt 12;
-  - `07dcb59` bỏ đợt 11 và 12;
-  - `2e63e66` bỏ đợt 10 đến 12;
-  - `04da819` bỏ đợt 9 đến 12;
-  - `d29ca1c` bỏ đợt 8 đến 12;
-  - `883329c` bỏ đợt 7 đến 12;
-  - `bf36964` bỏ đợt 6 đến 12;
-  - `993500c` bỏ đợt 5 đến 12;
-  - `8260606` bỏ đợt 4 đến 12;
-  - `9f2efd2` bỏ đợt 3 đến 12;
-  - `c954258` bỏ đợt 2 đến 12;
-  - `ff3faa4` bỏ cả mười hai đợt.
+  - `cce3a6b` bỏ đợt 13;
+  - `0c54268` bỏ đợt 12 và 13;
+  - `07dcb59` bỏ đợt 11 đến 13;
+  - `2e63e66` bỏ đợt 10 đến 13;
+  - `04da819` bỏ đợt 9 đến 13;
+  - `d29ca1c` bỏ đợt 8 đến 13;
+  - `883329c` bỏ đợt 7 đến 13;
+  - `bf36964` bỏ đợt 6 đến 13;
+  - `993500c` bỏ đợt 5 đến 13;
+  - `8260606` bỏ đợt 4 đến 13;
+  - `9f2efd2` bỏ đợt 3 đến 13;
+  - `c954258` bỏ đợt 2 đến 13;
+  - `ff3faa4` bỏ cả mười ba đợt.
 
-  Cả mười hai image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
+  Cả mười ba image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
 - **Quay về trước đợt 3:** bản cũ đọc kết quả phiếu giao bằng schema `.strict()`. Vì vậy, tệp đã đọc bằng lời nhắc v2 (có thêm `date`, `subtotal`, `vatRate`, `vatAmount`) sẽ không mở được trang duyệt cho tới khi lên lại `8260606`. Các dòng phiếu và bút toán `thue_hd` đã ghi vẫn là dòng bình thường với bản cũ.
 - **Quay về trước đợt 4:** đây là kết quả đọc code của `8260606`, chưa chạy thử.
   - Bản cũ không biết loại `price_quote`. Tệp đã ở dạng báo giá sẽ hiện nhãn loại trống và không duyệt hay ghi được.
@@ -489,6 +525,7 @@ Kiểm sau đợt 9 và 10 không ghi lại ở đây.
   - Trước đợt 10: nhập tay trùng dòng ghi từ sổ ngân hàng không còn bị hỏi xác nhận.
   - Trước đợt 11: trang đối chiếu lại sập sau khi ghi hay khi xem trước lại trên Chrome mới, và thanh ghi về cuối trang.
   - Trước đợt 12: các thanh `sticky` của trang lại không dính; thanh nổi của trang đối chiếu không bị ảnh hưởng.
+- **Quay về trước đợt 13:** đợt 13 không đổi schema hay dữ liệu, nên chỉ cần quay container về `cce3a6b`. Bản cũ điền giá mà không đối chiếu thành tiền in. Giá đã ghi lúc chạy `fff275d` là dòng `supplier_price_quotes` bình thường, giữ nguyên.
 - **CSDL:** giữ schema.
   - Code cũ bỏ qua hai bảng và cột mới của đợt 1, hai bảng của đợt 5, hai bảng quy tắc của đợt 6 và bốn bảng của đợt 7.
   - Ràng buộc mới của đợt 4 và đợt 6 mỗi đợt chỉ thêm một giá trị. Chỉ dựng lại ràng buộc cũ khi chưa có dòng nào mang giá trị mới (`price_quotes`, `bank_reconciliation`); cách làm ghi ở đầu migration.
@@ -523,6 +560,7 @@ Kiểm sau đợt 9 và 10 không ghi lại ở đây.
     - Chủ nhập giá trị nghiệm thu (lấy hàng) cho 4 cặp NCC × công trình mới chỉ có thanh toán.
     - Chủ kiểm lại 1 UNC; 3 UNC chờ chốt kỳ 26/12 rồi mở lại trang.
     - Báo đội các khoản đã ghi.
+- **Nghiệm thu đợt 13:** chủ mở trang duyệt của một phiếu báo giá thật trên production. Kiểm trạng thái đối chiếu từng dòng, dòng tổng, và nút chọn giá ở dòng **Lệch** nếu có.
 - **Docker Desktop / WSL trên máy production:**
   - Mọi thay đổi `.wslconfig`, cài đặt Docker Desktop hay tắt WSL đều làm production ngừng, nên làm ngoài giờ làm việc.
   - Cân nhắc tắt Resource Saver.
