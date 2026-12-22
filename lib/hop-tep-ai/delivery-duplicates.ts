@@ -1,57 +1,29 @@
 /**
- * Cảnh báo trùng của phiếu giao hàng từ Hộp tệp AI. Mỗi trường hợp có một khóa ổn định để người duyệt tick xác
- * nhận riêng; lúc ghi, danh sách được tính lại dưới khóa NCC và so với các dấu đã tick:
- *   - `row:<id>`: dòng phiếu ngày có sẵn ở **mọi nguồn** (nhập tay, import, hộp tệp) trùng
- *     (NCC, công trình, ngày của dòng, vật tư, số lượng) với một dòng của phiếu đang duyệt;
- *   - `slip:<id>`: mục hộp tệp khác đã ghi phiếu cùng NCC, công trình và số phiếu — **ở bất kỳ ngày nào**, vì
- *     hai ảnh của cùng một phiếu có thể bị đọc ra hai ngày khác nhau;
- *   - `vat:<id>`: khi ghi thuế GTGT, dòng Thuế HĐ (`thue_hd`) chưa xóa của sổ vật tư cùng NCC, công trình, có ngày
- *     trong cùng tháng với ngày của chứng từ (thuế của cùng chứng từ có thể đã được nhập tay).
+ * Nạp dữ liệu và tính cảnh báo trùng của phiếu giao hàng từ Hộp tệp AI. Quy tắc so nằm ở `delivery-duplicate-match.ts`
+ * (thuần, dùng chung với trang duyệt); lúc ghi, danh sách được tính lại dưới khóa NCC và so với các khóa đã tick.
+ *
+ * Phiếu đã ghi đọc từ bàn giao của các tệp khác rồi nối với dòng còn sống trong sổ: phiếu mà mọi dòng đã bị xóa thì
+ * không còn là phiếu trùng. Không đọc số phiếu từ ghi chú của dòng, vì ghi chú sửa được.
  *
  * Không "use server": hàm nhận client (prisma hoặc transaction).
  */
 
-import { Prisma } from "@prisma/client";
+import {
+  matchDeliveryDuplicates, NO_TARGET, statementNos, type DeliveryDuplicate, type LedgerRowForMatch, type RecordedSlipRef, type ReviewedSlip,
+} from "./delivery-duplicate-match";
+import { recordedSlipsOf } from "./delivery-recorded-slips";
+import { compareSlipNumbers } from "./delivery-slip-number";
 import type { InboxTx } from "./handoff-tx";
 
 /** Tiền tố ghi chú của dòng nghiệp vụ đến từ hộp tệp (truy ngược về mục qua `#id`). */
 export const INBOX_NOTE_PREFIX = "Hộp tệp AI #";
 
-export interface DeliveryDuplicate {
-  key: string;
-  kind: "row" | "slip" | "vat";
-  /** Dòng (0-based) của phiếu đang duyệt trùng với dòng có sẵn; rỗng với `slip` và `vat`. */
-  lineIndexes: number[];
-  /** Dòng phiếu ngày có sẵn (`row`), mục hộp tệp đã ghi phiếu (`slip`) hoặc dòng sổ Thuế HĐ (`vat`). */
-  targetId: number;
-  itemId: number | null;
-  qty: string | null;
-  /** Ngày (ISO): của dòng phiếu ngày (`row`), của phiếu đã ghi (`slip`), của dòng Thuế HĐ (`vat`). */
-  date: string | null;
-  /** Tiền thuế của dòng Thuế HĐ (`vat`); null với loại khác. */
-  amount: string | null;
-  /** Nguồn của dòng có sẵn: nhập tay, import, hoặc ghi chú hộp tệp; tên tệp với `slip`; số hóa đơn với `vat`. */
-  source: string;
-}
-
-export interface DuplicateQuery {
-  itemId: number;
-  supplierId: number;
-  projectId: number;
-  slipKey: string | null;
-  /** Mỗi dòng với ngày ghi của nó (ngày nghiệp vụ UTC 00:00). */
-  lines: readonly { itemId: number; qty: number; date: Date }[];
-  /** Ngày của chứng từ khi có ghi thuế GTGT (kiểm Thuế HĐ trong cùng tháng); null khi không ghi thuế. */
-  vatDate: Date | null;
+/** Một phiếu sẽ ghi. `vat`: ngày của chứng từ và số hóa đơn khi có ghi thuế GTGT; null khi không ghi thuế. */
+export interface DuplicateSlipQuery extends ReviewedSlip {
+  vat: { date: string; invoiceNo: string } | null;
 }
 
 type DuplicateClient = Pick<InboxTx, "supplierDeliveryDaily" | "aiInboxFile" | "ledgerTransaction">;
-
-/** Số phiếu để so trùng: bỏ khoảng trắng thừa, không phân biệt hoa thường; rỗng = không có số. */
-export function slipKeyOf(slipNumber: string | null | undefined): string | null {
-  const key = (slipNumber ?? "").replace(/\s+/g, " ").trim().toUpperCase();
-  return key === "" ? null : key;
-}
 
 function sourceOf(row: { importRunId: number | null; note: string | null }): string {
   if (row.importRunId !== null) return `import #${row.importRunId}`;
@@ -60,76 +32,112 @@ function sourceOf(row: { importRunId: number | null; note: string | null }): str
 }
 
 const isoOf = (d: Date) => d.toISOString().slice(0, 10);
+const dayOf = (iso: string) => new Date(`${iso}T00:00:00Z`);
 
-async function rowDuplicates(client: DuplicateClient, q: DuplicateQuery): Promise<DeliveryDuplicate[]> {
-  const itemIds = [...new Set(q.lines.map((l) => l.itemId))];
-  const dates = [...new Set(q.lines.map((l) => l.date.getTime()))].map((t) => new Date(t));
-  if (itemIds.length === 0) return [];
-  const rows = await client.supplierDeliveryDaily.findMany({
-    where: { supplierId: q.supplierId, projectId: q.projectId, date: { in: dates }, itemId: { in: itemIds }, deletedAt: null },
-    select: { id: true, date: true, itemId: true, qty: true, note: true, importRunId: true },
-    orderBy: { id: "asc" },
-  });
-  const duplicates: DeliveryDuplicate[] = [];
-  for (const row of rows) {
-    const lineIndexes = q.lines.flatMap((l, i) =>
-      l.date.getTime() === row.date.getTime() && l.itemId === row.itemId && new Prisma.Decimal(l.qty).equals(row.qty) ? [i] : [],
-    );
-    if (lineIndexes.length === 0) continue;
-    duplicates.push({
-      key: `row:${row.id}`, kind: "row", lineIndexes, targetId: row.id, itemId: row.itemId, qty: row.qty.toString(),
-      date: isoOf(row.date), amount: null, source: sourceOf(row),
-    });
-  }
-  return duplicates;
-}
-
-async function slipDuplicates(client: DuplicateClient, q: DuplicateQuery, slipKey: string): Promise<DeliveryDuplicate[]> {
-  const slips = await client.aiInboxFile.findMany({
-    where: {
-      id: { not: q.itemId },
-      handoffKind: "deliveries",
-      AND: [
-        { handoff: { path: ["supplierId"], equals: q.supplierId } },
-        { handoff: { path: ["projectId"], equals: q.projectId } },
-        { handoff: { path: ["slipKey"], equals: slipKey } },
-      ],
-    },
+/** Phiếu đã ghi của các tệp khác cho những NCC này, kèm id các dòng nó đã ghi. */
+async function recordedSlips(client: DuplicateClient, fileId: number, supplierIds: ReadonlySet<number>) {
+  const files = await client.aiInboxFile.findMany({
+    where: { id: { not: fileId }, handoffKind: "deliveries" },
     select: { id: true, filename: true, handoff: true },
     orderBy: { id: "asc" },
-    take: 20,
   });
-  return slips.map((s): DeliveryDuplicate => {
-    const h = s.handoff && typeof s.handoff === "object" && !Array.isArray(s.handoff) ? (s.handoff as Record<string, unknown>) : {};
-    return {
-      key: `slip:${s.id}`, kind: "slip", lineIndexes: [], targetId: s.id, itemId: null, qty: null,
-      date: typeof h.date === "string" ? h.date : null, amount: null, source: s.filename.slice(0, 120),
-    };
-  });
+  return files.flatMap((f) =>
+    recordedSlipsOf(f.handoff).slips.filter((s) => supplierIds.has(s.supplierId)).map((slip) => ({ fileId: f.id, filename: f.filename.slice(0, 120), slip })));
 }
 
-async function vatDuplicates(client: DuplicateClient, q: DuplicateQuery, vatDate: Date): Promise<DeliveryDuplicate[]> {
-  const monthStart = new Date(Date.UTC(vatDate.getUTCFullYear(), vatDate.getUTCMonth(), 1));
-  const nextMonth = new Date(Date.UTC(vatDate.getUTCFullYear(), vatDate.getUTCMonth() + 1, 1));
+export interface LedgerRowsQuery {
+  /** Tệp đang duyệt (không tính bàn giao của chính nó). */
+  fileId: number;
+  supplierIds: readonly number[];
+  dates: readonly string[];
+  /** Chỉ lấy các vật tư này; bỏ trống thì lấy mọi vật tư trong các ngày đó. */
+  itemIds?: readonly number[];
+}
+
+/**
+ * Dòng phiếu ngày còn sống cần để so: các dòng của NCC vào những ngày này, cùng mọi dòng của phiếu đã ghi từ tệp khác
+ * (phiếu cùng số được báo dù khác ngày).
+ */
+export async function loadLedgerRows(client: DuplicateClient, q: LedgerRowsQuery): Promise<LedgerRowForMatch[]> {
+  const supplierIds = [...new Set(q.supplierIds)];
+  const recorded = await recordedSlips(client, q.fileId, new Set(supplierIds));
+  const rows = await client.supplierDeliveryDaily.findMany({
+    where: {
+      supplierId: { in: supplierIds }, deletedAt: null,
+      OR: [
+        { id: { in: recorded.flatMap((r) => r.slip.deliveryIds) } },
+        { date: { in: [...new Set(q.dates)].map(dayOf) }, ...(q.itemIds ? { itemId: { in: [...new Set(q.itemIds)] } } : {}) },
+      ],
+    },
+    select: { id: true, supplierId: true, projectId: true, date: true, itemId: true, qty: true, note: true, importRunId: true },
+    orderBy: { id: "asc" },
+  });
+
+  const rowById = new Map(rows.map((r) => [r.id, r]));
+  const refByRow = new Map<number, RecordedSlipRef>();
+  for (const { fileId, filename, slip } of recorded) {
+    const live = slip.deliveryIds.flatMap((id) => rowById.get(id) ?? []);
+    const ref: RecordedSlipRef = {
+      fileId, filename, no: slip.no, slipNumber: slip.slipNumber, numberDoubted: slip.numberDoubted, date: slip.date, projectId: slip.projectId,
+      totalLines: slip.deliveryIds.length, liveLines: live.length,
+      statement: slip.statement || new Set(live.map((r) => r.date.getTime())).size > 1,
+    };
+    for (const row of live) refByRow.set(row.id, ref);
+  }
+  return rows.map((r) => ({
+    id: r.id, supplierId: r.supplierId, projectId: r.projectId, date: isoOf(r.date), itemId: r.itemId, qty: r.qty.toString(),
+    source: sourceOf(r), recorded: refByRow.get(r.id) ?? null,
+  }));
+}
+
+/** Dòng Thuế HĐ chưa xóa cùng NCC, công trình, cùng tháng với chứng từ: thuế đó có thể đã được nhập tay. */
+async function vatDuplicates(client: DuplicateClient, slip: DuplicateSlipQuery, vatDate: string): Promise<DeliveryDuplicate[]> {
+  const day = dayOf(vatDate);
   const rows = await client.ledgerTransaction.findMany({
     where: {
-      ledgerType: "material", transactionType: "thue_hd", partyId: q.supplierId, projectId: q.projectId, deletedAt: null,
-      date: { gte: monthStart, lt: nextMonth },
+      ledgerType: "material", transactionType: "thue_hd", partyId: slip.supplierId, projectId: slip.projectId, deletedAt: null,
+      date: {
+        gte: new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1)),
+        lt: new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 1)),
+      },
     },
     select: { id: true, date: true, amountTt: true, invoiceNo: true },
     orderBy: { id: "asc" },
     take: 20,
   });
-  return rows.map((r): DeliveryDuplicate => ({
-    key: `vat:${r.id}`, kind: "vat", lineIndexes: [], targetId: r.id, itemId: null, qty: null,
-    date: isoOf(r.date), amount: r.amountTt.toString(), source: (r.invoiceNo ?? "").slice(0, 60),
+  return rows.map((r) => ({
+    ...NO_TARGET, key: `vat:${slip.no}:${r.id}`, kind: "vat", at: [{ no: slip.no, lineIndexes: [] }],
+    targetId: r.id, date: isoOf(r.date), projectId: slip.projectId, amount: r.amountTt.toString(), source: (r.invoiceNo ?? "").slice(0, 60),
   }));
 }
 
-export async function findDeliveryDuplicates(client: DuplicateClient, q: DuplicateQuery): Promise<DeliveryDuplicate[]> {
-  return [
-    ...(await rowDuplicates(client, q)),
-    ...(q.slipKey !== null ? await slipDuplicates(client, q, q.slipKey) : []),
-    ...(q.vatDate !== null ? await vatDuplicates(client, q, q.vatDate) : []),
-  ];
+/**
+ * Hai phiếu của cùng ảnh đều ghi thuế: cùng số hóa đơn, hoặc cùng công trình và tháng như quy tắc với dòng đã có trong sổ
+ * (hai phiếu này chưa phiếu nào vào sổ nên `vatDuplicates` không thấy).
+ */
+function vatPairs(slips: readonly DuplicateSlipQuery[]): DeliveryDuplicate[] {
+  const taxed = slips.flatMap(({ vat, ...slip }) => (vat ? [{ ...slip, vat }] : [])).sort((a, b) => a.no - b.no);
+  return taxed.flatMap((a, i) => taxed.slice(i + 1).flatMap((b): DeliveryDuplicate[] => {
+    if (a.supplierId !== b.supplierId) return [];
+    const sameInvoice = compareSlipNumbers(a.vat.invoiceNo, b.vat.invoiceNo) === "same";
+    const sameMonth = a.projectId === b.projectId && a.vat.date.slice(0, 7) === b.vat.date.slice(0, 7);
+    if (!sameInvoice && !sameMonth) return [];
+    return [{
+      ...NO_TARGET, key: `vatpair:${a.no}:${b.no}`, kind: "vatpair", at: [{ no: a.no, lineIndexes: [] }, { no: b.no, lineIndexes: [] }],
+      source: sameInvoice ? a.vat.invoiceNo.slice(0, 60) : "",
+    }];
+  }));
+}
+
+/** Cảnh báo trùng của các phiếu sẽ ghi, và số thứ tự những phiếu là bảng kê (lưu vào bàn giao cho các lần so sau). */
+export async function findDeliveryDuplicates(
+  client: DuplicateClient, q: { fileId: number; slips: readonly DuplicateSlipQuery[] },
+): Promise<{ duplicates: DeliveryDuplicate[]; statements: ReadonlySet<number> }> {
+  const lines = q.slips.flatMap((s) => s.lines);
+  const rows = await loadLedgerRows(client, {
+    fileId: q.fileId, supplierIds: q.slips.map((s) => s.supplierId), dates: lines.map((l) => l.date), itemIds: lines.map((l) => l.itemId),
+  });
+  const vat: DeliveryDuplicate[] = [];
+  for (const slip of q.slips) if (slip.vat !== null) vat.push(...(await vatDuplicates(client, slip, slip.vat.date)));
+  return { duplicates: [...matchDeliveryDuplicates(q.slips, rows), ...vatPairs(q.slips), ...vat], statements: statementNos(q.slips, rows) };
 }

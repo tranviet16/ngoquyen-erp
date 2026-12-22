@@ -36,7 +36,9 @@ import type { Proposal } from "./proposal-resolve";
 import { prisma } from "@/lib/prisma";
 import { MAX_READ_BATCH } from "./inbox-types";
 import { saveInboxFile } from "./inbox-upload";
-import { commitDeliveryItem, deliveryCommitSchema, type DeliveryCommitResult } from "./delivery-commit";
+import { commitDeliveryItem, type DeliveryCommitResult } from "./delivery-commit";
+import { deliveryCommitSchema, deliveryPayloadErrorMessage } from "./delivery-commit-schema";
+import { getDeliveryReview, type DeliveryReviewModel } from "./delivery-review-data";
 import { revalidateDeliveryViews } from "@/lib/vat-tu-ncc/delivery-lines-tx";
 import { acceptanceCommitSchema, commitAcceptanceItem, type AcceptanceCommitResult } from "./acceptance-commit";
 import { commitEstimateItem, estimateCommitSchema, type EstimateCommitResult } from "./estimate-commit";
@@ -222,9 +224,24 @@ export async function requestDetailRead(itemId: number): Promise<ActionResult> {
 }
 
 /**
- * Ghi phiếu giao hàng đã duyệt vào sổ phiếu ngày của NCC, mỗi dòng vào ngày của nó, kèm dòng Thuế HĐ khi người duyệt
- * chọn ghi thuế GTGT (cả phiếu một transaction). Có trường hợp trùng chưa tick xác nhận thì không ghi gì và trả danh
- * sách trùng. Chỉ chủ.
+ * Dữ liệu mới của trang duyệt phiếu giao hàng (danh mục, báo giá, dòng sổ để so sánh) cho nút "Tải lại danh mục": trang tự
+ * nhận kết quả, nên mất kết nối thì bản đang sửa vẫn còn (tải lại cả trang thì mất). Chỉ chủ.
+ */
+export async function reloadDeliveryReview(itemId: number): Promise<ActionResult<{ model: DeliveryReviewModel }>> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    const model = await getDeliveryReview(id);
+    if (!model) throw new Error("Tệp này không còn chờ duyệt phiếu — tải lại trang");
+    return { model };
+  });
+}
+
+/**
+ * Ghi mọi phiếu giao hàng đã duyệt của tệp vào sổ phiếu ngày, mỗi phiếu vào NCC và công trình của nó, mỗi dòng vào ngày
+ * của nó, kèm dòng Thuế HĐ khi người duyệt chọn ghi thuế GTGT (cả tệp một transaction). Có trường hợp trùng chưa tick
+ * xác nhận thì không ghi gì và trả danh sách trùng. Chỉ chủ.
  */
 export async function commitDeliverySlip(itemId: number, payload: unknown): Promise<ActionResult<DeliveryCommitResult>> {
   return runInboxAction(LOG_TAG, async () => {
@@ -232,13 +249,14 @@ export async function commitDeliverySlip(itemId: number, payload: unknown): Prom
     const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
     await requireAiOwner(userId);
     const parsed = deliveryCommitSchema.safeParse(payload);
-    if (!parsed.success) throw new Error(payloadErrorMessage(parsed.error, "Dữ liệu phiếu không hợp lệ — tải lại trang"));
+    if (!parsed.success) throw new Error(deliveryPayloadErrorMessage(parsed.error, payload));
     const result = await commitDeliveryItem(id, userId, parsed.data);
     if (result.committed) {
       revalidateInbox(id);
-      revalidateDeliveryViews(result.supplierId);
+      for (const supplierId of new Set(result.slips.map((s) => s.supplierId))) revalidateDeliveryViews(supplierId);
       // Dòng Thuế HĐ: tab Thanh toán và đối chiếu của NCC (như đường nhập tay của Công nợ vật tư).
-      if (result.vatTransactionId !== null) revalidatePath(`/vat-tu-ncc/${result.supplierId}`, "layout");
+      const taxed = result.slips.filter((s) => s.vatTransactionId !== null);
+      for (const supplierId of new Set(taxed.map((s) => s.supplierId))) revalidatePath(`/vat-tu-ncc/${supplierId}`, "layout");
     }
     return result;
   });

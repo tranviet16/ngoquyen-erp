@@ -1,8 +1,8 @@
 /**
  * Giá theo báo giá trên trang duyệt phiếu giao hàng: phiếu viết tay thường không in giá, nên dòng TRỐNG CẢ ô đơn giá
- * lẫn ô thành tiền được điền sẵn đơn giá bằng báo giá hiệu lực của NCC đã xác nhận cho vật tư và ngày của dòng
+ * lẫn ô thành tiền được điền sẵn đơn giá bằng báo giá hiệu lực của NCC trên phiếu cho vật tư và ngày của dòng
  * (`resolveQuote`, như form phiếu ngày), kèm nhãn "giá theo báo giá", sửa được:
- *   - đổi vật tư hoặc ngày của dòng → giá điền sẵn tra lại (không còn báo giá thì ô về trống);
+ *   - đổi NCC của phiếu, vật tư hoặc ngày của dòng → giá điền sẵn tra lại (không còn báo giá thì ô về trống);
  *   - người duyệt gõ đơn giá → thôi theo báo giá; đơn giá in trên phiếu không bao giờ bị thay;
  *   - dòng có thành tiền (in hoặc gõ) thì không điền: ghi sẽ lưu thành tiền đó trong khi công nợ tính SL × giá, nên
  *     người duyệt tự gõ đơn giá (dòng vẫn bị chặn "có thành tiền nhưng chưa có đơn giá" như trước).
@@ -47,7 +47,7 @@ export function quoteForLine(line: Pick<DraftLine, "itemId" | "date">, quotes: r
  * (`quotePrice`); ô có số in hoặc số người duyệt gõ giữ nguyên. Dòng có thành tiền: không điền, và giá hệ thống đã
  * điền (nếu có) được gỡ để người duyệt tự gõ.
  */
-export function applyQuotePrice(line: DraftLine, quotes: readonly SlipQuote[]): DraftLine {
+export function applyQuotePrice<L extends DraftLine>(line: L, quotes: readonly SlipQuote[]): L {
   if (!line.quotePrice && line.unitPriceText.trim() !== "") return line;
   const quote = line.amountText.trim() === "" ? quoteForLine(line, quotes) : null;
   if (quote) return { ...line, unitPriceText: decimalToVnText(quote.unitPrice), quotePrice: { quoteId: quote.id, effectiveFrom: quote.effectiveFrom } };

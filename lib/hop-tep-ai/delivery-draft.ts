@@ -207,6 +207,16 @@ function noteDate(note: string, year: string): string | null {
 
 type LineDate = Pick<DraftLine, "dateText" | "date" | "followsSlipDate">;
 
+/** Cách dựng ngày của các dòng, cho kết quả đọc nói rõ ô nào không chắc (`delivery-slip-set.ts`). */
+export interface DraftDateOptions {
+  /** Lấy ngày từ ghi chú khi không dòng nào in ngày — chỉ đúng với kết quả đọc cũ (xem `lineDates`). */
+  datesFromNotes?: boolean;
+  /** Ngày ISO chỉ để lấy năm cho ngày dòng "dd/mm" khi phiếu không có ngày dùng được (vd. ngày phiếu còn nghi ngờ). */
+  lineYearFrom?: string | null;
+  /** Số thứ tự (từ 1) các dòng có ô ngày in đọc không chắc: dòng đó và các dòng trống ngay dưới để trống ngày. */
+  doubtedDateLines?: ReadonlySet<number>;
+}
+
 /**
  * Ngày ghi của từng dòng. Dòng lấy ngày in ở ô ngày của chính nó; ô trống (bảng kê chỉ in ngày ở dòng đầu của mỗi
  * ngày) thì lấy ngày của dòng trên; chưa có dòng nào có ngày thì lấy ngày phiếu; không có cả ngày phiếu thì "".
@@ -214,13 +224,18 @@ type LineDate = Pick<DraftLine, "dateText" | "date" | "followsSlipDate">;
  * ô trống.
  *
  * Kết quả đọc cũ (v1) không có ô ngày của dòng mà chép ngày giao vào ghi chú: khi không dòng nào có ngày in, ngày tìm
- * thấy trong ghi chú được dùng như ngày in của dòng, kèm cảnh báo kiểm lại các dòng có ngày khác ngày phiếu.
+ * thấy trong ghi chú được dùng như ngày in của dòng, kèm cảnh báo kiểm lại các dòng có ngày khác ngày phiếu. Bản đọc
+ * nhiều phiếu tắt việc này (`datesFromNotes`): ghi chú ở đó có "1/2 ca", không phải 1 tháng 2.
  */
-function lineDates(lines: readonly DeliveryExtractLine[], slipDate: string | null, today: string): { dates: LineDate[]; warnings: string[] } {
-  const year = (slipDate ?? today).slice(0, 4);
-  const fromNotes = lines.every((l) => !l.date?.trim());
+function lineDates(
+  lines: readonly DeliveryExtractLine[], slipDate: string | null, today: string,
+  { datesFromNotes = true, lineYearFrom = null, doubtedDateLines = new Set() }: DraftDateOptions,
+): { dates: LineDate[]; warnings: string[] } {
+  const year = (slipDate ?? lineYearFrom ?? today).slice(0, 4);
+  const fromNotes = datesFromNotes && lines.every((l) => !l.date?.trim());
   const warnings: string[] = [];
   const fromNoteLines: number[] = [];
+  // Ngày đang áp cho các dòng trống; "" sau một dòng có ngày nghi ngờ, để ngày sai không lan xuống dòng dưới.
   let previous: string | null = null;
   const dates = lines.map((l, i): LineDate => {
     const dateText = l.date?.trim() || null;
@@ -233,7 +248,8 @@ function lineDates(lines: readonly DeliveryExtractLine[], slipDate: string | nul
       if (parsed === "invalid") warnings.push(`Không hiểu ngày in «${dateText}» ở dòng ${i + 1} — kiểm lại ngày của dòng.`);
       else own = parsed;
     }
-    if (own !== null) previous = own;
+    if (doubtedDateLines.has(i + 1)) previous = "";
+    else if (own !== null) previous = own;
     return { dateText, date: previous ?? slipDate ?? "", followsSlipDate: previous === null };
   });
   if (fromNoteLines.length > 0) warnings.push(`Ngày dòng ${formatLineRanges(fromNoteLines)} lấy từ ghi chú — kiểm lại`);
@@ -276,14 +292,16 @@ function printedMoney(raw: string | null | undefined, style: NumberStyle): numbe
 }
 
 /** `today` (ISO, giờ Việt Nam) chỉ để lấy năm cho ngày dòng "dd/mm" khi phiếu không có ngày. */
-export function buildDeliveryDraft(x: DeliveryExtraction, items: readonly CatalogItem[], today: string = todayInVietnam()): DeliveryDraft {
+export function buildDeliveryDraft(
+  x: DeliveryExtraction, items: readonly CatalogItem[], today: string = todayInVietnam(), dateOptions: DraftDateOptions = {},
+): DeliveryDraft {
   const parsedDate = parseSlipDate(x.date);
   const date = parsedDate === "invalid" ? null : parsedDate;
   const warnings = [...x.warnings];
   if (parsedDate === "invalid") warnings.push(`Không hiểu ngày in «${x.date}» — chọn ngày của phiếu.`);
   const style = chooseNumberStyle((s) => scoreLines(x.lines, s));
   if (style === "en") warnings.push(numberStyleWarning("phiếu"));
-  const dated = lineDates(x.lines, date, today);
+  const dated = lineDates(x.lines, date, today, dateOptions);
   warnings.push(...dated.warnings);
   const vatRateText = (x.vatRate ?? "").trim();
   const vatAmountText = toVnNumberText(x.vatAmount, style, MONEY);

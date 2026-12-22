@@ -191,6 +191,9 @@ export function ConfirmCard({ card }: { card: OwnerCardModel }) {
           onChange={setParty}
         />
       )}
+      {docType === "delivery_slip" && (
+        <p className="text-sm text-muted-foreground">Ảnh có nhiều phiếu thì đây là lựa chọn mặc định; đổi được từng phiếu ở trang duyệt.</p>
+      )}
       {isContract && typeof projectId === "number" && (
         <ContractPicker
           key={projectId}
