@@ -46,7 +46,7 @@ import {
   extractedFile, filePayload, payloadSlip, seedItems, type Catalog, type PayloadSlip,
 } from "@/test/helpers/delivery-slip-world";
 import type { DeliveryExtraction } from "@/lib/hop-tep-ai/extract/delivery-extract-schema";
-import { DELIVERY_PROMPT_VERSION } from "@/lib/hop-tep-ai/extract/delivery-extract-prompt";
+import { DELIVERY_SLIPS_PROMPT_VERSION } from "@/lib/hop-tep-ai/extract/delivery-extract-prompt";
 import {
   OK_STDOUT, OWNER, STAFF, as, classification, fileOf, inboxAudits, inboxRow, jobOf, makeProposed, pngBytes,
   seedInboxWorld, upload, workerPublishes, type InboxWorld, waitForAdvisoryWaiter,
@@ -161,7 +161,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
       .toMatchObject({ ok: true, outcome: { kind: "detail_read" } });
     const job = await jobOf(id);
     expect(JSON.parse(readFileSync(join(h.spool, "queue", job, "job.json"), "utf8")))
-      .toMatchObject({ kind: "inbox", model: "opus", promptVersion: DELIVERY_PROMPT_VERSION });
+      .toMatchObject({ kind: "inbox", model: "opus", promptVersion: DELIVERY_SLIPS_PROMPT_VERSION });
 
     // Kết quả sai schema (thiếu dòng) không được nhận.
     workerPublishes(h.spool, job, OK_STDOUT({ slipNumber: "x" }));

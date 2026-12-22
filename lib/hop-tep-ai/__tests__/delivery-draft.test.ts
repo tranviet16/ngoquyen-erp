@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   buildDeliveryDraft, isIsoDate, isoToDmy, lineProblems, lineTotal, lineWarnings, parseLine, parseLineDate, parseMoney, parseSlipDate,
@@ -7,7 +8,7 @@ import {
 import {
   DELIVERY_EXTRACT_JSON_SCHEMA, deliveryExtractSchema, type DeliveryExtractLine, type DeliveryExtraction,
 } from "../extract/delivery-extract-schema";
-import { buildDeliveryPrompt, DELIVERY_PROMPT_VERSION } from "../extract/delivery-extract-prompt";
+import { buildDeliveryPrompt, DELIVERY_PROMPT_VERSION, DELIVERY_READER } from "../extract/delivery-extract-prompt";
 import { numberStyleWarning } from "../number-style";
 
 const items: CatalogItem[] = [
@@ -367,5 +368,15 @@ describe("delivery-draft", () => {
     expect(prompt).toContain("vatAmount");
     expect(prompt).toContain("chuyển khoản");
     expect(prompt).toContain("Chép như in");
+  });
+
+  it("máy đọc chỉ xin dạng nhiều phiếu, bằng đúng prompt và schema đã thử trên ảnh thật", () => {
+    const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
+    expect(DELIVERY_READER.promptVersion).toBe("hop-tep-ai-delivery-v3");
+    expect(DELIVERY_READER.jsonSchema).toMatchObject({ required: ["slipsSeen", "slips", "warnings"] });
+    // Đổi một chữ trong prompt hay schema là đổi cách đọc: phải thử lại trên ảnh thật rồi mới thay hai mã băm này.
+    expect(sha256(DELIVERY_READER.prompt("document.jpg", { excel: false, truncated: false })))
+      .toBe("01c8ff38a3b1fd981ec65dd883d0b41a24f74bdf8e8ac5335a04d61dc76c938b");
+    expect(sha256(JSON.stringify(DELIVERY_READER.jsonSchema))).toBe("992936ca1ff24e83b3df51055e5661a130c1c2b1bec98f3186a368b5d395f5be");
   });
 });

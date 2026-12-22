@@ -6,14 +6,15 @@
  * v2: ngày của từng dòng (`lines[].date`), tổng tiền hàng trước thuế và thuế GTGT; dòng thanh toán / còn lại không
  * phải dòng vật tư.
  *
- * v3 (`buildDeliverySlipsPrompt`): chép mọi phiếu trong ảnh, đếm số tờ thấy, và nêu riêng ô nào đọc không chắc.
+ * v3 (`buildDeliverySlipsPrompt`): chép mọi phiếu trong ảnh, đếm số tờ thấy, và nêu riêng ô nào đọc không chắc. Đây là
+ * bản máy đọc đang dùng; bản v2 còn lại để quay về được.
  *
  * Hàm thuần.
  */
 
 import type { DetailReader } from "../detail-read";
 import {
-  DELIVERY_EXTRACT_JSON_SCHEMA, deliveryReaderSchema, isEmptyDeliveryResult, MAX_DELIVERY_LINES, MAX_DELIVERY_SLIPS,
+  DELIVERY_SLIPS_JSON_SCHEMA, deliveryReaderSchema, isEmptyDeliveryResult, MAX_DELIVERY_LINES, MAX_DELIVERY_SLIPS,
 } from "./delivery-extract-schema";
 
 export const DELIVERY_PROMPT_VERSION = "hop-tep-ai-delivery-v2";
@@ -79,9 +80,9 @@ export function buildDeliverySlipsPrompt(documentFile: string): string {
 export const DELIVERY_READER: DetailReader = {
   docType: "delivery_slip",
   schema: deliveryReaderSchema,
-  jsonSchema: DELIVERY_EXTRACT_JSON_SCHEMA,
-  prompt: buildDeliveryPrompt,
-  promptVersion: DELIVERY_PROMPT_VERSION,
+  jsonSchema: DELIVERY_SLIPS_JSON_SCHEMA,
+  prompt: buildDeliverySlipsPrompt,
+  promptVersion: DELIVERY_SLIPS_PROMPT_VERSION,
   maxPdfPages: DELIVERY_MAX_PDF_PAGES,
   emptyResult: {
     matches: isEmptyDeliveryResult,
