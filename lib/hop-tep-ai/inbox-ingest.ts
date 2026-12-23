@@ -30,7 +30,7 @@ import { XLSX_MIME } from "./inbox-types";
 const LOG_TAG = "[hop-tep-ai/cli]";
 const asJson = (v: unknown) => (v == null ? Prisma.DbNull : (v as Prisma.InputJsonValue));
 
-type Success = { data: Prisma.AiInboxFileUpdateManyMutationInput } | { failure: string };
+type Success = { data: Prisma.AiInboxFileUpdateManyMutationInput } | { failure: string; message?: string };
 
 /** Dựng phần ghi của một kết quả `ok`: đề xuất (classify) hoặc kết quả đọc chi tiết (extract). */
 async function successData(
@@ -47,7 +47,9 @@ async function successData(
   const reader = detailReaderFor(confirmedDocType(row.confirmed));
   if (!reader) return { failure: "no_reader" };
   const parsed = reader.schema.safeParse(output);
-  if (!parsed.success) return { failure: "bad_output" };
+  if (!parsed.success) {
+    return reader.emptyResult?.matches(output) ? { failure: "empty_result", message: reader.emptyResult.message } : { failure: "bad_output" };
+  }
   return { data: { status: "extracted", extraction: parsed.data as Prisma.InputJsonValue, readError: null } };
 }
 
@@ -75,8 +77,9 @@ async function ingestOne(job: ParsedJob, ownerId: string): Promise<1 | null> {
   // Đọc chi tiết hết giờ / chạm trần chi phí: loại tài liệu có đường khác (vd. dự toán dài → workbook) thì chỉ đường đó.
   const tooLong = stage === "extract" && reason !== null && TOO_LONG_REASONS.has(reason)
     ? detailReaderFor(confirmedDocType(row.confirmed))?.tooLongMessage ?? null : null;
+  let ownMessage: string | null = tooLong;
   const failed = (): Prisma.AiInboxFileUpdateManyMutationInput =>
-    ({ ...metaData, status: BEFORE_READ_STATUS[stage], readError: tooLong ?? failureMessage({ ...verdict, reason }) });
+    ({ ...metaData, status: BEFORE_READ_STATUS[stage], readError: ownMessage ?? failureMessage({ ...verdict, reason }) });
 
   let applied: boolean;
   if (verdict.cls === "infra") {
@@ -96,6 +99,7 @@ async function ingestOne(job: ParsedJob, ownerId: string): Promise<1 | null> {
     } else {
       cls = "doc_failure";
       reason = success.failure;
+      ownMessage = success.message ?? null;
       applied = await finishRead(job.rowId, stage, claimedAt, failed());
     }
   } else {

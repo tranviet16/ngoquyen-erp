@@ -34,7 +34,13 @@ export function ProposalFacts({ proposal }: { proposal: Proposal }) {
           {proposal.counterparty.printedTaxCode && <> · MST {proposal.counterparty.printedTaxCode}</>}
         </div>
       )}
-      {proposal.containsSeveralDocuments && <p className="text-amber-800">AI thấy tệp gồm nhiều tài liệu — cân nhắc tách tệp.</p>}
+      {proposal.containsSeveralDocuments && (
+        <p className="text-amber-800">
+          {proposal.docType === "delivery_slip"
+            ? "AI thấy nhiều phiếu — bước đọc chi tiết chép từng phiếu."
+            : "AI thấy tệp gồm nhiều tài liệu — cân nhắc tách tệp."}
+        </p>
+      )}
       {proposal.warnings.length > 0 && (
         <ul className="ml-4 list-disc text-amber-800">{proposal.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
       )}

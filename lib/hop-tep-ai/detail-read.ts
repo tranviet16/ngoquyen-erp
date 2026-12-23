@@ -59,6 +59,11 @@ export interface DetailReader {
    * đường khác cho loại tài liệu này. Không có thì dùng câu chung.
    */
   tooLongMessage?: string;
+  /**
+   * Kết quả đúng dạng nhưng không chép được gì. Đây là lần đọc lỗi (đọc lại được), không phải kết quả để lưu:
+   * `extraction` chỉ ghi được một lần. Có câu báo riêng thay câu chung "không đúng mẫu".
+   */
+  emptyResult?: { matches: (output: unknown) => boolean; message: string };
 }
 
 /** Lý do thất bại của máy đọc cho thấy tài liệu quá dài (thay câu chung bằng `tooLongMessage` của loại tài liệu). */

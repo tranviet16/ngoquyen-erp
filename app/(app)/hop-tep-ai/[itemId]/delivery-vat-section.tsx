@@ -9,27 +9,22 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatPlain, isoToDmy, parseMoney, vatInvoiceSuggestion } from "@/lib/hop-tep-ai/delivery-draft";
-
-export interface DeliveryVatState {
-  /** Ghi một dòng Thuế HĐ vào công nợ NCC. */
-  record: boolean;
-  /** Số thuế gõ kiểu Việt Nam. */
-  amountText: string;
-  invoiceNo: string;
-}
+import type { SlipVat } from "@/lib/hop-tep-ai/delivery-slip-state";
 
 interface DeliveryVatSectionProps {
   /** Thuế suất như in; null khi tài liệu không in. */
   printedRate: string | null;
   /** Ngày của chứng từ (ISO); "" khi chưa chọn. */
   docDate: string;
-  value: DeliveryVatState;
-  onChange: (patch: Partial<DeliveryVatState>) => void;
+  value: SlipVat;
+  onChange: (patch: Partial<SlipVat>) => void;
   /** Lý do chặn ghi của dòng thuế (chỉ khi đang chọn ghi). */
   problems: readonly string[];
+  /** " phiếu 3" với tệp nhiều phiếu, để tên ô đọc lên không trùng nhau. */
+  labelSuffix: string;
 }
 
-export function DeliveryVatSection({ printedRate, docDate, value, onChange, problems }: DeliveryVatSectionProps) {
+export function DeliveryVatSection({ printedRate, docDate, value, onChange, problems, labelSuffix }: DeliveryVatSectionProps) {
   const amount = parseMoney(value.amountText);
   const suggestion = docDate ? vatInvoiceSuggestion(docDate) : null;
   return (
@@ -42,7 +37,7 @@ export function DeliveryVatSection({ printedRate, docDate, value, onChange, prob
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
           <span className="font-medium">Số thuế</span>
-          <Input inputMode="decimal" aria-label="Số thuế GTGT" value={value.amountText} onChange={(e) => onChange({ amountText: e.target.value })} />
+          <Input inputMode="decimal" aria-label={`Số thuế GTGT${labelSuffix}`} value={value.amountText} onChange={(e) => onChange({ amountText: e.target.value })} />
           <span className="block text-xs text-muted-foreground">
             {amount !== null && `= ${formatPlain(amount)} đ`}
             {amount !== null && printedRate && " · "}
@@ -51,7 +46,7 @@ export function DeliveryVatSection({ printedRate, docDate, value, onChange, prob
         </div>
         <div className="space-y-1">
           <span className="font-medium">Số hóa đơn{value.record && " (bắt buộc)"}</span>
-          <Input aria-label="Số hóa đơn của dòng thuế" value={value.invoiceNo} maxLength={60} onChange={(e) => onChange({ invoiceNo: e.target.value })} />
+          <Input aria-label={`Số hóa đơn của dòng thuế${labelSuffix}`} value={value.invoiceNo} maxLength={60} onChange={(e) => onChange({ invoiceNo: e.target.value })} />
           {suggestion && value.invoiceNo.trim() !== suggestion && (
             <Button type="button" variant="outline" size="sm" onClick={() => onChange({ invoiceNo: suggestion })}>
               Dùng «{suggestion}»
@@ -65,7 +60,7 @@ export function DeliveryVatSection({ printedRate, docDate, value, onChange, prob
           số hóa đơn ở tab Thanh toán của NCC (Vật tư – Nhà cung cấp).
         </p>
       )}
-      {value.record && problems.length > 0 && <p className="text-xs text-destructive">{problems.join(", ")}</p>}
+      {problems.length > 0 && <p className="text-xs text-destructive">{problems.join(", ")}</p>}
     </fieldset>
   );
 }

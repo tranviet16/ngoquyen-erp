@@ -1,0 +1,209 @@
+/**
+ * Quy tắc trùng của phiếu giao hàng từ Hộp tệp AI, phần so thuần: nhận các phiếu đang duyệt và các dòng sổ phiếu ngày
+ * còn sống (mỗi dòng kèm phiếu đã ghi của nó, nếu có), trả danh sách cảnh báo. Trang duyệt và server gọi cùng hàm này
+ * nên hai bên không thể lệch nhau; nạp dữ liệu nằm ở `delivery-duplicates.ts`.
+ *
+ * Mỗi cảnh báo có khóa mang số thứ tự phiếu, để dấu tick của phiếu này không che một phiếu khác trùng đúng dòng đó:
+ *   - `slip:<no>:<tệp>:<phiếu>`: phiếu đã ghi ở tệp khác, cùng NCC. Cùng số thì báo dù khác ngày hay khác công trình
+ *     (hai ảnh của một phiếu có thể bị đọc ra hai ngày); số không rõ thì báo khi trùng nội dung; một bên là bảng kê
+ *     (`delivery-statement.ts`) thì báo khi trùng nội dung ở cùng công trình, vì bảng kê mang số riêng của nó;
+ *   - `pair:<a>:<b>`: hai phiếu sẽ ghi trong cùng ảnh, cùng NCC, theo cùng cách nghĩ;
+ *   - `row:<no>:<dòng>`: dòng nhập tay hoặc import trùng cả công trình, ngày, vật tư, số lượng;
+ *   - `vat:<no>:<bút toán>`, `vatpair:<a>:<b>`: Thuế HĐ cùng tháng trong sổ hoặc ở phiếu khác của ảnh (dựng ở
+ *     `delivery-duplicates.ts`);
+ *   - `near:<no>:<dòng>`: dòng khác cùng NCC, ngày, vật tư. Chỉ để người duyệt nhìn thấy, không phải tick.
+ *
+ * Hai phiếu thường mang hai số khác hẳn nhau là hai lần giao: không báo gì.
+ */
+
+import { compareSlipNumbers, type SlipNumberMatch } from "./delivery-slip-number";
+import { isStatement, type ListedLine } from "./delivery-statement";
+
+/** Một phiếu đang duyệt, chỉ gồm những gì cần để so trùng. */
+export interface ReviewedSlip {
+  no: number;
+  supplierId: number;
+  projectId: number;
+  slipNumber: string | null;
+  /** AI nghi ngờ số phiếu và người duyệt chưa sửa. */
+  numberDoubted: boolean;
+  lines: readonly { itemId: number; qty: number; date: string }[];
+  /** Các dòng như AI đọc trên giấy; không đổi khi người duyệt sửa hay bỏ dòng. */
+  printed: readonly ListedLine[];
+}
+
+/** Phiếu đã ghi từ một tệp khác mà một dòng sổ thuộc về. */
+export interface RecordedSlipRef {
+  fileId: number;
+  filename: string;
+  no: number;
+  slipNumber: string | null;
+  numberDoubted: boolean;
+  date: string;
+  projectId: number;
+  /** Số dòng đã ghi, và số dòng còn trong sổ. */
+  totalLines: number;
+  liveLines: number;
+  /** Là bảng kê lúc ghi, hoặc các dòng còn sống nằm ở từ hai ngày trở lên. */
+  statement: boolean;
+}
+
+export interface LedgerRowForMatch {
+  id: number;
+  supplierId: number;
+  projectId: number | null;
+  date: string;
+  itemId: number;
+  /** Số lượng dạng chữ như trong sổ. */
+  qty: string;
+  /** Nguồn của dòng: nhập tay, import, hoặc ghi chú hộp tệp. */
+  source: string;
+  recorded: RecordedSlipRef | null;
+}
+
+export type DuplicateKind = "slip" | "pair" | "row" | "vat" | "vatpair" | "near";
+
+export interface DeliveryDuplicate {
+  key: string;
+  kind: DuplicateKind;
+  /** Phiếu đang duyệt được nhắc tới, kèm các dòng (0-based) trùng; danh sách dòng rỗng khi trùng theo số phiếu. */
+  at: { no: number; lineIndexes: number[] }[];
+  /** Dòng phiếu ngày (`row`, `near`), tệp đã ghi phiếu (`slip`), bút toán Thuế HĐ (`vat`); null với `pair`, `vatpair`. */
+  targetId: number | null;
+  itemId: number | null;
+  qty: string | null;
+  date: string | null;
+  projectId: number | null;
+  /** Tiền thuế của `vat`. */
+  amount: string | null;
+  /** Nguồn của dòng; tên tệp với `slip`; số hóa đơn với `vat`, `vatpair`. */
+  source: string;
+  /** Phiếu đã ghi ở tệp khác (`slip`): số thứ tự, số phiếu, và còn bao nhiêu dòng trong sổ. */
+  recorded: { no: number; slipNumber: string | null; liveLines: number; totalLines: number } | null;
+}
+
+/** Cảnh báo người duyệt phải tick (`near` chỉ để xem). */
+export const needsTick = (d: Pick<DeliveryDuplicate, "kind">): boolean => d.kind !== "near";
+
+/** Các trường chưa có gì của một cảnh báo; mỗi loại chỉ điền phần của nó. */
+export const NO_TARGET = { targetId: null, itemId: null, qty: null, date: null, projectId: null, amount: null, source: "", recorded: null } as const;
+
+/** So số phiếu; số còn bị nghi ngờ thì không đủ để kết luận là hai phiếu khác nhau. */
+function numberMatch(a: Pick<ReviewedSlip, "slipNumber" | "numberDoubted">, b: Pick<ReviewedSlip, "slipNumber" | "numberDoubted">): SlipNumberMatch {
+  const match = compareSlipNumbers(a.slipNumber, b.slipNumber);
+  return match === "different" && (a.numberDoubted || b.numberDoubted) ? "unknown" : match;
+}
+
+const sameDayAndItem = (l: ReviewedSlip["lines"][number], row: LedgerRowForMatch) => l.date === row.date && l.itemId === row.itemId;
+
+/** Các dòng của phiếu trùng ngày, vật tư và số lượng với một dòng sổ. */
+const contentMatches = (slip: ReviewedSlip, row: LedgerRowForMatch): number[] =>
+  slip.lines.flatMap((l, i) => (sameDayAndItem(l, row) && Number(row.qty) === l.qty ? [i] : []));
+
+const rowFacts = (row: LedgerRowForMatch) =>
+  ({ targetId: row.id, itemId: row.itemId, qty: row.qty, date: row.date, projectId: row.projectId, source: row.source });
+
+const recordedKey = (r: RecordedSlipRef) => `${r.fileId}:${r.no}`;
+
+interface RecordedGroup {
+  recorded: RecordedSlipRef;
+  rows: LedgerRowForMatch[];
+}
+
+/** Các dòng còn sống gom theo phiếu đã ghi của chúng. */
+function groupByRecorded(rows: readonly LedgerRowForMatch[]): Map<string, RecordedGroup> {
+  const groups = new Map<string, RecordedGroup>();
+  for (const row of rows) {
+    if (row.recorded === null) continue;
+    const group = groups.get(recordedKey(row.recorded)) ?? { recorded: row.recorded, rows: [] };
+    group.rows.push(row);
+    groups.set(recordedKey(row.recorded), group);
+  }
+  return groups;
+}
+
+/** Số thứ tự các phiếu đang duyệt là bảng kê, xét cùng phiếu đã ghi và phiếu khác trong ảnh. */
+export function statementNos(slips: readonly ReviewedSlip[], rows: readonly LedgerRowForMatch[]): ReadonlySet<number> {
+  return new Set(slips.filter((slip) => {
+    const recorded = groupByRecorded(rows.filter((r) => r.supplierId === slip.supplierId && r.projectId === slip.projectId));
+    const inPhoto = slips.filter((s) => s.no !== slip.no && s.supplierId === slip.supplierId && s.projectId === slip.projectId);
+    return isStatement(slip, [
+      ...[...recorded.values()].map((g) => g.rows.map((r) => ({ date: r.date, qty: Number(r.qty) }))), ...inPhoto.map((s) => s.lines),
+    ]);
+  }).map((s) => s.no));
+}
+
+/** Cảnh báo của một phiếu đang duyệt với một phiếu đã ghi; null khi không trùng. */
+function recordedSlipDuplicate(slip: ReviewedSlip, statement: boolean, { recorded, rows }: RecordedGroup): DeliveryDuplicate | null {
+  const match = numberMatch(slip, recorded);
+  const matched = rows.map((row) => ({ row, lines: contentMatches(slip, row) })).filter((m) => m.lines.length > 0);
+  const anywhere = match === "same" || (match === "unknown" && matched.length > 0);
+  const relevant = anywhere ? matched : matched.filter((m) => m.row.projectId === slip.projectId);
+  if (!anywhere && !((statement || recorded.statement) && relevant.length > 0)) return null;
+  return {
+    ...NO_TARGET,
+    key: `slip:${slip.no}:${recordedKey(recorded)}`, kind: "slip",
+    at: [{ no: slip.no, lineIndexes: [...new Set(relevant.flatMap((m) => m.lines))].sort((a, b) => a - b) }],
+    targetId: recorded.fileId, date: recorded.date, projectId: recorded.projectId, source: recorded.filename,
+    recorded: { no: recorded.no, slipNumber: recorded.slipNumber, liveLines: recorded.liveLines, totalLines: recorded.totalLines },
+  };
+}
+
+/** Mọi cảnh báo của một phiếu với các dòng trong sổ. */
+function ledgerDuplicates(slip: ReviewedSlip, statement: boolean, supplierRows: readonly LedgerRowForMatch[]): DeliveryDuplicate[] {
+  const slips: DeliveryDuplicate[] = [];
+  // Phiếu đã được nêu cả tờ, hoặc chắc chắn là lần giao khác: các dòng của nó không cần nhắc nữa.
+  const settled = new Set<string>();
+  for (const [key, group] of groupByRecorded(supplierRows)) {
+    const duplicate = recordedSlipDuplicate(slip, statement, group);
+    if (duplicate) slips.push(duplicate);
+    const separateDelivery = numberMatch(slip, group.recorded) === "different" && !statement && !group.recorded.statement;
+    if (duplicate || separateDelivery) settled.add(key);
+  }
+
+  const exact: DeliveryDuplicate[] = [];
+  const near: DeliveryDuplicate[] = [];
+  for (const row of supplierRows) {
+    if (row.recorded !== null && settled.has(recordedKey(row.recorded))) continue;
+    const same = row.recorded === null && row.projectId === slip.projectId ? contentMatches(slip, row) : [];
+    if (same.length > 0) {
+      exact.push({ ...NO_TARGET, ...rowFacts(row), key: `row:${slip.no}:${row.id}`, kind: "row", at: [{ no: slip.no, lineIndexes: same }] });
+      continue;
+    }
+    const nearby = slip.lines.flatMap((l, i) => (sameDayAndItem(l, row) ? [i] : []));
+    if (nearby.length > 0) {
+      near.push({ ...NO_TARGET, ...rowFacts(row), key: `near:${slip.no}:${row.id}`, kind: "near", at: [{ no: slip.no, lineIndexes: nearby }] });
+    }
+  }
+  return [...slips, ...exact, ...near];
+}
+
+const contentKey = (l: ReviewedSlip["lines"][number]) => `${l.date}|${l.itemId}|${l.qty}`;
+
+/** Các dòng của `slip` có trong `other`. */
+function sharedLines(slip: ReviewedSlip, other: ReviewedSlip): number[] {
+  const keys = new Set(other.lines.map(contentKey));
+  return slip.lines.flatMap((l, i) => (keys.has(contentKey(l)) ? [i] : []));
+}
+
+/**
+ * Hai phiếu của cùng ảnh có thể là một lần giao chép hai lần (phiếu nhỏ nằm trọn trong phiếu lớn), hoặc bảng kê và phiếu
+ * lẻ của nó (chỉ cần chung một dòng: dòng khác có thể đã bị bỏ hay đọc sai).
+ */
+function pairDuplicate(a: ReviewedSlip, b: ReviewedSlip, withStatement: boolean): DeliveryDuplicate | null {
+  if (a.supplierId !== b.supplierId) return null;
+  const match = numberMatch(a, b);
+  const [inA, inB] = [sharedLines(a, b), sharedLines(b, a)];
+  const contained = match === "unknown" && (inA.length === a.lines.length || inB.length === b.lines.length);
+  const sameContent = a.projectId === b.projectId && (contained || (withStatement && inA.length > 0));
+  if (match !== "same" && !sameContent) return null;
+  return { ...NO_TARGET, key: `pair:${a.no}:${b.no}`, kind: "pair", at: [{ no: a.no, lineIndexes: inA }, { no: b.no, lineIndexes: inB }] };
+}
+
+/** Cảnh báo trùng của mọi phiếu sẽ ghi. `rows` là dòng còn sống; dòng của NCC khác được bỏ qua. */
+export function matchDeliveryDuplicates(slips: readonly ReviewedSlip[], rows: readonly LedgerRowForMatch[]): DeliveryDuplicate[] {
+  const ordered = [...slips].sort((a, b) => a.no - b.no);
+  const statements = statementNos(slips, rows);
+  const pairs = ordered.flatMap((a, i) => ordered.slice(i + 1).flatMap((b) => pairDuplicate(a, b, statements.has(a.no) || statements.has(b.no)) ?? []));
+  return [...pairs, ...ordered.flatMap((slip) => ledgerDuplicates(slip, statements.has(slip.no), rows.filter((r) => r.supplierId === slip.supplierId)))];
+}

@@ -13,6 +13,7 @@ import { prisma } from "@/lib/prisma";
 import { SPOOL_ROOT } from "@/lib/ai-spool/spool-paths";
 import { hasPendingJobs } from "@/lib/ai-spool/spool-store";
 import { readingState } from "./inbox-store";
+import { loadRecordedDelivery, type RecordedDelivery } from "./delivery-ledger-state";
 import { detailReadDocTypes } from "./detail-read";
 import { MAX_READ_ATTEMPTS, XLSX_MIME, type DocType, type HandoffKind, type InboxStatus } from "./inbox-types";
 import type { Proposal } from "./proposal-resolve";
@@ -193,6 +194,8 @@ export interface OwnerCardModel {
   scanMissing: boolean;
   /** Nghiệm thu / dự toán đã lưu thêm vào hồ sơ dự án: link hồ sơ; null khi chưa lưu. */
   recordHref: string | null;
+  /** Các phiếu giao hàng tệp đã ghi và tình trạng của chúng trong sổ; null với tệp khác. */
+  recordedDelivery: RecordedDelivery | null;
   /** Dự án đang hoạt động (cho "Khác…" và tên của lựa chọn), kèm chủ thể. */
   projects: { id: number; code: string; name: string; entityName: string | null; entityId: number | null }[];
   /** NCC và đội đang hoạt động (chủ sửa được vai trò đối tác AI đọc). */
@@ -214,7 +217,7 @@ export async function getOwnerCard(itemId: number): Promise<OwnerCardModel | nul
   });
   if (!r) return null;
   const proposal = (r.proposal as unknown as Proposal | null) ?? null;
-  const [projects, entities, suppliers, contractors] = await Promise.all([
+  const [projects, entities, suppliers, contractors, recordedDelivery] = await Promise.all([
     prisma.project.findMany({
       where: { deletedAt: null, status: "active" },
       select: { id: true, code: true, name: true, entityId: true, entity: { select: { name: true } } },
@@ -223,6 +226,7 @@ export async function getOwnerCard(itemId: number): Promise<OwnerCardModel | nul
     prisma.entity.findMany({ where: { deletedAt: null }, select: { id: true, name: true } }),
     prisma.supplier.findMany({ where: { deletedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.contractor.findMany({ where: { deletedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    r.status === "handed_off" && r.handoffKind === "deliveries" ? loadRecordedDelivery(r.handoff) : null,
   ]);
   return {
     id: r.id, filename: r.filename, mimeType: r.mimeType, createdAt: r.createdAt.toISOString(), uploaderName: r.uploader.name,
@@ -233,6 +237,7 @@ export async function getOwnerCard(itemId: number): Promise<OwnerCardModel | nul
     targetHref: r.status === "handed_off" ? handoffHref(r.id, r.handoffKind, r.handoff) : null,
     scanMissing: r.status === "handed_off" && num(asObject(r.handoff).contractId) !== null && num(asObject(r.handoff).scanId) === null,
     recordHref: r.status === "handed_off" ? savedRecordHref(r.handoffKind, r.handoff) : null,
+    recordedDelivery,
     projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name, entityId: p.entityId, entityName: p.entity?.name ?? null })),
     suppliers,
     contractors,

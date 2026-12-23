@@ -13,6 +13,7 @@ import { ConfirmCard } from "./confirm-card";
 import { DetectTemplateButton, KeepSummaryButton, RetryAttachButton, RetryDetailReadButton, SaveRecordButton } from "./item-actions";
 import { getDeliveryReview } from "@/lib/hop-tep-ai/delivery-review-data";
 import { DeliveryReview } from "./delivery-review";
+import { DeliveryRecordedSlips } from "./delivery-recorded-slips";
 import { getAcceptanceReview } from "@/lib/hop-tep-ai/acceptance-review-data";
 import { AcceptanceReview } from "./acceptance-review";
 import { getEstimateReview } from "@/lib/hop-tep-ai/estimate-review-data";
@@ -84,7 +85,11 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
     if (review) {
       return (
         <div className="space-y-3">
-          <p className="text-sm">AI đã đọc chi tiết phiếu giao hàng — gán vật tư cho từng dòng, kiểm số liệu rồi ghi vào sổ phiếu ngày.</p>
+          <p className="text-sm">
+            {review.set.slips.length > 1
+              ? `AI đã đọc chi tiết ${review.set.slips.length} phiếu giao hàng trong tệp — kiểm NCC, công trình và ngày của từng phiếu, gán vật tư cho từng dòng rồi ghi một lần vào sổ phiếu ngày.`
+              : "AI đã đọc chi tiết phiếu giao hàng — gán vật tư cho từng dòng, kiểm số liệu rồi ghi vào sổ phiếu ngày."}
+          </p>
           <DeliveryReview model={review} />
           <KeepSummaryButton itemId={card.id} />
           {card.proposal && <ProposalFacts proposal={card.proposal} />}
@@ -175,6 +180,7 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
           Đã chuyển: <span className="font-medium">{card.handoffKind ? HANDOFF_KIND_LABELS[card.handoffKind] : "—"}</span>
           {card.targetHref && card.handoffKind !== "summary_only" && <> · <Link href={card.targetHref} className="hover:underline">Mở nơi đã chuyển</Link></>}
         </p>
+        {card.recordedDelivery && <DeliveryRecordedSlips recorded={card.recordedDelivery} />}
         {card.handoffKind === "deliveries" && (
           <p className="text-sm text-muted-foreground">Mỗi dòng đã ghi mang ghi chú “Hộp tệp AI #{card.id}”; sửa hay xóa dòng ở trang phiếu ngày của NCC.</p>
         )}
