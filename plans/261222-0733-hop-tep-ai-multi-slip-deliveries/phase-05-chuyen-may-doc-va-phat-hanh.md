@@ -62,4 +62,6 @@ Máy đọc dùng prompt v3, ảnh thật đầu tiên được ghi đúng dư�
 - **Bước 1 xong:** commit chuyển máy đọc `98ac1f2`, đứng riêng nên revert được một mình. Prompt và JSON Schema đúng hai mã băm của lần đọc thử đạt; một test giữ hai mã băm đó, đổi một chữ là test hỏng.
 - **Bước 2 xong:** typecheck, lint sạch; 2923 test unit và 504 test integration đạt; `npm run build` đạt.
 - Kết quả dạng một phiếu về sau khi đã chuyển vẫn nhận và ghi được: các test integration cũ gửi đúng dạng đó qua máy đọc mới.
-- **Còn lại, cần chủ:** phát hành (bước 3), ảnh thật đầu tiên và các ảnh sau (bước 4–7), xóa thư mục thử (bước 8).
+- **Bước 3 xong (23/12/2026):** #90 đã gộp, production chạy `2776bbf` từ 22:05. Chi tiết ở "Đợt 14" của [báo cáo triển khai](../261201-1051-hop-tep-ai-claude-cli/reports/trien-khai-production-hop-tep-ai.md).
+- **Bước 6:** có một tệp như vậy, tệp #45.
+- **Còn lại, cần chủ:** ảnh thật đầu tiên và các ảnh sau (bước 4–7), xóa thư mục thử (bước 8).

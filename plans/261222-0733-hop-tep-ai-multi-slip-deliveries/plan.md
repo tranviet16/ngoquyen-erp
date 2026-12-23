@@ -33,7 +33,7 @@ Quy ước trong các phase: `HTA` = `lib/hop-tep-ai`, `UI` = `app/(app)/hop-tep
 | 2 | [Ghi phiếu, kiểm trùng, bàn giao](./phase-02-ghi-phieu-va-kiem-trung.md) | Done (đã review riêng) |
 | 3 | [Trang duyệt nhiều phiếu](./phase-03-trang-duyet-nhieu-phieu.md) | Done (đã review riêng cùng Phase 4) |
 | 4 | [Trang sau khi ghi và tài liệu](./phase-04-sau-khi-ghi-va-tai-lieu.md) | Done |
-| 5 | [Chuyển máy đọc và phát hành](./phase-05-chuyen-may-doc-va-phat-hanh.md) | Code xong; chờ chủ cho phát hành (bước 3–8) |
+| 5 | [Chuyển máy đọc và phát hành](./phase-05-chuyen-may-doc-va-phat-hanh.md) | Đã phát hành 23/12/2026; chờ chủ nghiệm thu ảnh thật (bước 4–8) |
 
 Tuần tự 1 → 5, không phase nào chạy song song (2 và 3 cùng sửa `delivery-review.tsx`). Phase 2 chỉ bắt đầu khi bước thử ảnh thật ở Phase 1 đạt. Mọi phase kết thúc với typecheck, lint và test sạch. Cả năm phase lên trong một lần phát hành.
 
