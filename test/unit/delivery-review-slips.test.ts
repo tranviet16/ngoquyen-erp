@@ -64,7 +64,7 @@ describe("trang duyệt phiếu giao hàng", () => {
     }
     expect(text).toContain("chưa có ngày · Xi măng Phương Minh Thiếu ngày");
     expect(text).toContain("Ghi 3 phiếu (3 dòng) vào sổ phiếu ngày");
-    expect(text).toContain("Cần phiếu 2: chọn ngày của phiếu.");
+    expect(text).toMatch(/Còn 1 việc trước khi ghi được: *Phiếu 2 *: chọn ngày của phiếu/);
     expect(text).toContain("Phiếu không in tên NCC — đang dùng NCC đã xác nhận cho tệp.");
     expect(html).toContain('aria-label="Số lượng dòng 1 phiếu 2"');
   });
@@ -93,12 +93,46 @@ describe("trang duyệt phiếu giao hàng", () => {
     expect(text).toContain("tick xác nhận NCC và công trình của các phiếu");
   });
 
+  it("phiếu in đúng tên một NCC khác trong danh mục: có nút đổi một lần, nêu số phiếu khi tệp có nhiều phiếu", () => {
+    const printed = slip({ supplierName: "BÃI CÁT, SÔNG LAM" });
+    const text = textOf(render(modelOf([printed, slip({ slipNumber: "0072", supplierName: null }), { ...printed, slipNumber: "0073" }])));
+    expect(text).toContain("Phiếu 1, 3 in tên «Bãi cát Sông Lam»");
+    expect(text).toMatch(/Đổi phiếu 1, 3 sang «Bãi cát Sông Lam»/);
+    expect(textOf(render(modelOf([printed])))).toMatch(/Đổi sang «Bãi cát Sông Lam»/);
+    expect(textOf(render(modelOf([slip()])))).not.toMatch(/Đổi (phiếu .*)?sang «/);
+  });
+
+  it("dòng còn trống vật tư có nút chọn nhanh; dòng có vật tư mà chưa có giá có cảnh báo và được đếm cạnh nút ghi", () => {
+    const quoted = [...items, { id: 2, code: "CV1", name: "Cát vàng loại 1", unit: "m3" }];
+    const quotesBySupplier = { 10: [{ id: 1, itemId: 2, unitPrice: "250000", effectiveFrom: "2026-11-01" }] };
+    const empty = modelOf([slip()], { items: quoted, quotesBySupplier });
+    empty.set.slips[0].lines[0].itemId = null;
+    const text = textOf(render(empty));
+    expect(text).toMatch(/Cát vàng loại 1 \(m3\) · có báo giá.*Cát vàng \(m3\) · chưa có báo giá/);
+    expect(text).not.toContain("chưa có đơn giá");
+    const unpriced = textOf(render(modelOf([slip(), slip({ slipNumber: "0072" })])));
+    expect(unpriced).toContain("chưa có đơn giá — ghi được, nhưng chưa vào công nợ");
+    expect(unpriced).toContain("2 dòng chưa có đơn giá: vẫn ghi được, nhưng chưa vào công nợ NCC cho tới khi có giá.");
+  });
+
+  it("phiếu cùng số đã ghi ở tệp khác: báo ở dải tóm tắt và trên thẻ, kèm link tệp kia, không bắt tick", () => {
+    const recorded = { fileId: 77, filename: "anh-cu.jpg", no: 1, slipNumber: "0072", numberDoubted: false, date: "2026-11-28", projectId: 20, totalLines: 2, liveLines: 1, statement: false };
+    const row = { id: 100, supplierId: 10, projectId: 20, date: "2026-11-28", itemId: 1, qty: "9", source: "hộp tệp", recorded };
+    const html = render(modelOf([slip(), slip({ slipNumber: "0072" })], { comparisonRows: [row] }));
+    const text = textOf(html);
+    expect(text).toContain("Có thể đã ghi ở tệp khác · Đủ");
+    expect(text).toContain("Mục hộp tệp #77 («anh-cu.jpg») đã ghi phiếu số 0072 ngày 28/11/2026, HT-1, còn 1/2 dòng trong sổ.");
+    expect(html).toContain('href="/api/hop-tep-ai/77/file"');
+    expect(html.match(/role="note"/g)).toHaveLength(1);
+    expect(text).not.toMatch(/Có thể trùng — tick|Còn \d+ việc/);
+  });
+
   it("dòng sổ cùng ngày, cùng vật tư, khác số lượng: hiện hai tổng để so, không bắt tick", () => {
     const row = { id: 100, supplierId: 10, projectId: 20, date: "2026-12-03", itemId: 1, qty: "12", source: "nhập tay", recorded: null };
     const text = textOf(render(modelOf([slip(), slip({ slipNumber: "0072" })], { comparisonRows: [row] })));
     expect(text).toContain("03/12/2026 · Cát vàng · Xi măng Phương Minh — sổ: 1 dòng, tổng 12 · ảnh này: 4 + 4 = 8");
     expect(text).toContain("#100: 12, HT-1, nhập tay");
-    expect(text).not.toContain("Cần ");
+    expect(text).not.toMatch(/Cần |Còn \d+ việc/);
   });
 
   it("NCC mặc định đã bị xóa: trang vẫn mở, ô NCC trống để chọn lại", () => {

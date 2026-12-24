@@ -1,8 +1,8 @@
 /**
  * Dữ liệu trang duyệt phiếu giao hàng: mọi phiếu dựng từ kết quả đọc chi tiết, danh mục để chọn (vật tư, NCC, công
- * trình), NCC và công trình đã xác nhận làm mặc định, báo giá đang dùng của mọi NCC, và các dòng sổ đã có vào những ngày
- * đọc được để so sánh. Dòng không in đơn giá được điền sẵn giá theo báo giá của NCC mặc định tại ngày của dòng
- * (`delivery-quote-prefill.ts`, sửa được). Bản đang sửa chỉ nằm ở trình duyệt.
+ * trình), NCC và công trình đã xác nhận làm mặc định, báo giá đang dùng của mọi NCC, và các dòng sổ để so sánh. Vật tư điền
+ * sẵn được xét theo NCC mặc định (`delivery-item-suggest.ts`); dòng không in đơn giá được điền sẵn giá theo báo giá của NCC đó
+ * tại ngày của dòng (`delivery-quote-prefill.ts`, sửa được). Bản đang sửa chỉ nằm ở trình duyệt.
  *
  * Không phải file "use server"; quyền (chủ) do trang kiểm.
  */
@@ -12,7 +12,9 @@ import { prisma } from "@/lib/prisma";
 import { deliveryTargetOf, liveDefaults, proposalHasSeveralDocuments } from "./delivery-commit-checks";
 import { loadLedgerRows } from "./delivery-duplicates";
 import type { LedgerRowForMatch } from "./delivery-duplicate-match";
-import { applyQuotePrice, type SlipQuote } from "./delivery-quote-prefill";
+import { indexItems, prefillForSupplier } from "./delivery-item-suggest";
+import type { SlipQuote } from "./delivery-quote-prefill";
+import { compareSlipNumbers } from "./delivery-slip-number";
 import { buildDeliverySlipSet, type SlipDraft } from "./delivery-slip-set";
 import type { DeliveryReviewModel } from "./delivery-slip-state";
 import { deliveryReaderCopiesAll } from "./extract/delivery-extract-prompt";
@@ -42,11 +44,19 @@ function readDates(slips: readonly SlipDraft[]): string[] {
   return [...new Set(dates.filter((d): d is string => !!d))];
 }
 
-/** Dòng sổ của NCC mặc định vào các ngày này. Dòng ở ngày khác không bao giờ là dòng "để so sánh". */
-async function comparisonRowsOf(fileId: number, supplierId: number | null, dates: readonly string[]): Promise<LedgerRowForMatch[]> {
-  if (supplierId === null || dates.length === 0) return [];
-  const wanted = new Set(dates);
-  return (await loadLedgerRows(prisma, { fileId, supplierIds: [supplierId], dates })).filter((r) => wanted.has(r.date));
+/**
+ * Dòng sổ để so với ảnh: dòng vào các ngày đọc được, và phiếu đã ghi ở tệp khác mang cùng số với một phiếu của ảnh (báo
+ * được ngay khi mở trang, dù khác ngày). Lấy của mọi NCC, vì người duyệt có thể đổi NCC của từng phiếu. Phiếu đã ghi thì
+ * giữ đủ các dòng của nó: so một phần của một bảng kê sẽ ra kết luận khác server.
+ */
+async function comparisonRowsOf(fileId: number, supplierIds: readonly number[], slips: readonly SlipDraft[]): Promise<LedgerRowForMatch[]> {
+  const dates = new Set(readDates(slips));
+  const rows = await loadLedgerRows(prisma, { fileId, supplierIds, dates: [...dates] });
+  const slipKey = (r: LedgerRowForMatch) => (r.recorded ? `${r.recorded.fileId}:${r.recorded.no}` : null);
+  const sameNumber = (r: LedgerRowForMatch) => r.recorded !== null && slips.some((s) => compareSlipNumbers(s.slipNumber, r.recorded!.slipNumber) === "same");
+  const wanted = (r: LedgerRowForMatch) => dates.has(r.date) || sameNumber(r);
+  const wantedSlips = new Set(rows.filter(wanted).map(slipKey));
+  return rows.filter((r) => (r.recorded ? wantedSlips.has(slipKey(r)) : wanted(r)));
 }
 
 /** `null` khi tệp không còn chờ duyệt phiếu, hoặc kết quả đọc / lựa chọn không đúng dạng phiếu. */
@@ -74,7 +84,8 @@ export async function getDeliveryReview(itemId: number): Promise<DeliveryReviewM
     severalDocuments: proposalHasSeveralDocuments(row.proposal), readerCopiesAll: deliveryReaderCopiesAll(),
   });
   const quotes = defaults.supplierId !== null ? quotesBySupplier[defaults.supplierId] ?? [] : [];
-  set.slips = set.slips.map((s) => ({ ...s, lines: s.lines.map((l) => applyQuotePrice(l, quotes)) }));
-  const comparisonRows = await comparisonRowsOf(itemId, defaults.supplierId, readDates(set.slips));
+  const itemIndex = indexItems(items);
+  set.slips = set.slips.map((s) => ({ ...s, lines: s.lines.map((l) => prefillForSupplier(l, itemIndex, quotes)) }));
+  const comparisonRows = await comparisonRowsOf(itemId, suppliers.map((s) => s.id), set.slips);
   return { itemId, set, items, suppliers, projects, defaults, quotesBySupplier, comparisonRows };
 }

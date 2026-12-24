@@ -6,8 +6,8 @@
  *     được thì để trống và báo;
  *   - mỗi dòng có ngày ghi riêng: ngày in ở ô ngày của dòng, ô trống thì lấy ngày của dòng trên, rồi ngày phiếu
  *     (`lineDates`);
- *   - gợi ý vật tư trong danh mục khi tên in trùng gần đúng đúng một vật tư (`findSimilarNames`); AI không
- *     tạo vật tư mới;
+ *   - gợi ý vật tư trong danh mục khi tên in trùng gần đúng đúng một vật tư (`suggestItem`; trang duyệt xét thêm báo giá
+ *     của NCC, xem `delivery-item-suggest.ts`); AI không tạo vật tư mới;
  *   - kiểm số học (SL × ĐG ≈ thành tiền; tổng các dòng ≈ tổng tiền hàng in, hoặc tổng in khi không in tổng tiền hàng;
  *     tổng tiền hàng + thuế ≈ tổng cộng) và SL dễ đọc lệch 1000 lần khi không có thành tiền để đối chiếu — chỉ cảnh báo;
  *   - thuế GTGT in trên tài liệu được giữ để người duyệt chọn ghi một dòng Thuế HĐ vào công nợ NCC;
@@ -18,7 +18,7 @@
  */
 
 import { parseDateText, parseNumberText, todayInVietnam } from "@/lib/du-an/dt-hd-tt/invoice-pdf/parse-vn-number";
-import { findSimilarNames, normalizeRecordName } from "@/lib/master-data/name-match";
+import { normalizeRecordName } from "@/lib/master-data/name-match";
 import type { DeliveryExtractLine, DeliveryExtraction } from "./extract/delivery-extract-schema";
 import { chooseNumberStyle, numberStyleWarning, toVnNumberText, unreadableCount, type NumberStyle, type NumberStyleScore } from "./number-style";
 
@@ -34,6 +34,11 @@ export interface DraftLine {
   printedName: string;
   printedUnit: string | null;
   itemId: number | null;
+  /**
+   * Vật tư của dòng từ đâu ra: "reviewer" khi người duyệt tự chọn (hoặc tự xóa trống) ở dòng này; `{ no, readNo }` khi
+   * nhận theo dòng người duyệt đã chọn ở phiếu `no` của cùng ảnh; không có / null khi do hệ thống điền sẵn hoặc còn trống.
+   */
+  itemFrom?: "reviewer" | { no: number; readNo: number } | null;
   qtyText: string;
   unitPriceText: string;
   amountText: string;
@@ -256,9 +261,17 @@ function lineDates(
   return { dates, warnings };
 }
 
+/**
+ * Khóa so tên vật tư in với danh mục: thêm cho `normalizeRecordName` cách viết kích thước ("1×2" = "1 x 2" = "1x2"). Dấu
+ * "*" và "/" giữ nguyên, vì danh mục có những vật tư chỉ khác nhau ở dấu đó.
+ */
+export const itemNameKey = (name: string): string =>
+  normalizeRecordName(name).replace(/×/g, "x").replace(/(\d)\s*x\s*(?=\d)/g, "$1x");
+
 /** Vật tư gợi ý cho tên in: chỉ khi khớp gần đúng đúng một vật tư. */
 export function suggestItem(printedName: string, items: readonly CatalogItem[]): number | null {
-  const matches = findSimilarNames(printedName, items);
+  const key = itemNameKey(printedName);
+  const matches = key ? items.filter((i) => itemNameKey(i.name) === key) : [];
   return matches.length === 1 ? matches[0].id : null;
 }
 
@@ -343,6 +356,9 @@ export function parseLine(l: LineNumberCells): ParsedLine {
   };
 }
 
+/** Ô số để trống. Giấy hay gạch ngang thay ô trống, nên "-" cũng là trống: khi ghi, ô đó không có số. */
+export const isBlankCell = (text: string): boolean => parseNumberText(text, "vn") === null;
+
 const ok = (n: number | null): n is number => n !== null && !Number.isNaN(n);
 
 /** Đối chiếu SL × ĐG với thành tiền in; null khi dòng thiếu một trong ba số. */
@@ -352,6 +368,8 @@ function arithmeticCheck(p: ParsedLine): { product: number; amount: number; matc
   return { product, amount: p.amount, matches: Math.abs(product - p.amount) <= ROUNDING_TOLERANCE };
 }
 
+export const MISSING_LINE_DATE = "chưa có ngày";
+
 /**
  * Lý do chặn ghi của một dòng (rỗng = ghi được). ĐVT in khác ĐVT danh mục chặn cho tới khi người duyệt tick đã
  * đổi SL / ĐG về ĐVT danh mục: dòng được ghi theo ĐVT danh mục, và đơn giá còn thành báo giá tự tạo.
@@ -360,7 +378,7 @@ export function lineProblems(l: DraftLine, items: ReadonlyMap<number, CatalogIte
   const p = parseLine(l);
   const problems: string[] = [];
   const item = l.itemId !== null ? items.get(l.itemId) : undefined;
-  if (!isIsoDate(l.date)) problems.push("chưa có ngày");
+  if (!isIsoDate(l.date)) problems.push(MISSING_LINE_DATE);
   if (l.itemId === null) problems.push("chưa gán vật tư");
   else if (!item) problems.push("vật tư không còn trong danh mục");
   if (p.qty === null) problems.push("thiếu số lượng");
@@ -395,6 +413,13 @@ export function lineWarnings(l: DraftLine): string[] {
   if (ambiguity) warnings.push(ambiguity);
   return warnings;
 }
+
+/**
+ * Dòng đã có vật tư và ngày mà ô đơn giá trống: ghi được, nhưng công nợ chỉ nhận dòng có giá. Chưa đủ vật tư, ngày thì
+ * chưa nói được vì giá theo báo giá còn chưa tra. Có thành tiền mà thiếu đơn giá thì đã bị chặn ở `lineProblems`.
+ */
+export const lacksPrice = (l: DraftLine): boolean =>
+  l.itemId !== null && isIsoDate(l.date) && isBlankCell(l.unitPriceText) && isBlankCell(l.amountText);
 
 /** Thành tiền của dòng như sẽ ghi (thành tiền in nếu có, không thì SL × ĐG). */
 export function lineTotal(l: DraftLine): number | null {

@@ -43,9 +43,9 @@ export async function extractedFile(
   return id;
 }
 
-/** Một phiếu trong kết quả đọc nhiều phiếu. */
+/** Một phiếu trong kết quả đọc nhiều phiếu. Không in tên NCC: in tên một NCC trong danh mục mà ghi cho NCC khác thì phải xác nhận. */
 export const readSlip = (over: Partial<StoredSlip> = {}): StoredSlip => ({
-  position: "hàng trên, bên trái", slipNumber: "0071", date: "2026-11-20", supplierName: "Xi măng Phương Minh", supplierTaxCode: null,
+  position: "hàng trên, bên trái", slipNumber: "0071", date: "2026-11-20", supplierName: null, supplierTaxCode: null,
   projectText: "Trường mầm non", receiverName: null,
   lines: [{ name: "Cát vàng", unit: "m3", qty: "4", unitPrice: null, amount: null, note: null, date: null }],
   subtotal: null, vatRate: null, vatAmount: null, totalAmount: null, unsure: [], ...over,

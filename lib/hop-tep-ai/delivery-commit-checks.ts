@@ -15,7 +15,7 @@ import { assertPeriodOpen } from "@/lib/vat-tu-ncc/period-lock";
 import { MaterialScopeError, resolveMaterialEntityId } from "@/lib/vat-tu-ncc/pair-scope";
 import type { DeliveryCommitPayload, DeliveryCommitSlip } from "./delivery-commit-schema";
 import { taxCodeMismatch } from "./delivery-draft";
-import { sharedTargetWarning, slipCountWarning } from "./delivery-slip-set";
+import { slipCountWarning, targetsWarning } from "./delivery-slip-set";
 import { deliveryReaderCopiesAll } from "./extract/delivery-extract-prompt";
 import type { StoredDelivery } from "./extract/delivery-extract-schema";
 import type { InboxTx } from "./handoff-tx";
@@ -85,15 +85,15 @@ export async function assertConfirmations(
 
   const defaults = await liveDefaults(target);
   const chosen = new Map(payload.slips.map((s) => [s.no, s]));
-  const targetsWarning = sharedTargetWarning(stored.slips.map((printed, i) => {
+  const suppliers = await prisma.supplier.findMany({ where: { deletedAt: null }, select: { id: true, name: true, taxCode: true } });
+  const targets = targetsWarning(stored.slips.map((printed, i) => {
     const { supplierId, projectId } = chosen.get(i + 1) ?? defaults;
-    return { no: i + 1, printedSupplierName: printed.supplierName, printedProjectText: printed.projectText, supplierId, projectId };
-  }));
-  if (targetsWarning !== null && !payload.targetsConfirmed) throw new Error(`Chưa xác nhận NCC và công trình của các phiếu: ${targetsWarning}`);
+    return {
+      no: i + 1, skipped: !chosen.has(i + 1), printedSupplierName: printed.supplierName, printedProjectText: printed.projectText, supplierId, projectId,
+    };
+  }), suppliers);
+  if (targets !== null && !payload.targetsConfirmed) throw new Error(`Chưa xác nhận NCC và công trình của các phiếu: ${targets} (Không thấy câu này trên trang thì bấm «Tải lại danh mục»; vẫn không thấy thì tải lại trang và duyệt lại tệp.)`);
 
-  const suppliers = await prisma.supplier.findMany({
-    where: { id: { in: payload.slips.map((s) => s.supplierId) } }, select: { id: true, taxCode: true },
-  });
   const taxCodeOf = new Map(suppliers.map((s) => [s.id, s.taxCode]));
   for (const slip of payload.slips) {
     const mismatch = taxCodeMismatch(stored.slips[slip.no - 1].supplierTaxCode, taxCodeOf.get(slip.supplierId) ?? null);

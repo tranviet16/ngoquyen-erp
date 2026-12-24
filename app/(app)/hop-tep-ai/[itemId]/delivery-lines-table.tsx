@@ -11,11 +11,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SearchableSelect, type SearchableOption } from "@/components/ui/searchable-select";
 import {
-  formatPlain, isoToDmy, lineProblems, lineWarnings, parseLine, slipDateWarning, unitMismatch, type CatalogItem, type DraftLine,
+  formatPlain, isoToDmy, lacksPrice, lineProblems, lineWarnings, parseLine, slipDateWarning, unitMismatch, type DraftLine,
 } from "@/lib/hop-tep-ai/delivery-draft";
+import { suggestForSupplier } from "@/lib/hop-tep-ai/delivery-item-suggest";
 import type { SlipDoubt } from "@/lib/hop-tep-ai/delivery-slip-set";
 import { suggestedLineDate } from "@/lib/hop-tep-ai/delivery-slip-dates";
-import type { SlipState } from "@/lib/hop-tep-ai/delivery-slip-state";
+import { quotesOf, type ReviewCatalog, type SlipLine, type SlipState } from "@/lib/hop-tep-ai/delivery-slip-state";
 
 const cell = "px-2 py-1.5 align-top";
 
@@ -43,22 +44,25 @@ export function SuggestedDate({ suggested, doubts, current, onAccept }: {
 
 interface DeliveryLinesTableProps {
   slip: SlipState;
-  items: ReadonlyMap<number, CatalogItem>;
+  catalog: ReviewCatalog;
   itemOptions: readonly SearchableOption[];
   today: string;
   /** Các dòng (0-based) đang bị nhắc ở danh sách trùng. */
   duplicateLines: ReadonlySet<number>;
   /** " phiếu 3" với tệp nhiều phiếu, để tên ô đọc lên không trùng nhau. */
   labelSuffix: string;
-  onLine: (index: number, patch: Partial<DraftLine>) => void;
+  /** Sửa các ô khác vật tư. */
+  onLine: (index: number, patch: Partial<Omit<DraftLine, "itemId">>) => void;
+  onItem: (index: number, itemId: number | null) => void;
   onRemove: (index: number) => void;
   onAcceptDate: (index: number) => void;
   onReloadCatalog: () => void;
 }
 
 export function DeliveryLinesTable({
-  slip, items, itemOptions, today, duplicateLines, labelSuffix, onLine, onRemove, onAcceptDate, onReloadCatalog,
+  slip, catalog, itemOptions, today, duplicateLines, labelSuffix, onLine, onItem, onRemove, onAcceptDate, onReloadCatalog,
 }: DeliveryLinesTableProps) {
+  const { items } = catalog;
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[1060px] text-sm">
@@ -112,9 +116,10 @@ export function DeliveryLinesTable({
                   <SearchableSelect
                     name={`delivery-item-${slip.read.no}-${l.readNo}`} aria-label={named("Vật tư")}
                     options={itemOptions} value={l.itemId !== null ? String(l.itemId) : ""}
-                    onChange={(v) => onLine(i, { itemId: v ? Number(v) : null })}
+                    onChange={(v) => onItem(i, v ? Number(v) : null)}
                     placeholder="Tìm vật tư…"
                   />
+                  <ItemHints slip={slip} line={l} catalog={catalog} name={named("Chọn nhanh vật tư")} onItem={(id) => onItem(i, id)} />
                   {unitMismatch(l.printedUnit, item) && (
                     <label className="mt-1 flex items-start gap-1.5 text-xs text-amber-800 dark:text-amber-300">
                       <input type="checkbox" className="mt-0.5" checked={l.unitConfirmed} onChange={(e) => onLine(i, { unitConfirmed: e.target.checked })} />
@@ -140,6 +145,9 @@ export function DeliveryLinesTable({
                   {l.quotePrice && (
                     <span className="block text-xs text-muted-foreground">giá theo báo giá từ {isoToDmy(l.quotePrice.effectiveFrom)}</span>
                   )}
+                  {lacksPrice(l) && (
+                    <span className="block text-xs text-amber-800 dark:text-amber-300">chưa có đơn giá — ghi được, nhưng chưa vào công nợ</span>
+                  )}
                 </td>
                 <td className={cell}>
                   <Input inputMode="decimal" aria-label={named("Thành tiền")} value={l.amountText} onChange={(e) => onLine(i, { amountText: e.target.value })} />
@@ -155,6 +163,37 @@ export function DeliveryLinesTable({
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Dưới ô vật tư: nút chọn nhanh khi còn trống, hoặc cho biết vật tư được điền theo dòng nào. */
+function ItemHints({ slip, line, catalog, name, onItem }: {
+  slip: SlipState; line: SlipLine; catalog: ReviewCatalog; name: string; onItem: (itemId: number) => void;
+}) {
+  const { itemFrom } = line;
+  if (line.itemId !== null) {
+    if (!itemFrom || itemFrom === "reviewer") return null;
+    const source = itemFrom.no === slip.read.no ? "một dòng khác của phiếu này" : `phiếu ${itemFrom.no}`;
+    return <span className="block text-xs text-muted-foreground">điền theo vật tư đã chọn ở {source}, cùng tên in</span>;
+  }
+  const { choices } = suggestForSupplier(line.printedName, catalog.itemIndex, quotesOf(slip, catalog));
+  if (choices.length === 0) return null;
+  return (
+    <div role="group" aria-label={name} className="mt-1 flex flex-wrap gap-1">
+      {choices.map(({ item, quoted }) => (
+        <Button
+          key={item.id} type="button" variant="outline" size="sm"
+          onClick={(e) => {
+            // Nút mất sau khi chọn: đưa con trỏ bàn phím về ô vật tư của dòng.
+            e.currentTarget.closest("td")?.querySelector("input")?.focus();
+            onItem(item.id);
+          }}
+          className="h-auto min-h-6 max-w-full py-0.5 text-left text-xs whitespace-normal"
+        >
+          {item.name} ({item.unit}) · {quoted ? "có báo giá" : "chưa có báo giá"}
+        </Button>
+      ))}
     </div>
   );
 }

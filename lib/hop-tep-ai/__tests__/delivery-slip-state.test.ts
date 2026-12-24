@@ -84,7 +84,7 @@ describe("tệp một phiếu", () => {
     }]);
     const priced = editSlip(state, 1, (s) => updateLine(s, 1, { qtyText: "1", unitPriceText: "100.000", itemId: null }, catalog));
     expect(reviewProblems(priced, model, catalog)).toEqual([
-      "chọn ngày của phiếu", "tick xác nhận phiếu đúng của NCC đã chọn", "dòng 1: chưa có ngày", "dòng 2: chưa có ngày, chưa gán vật tư",
+      "chọn ngày của phiếu", "tick xác nhận phiếu đúng của NCC đã chọn", "dòng 2: chưa gán vật tư",
       "thuế GTGT: chưa có số hóa đơn",
     ]);
     const dated = editSlip(priced, 1, (s) => changeDate(s, "2026-12-03", catalog));
@@ -113,7 +113,7 @@ describe("ngày AI đọc chưa chắc", () => {
   it("ngày phiếu: để trống và chặn ghi; dùng ngày đó thì các dòng theo phiếu cũng có ngày và giá theo báo giá", () => {
     const { model, catalog, state } = open([{ unsure: [{ field: "date", line: null, note: "số 3 hay 8" }] }]);
     expect(state.slips[0]).toMatchObject({ date: "", read: { suggestedDate: "2026-12-03" } });
-    expect(reviewProblems(state, model, catalog)).toEqual(["chọn ngày của phiếu", "dòng 1: chưa có ngày"]);
+    expect(reviewProblems(state, model, catalog)).toEqual(["chọn ngày của phiếu"]);
     expect(slipStatus(state.slips[0], catalog)).toBe("Thiếu ngày");
     const accepted = editSlip(state, 1, (s) => acceptSlipDate(s, catalog));
     expect(accepted.slips[0]).toMatchObject({ date: "2026-12-03", lines: [{ date: "2026-12-03", unitPriceText: "250.000" }] });
@@ -127,7 +127,7 @@ describe("ngày AI đọc chưa chắc", () => {
     }]);
     const dates = (s: ReviewState) => s.slips[0].lines.map((l) => l.date);
     expect(dates(state)).toEqual(["2026-12-01", "", "", "2026-12-04", "2026-12-04"]);
-    expect(slipProblems(state.slips[0], catalog)).toEqual(["dòng 2: chưa có ngày", "dòng 3: chưa có ngày"]);
+    expect(slipProblems(state.slips[0], catalog)).toEqual(["dòng 2, 3: chưa có ngày"]);
     expect(dates(editSlip(state, 1, (s) => acceptLineDate(s, 1, catalog)))).toEqual(["2026-12-01", "2026-12-02", "2026-12-02", "2026-12-04", "2026-12-04"]);
     const shorter = editSlip(state, 1, (s) => removeLine(s, 0));
     expect(dates(editSlip(shorter, 1, (s) => acceptLineDate(s, 0, catalog)))).toEqual(["2026-12-02", "2026-12-02", "2026-12-04", "2026-12-04"]);
@@ -255,30 +255,30 @@ describe("tệp nhiều phiếu", () => {
 
   it("hai tên NCC in khác nhau trỏ cùng một NCC: phải tick đúng câu đang hiện; bỏ qua phiếu kia vẫn phải tick", () => {
     const { model, catalog, state } = open([{ supplierName: "Xi măng Phương Minh" }, { slipNumber: "0072", supplierName: "Bãi cát Sông Lam" }, { slipNumber: "0073" }]);
-    const warning = targetsWarningOf(state, model.defaults)!;
+    const warning = targetsWarningOf(state, model)!;
     expect(warning).toMatch(/phiếu 1 in «Xi măng Phương Minh», phiếu 2 in «Bãi cát Sông Lam»/);
     const ticked = { ...state, targetsAck: warning };
     expect(fileProblems(ticked, model)).toEqual([]);
     expect(commitPayloadOf(ticked, model).targetsConfirmed).toBe(true);
     expect(fileProblems(toggleSkip(ticked, 1), model)).toEqual([]); // vẫn cùng câu: phiếu 1 mang NCC mặc định
-    expect(targetsWarningOf(toggleSkip(state, 1), model.defaults)).toBe(warning);
+    expect(targetsWarningOf(toggleSkip(state, 1), model)).toBe(warning);
     // Đổi phiếu 3 sang NCC khác làm câu đổi: dấu tick cũ hết hiệu lực.
     const other = editSlip(ticked, 3, (s) => changeSupplier(s, S2, catalog));
     expect(fileProblems(other, model)).toEqual(["tick xác nhận NCC và công trình của các phiếu"]);
     expect(commitPayloadOf(other, model).targetsConfirmed).toBe(false);
-    expect(targetsWarningOf(editSlip(state, 2, (s) => changeSupplier(s, S2, catalog)), model.defaults)).toBeNull();
+    expect(targetsWarningOf(editSlip(state, 2, (s) => changeSupplier(s, S2, catalog)), model)).toBeNull();
   });
 
   it("đã tick rồi đổi cả hai phiếu sang một NCC hoặc công trình khác: câu y như cũ nhưng phải tick lại", () => {
     const { model, catalog, state } = open([
-      { supplierName: "Xi măng Phương Minh", projectText: "Trường mầm non" }, { slipNumber: "0072", supplierName: "Bãi cát Sông Lam", projectText: "Nhà văn hóa" },
+      { supplierName: "Bãi Đồng Xuân", projectText: "Trường mầm non" }, { slipNumber: "0072", supplierName: "Bãi Phú Thịnh", projectText: "Nhà văn hóa" },
     ]);
-    const warning = targetsWarningOf(state, model.defaults)!;
+    const warning = targetsWarningOf(state, model)!;
     const ticked = { ...state, targetsAck: warning };
     const moves: ((s: SlipState) => SlipState)[] = [(s) => changeSupplier(s, S2, catalog), (s) => ({ ...s, projectId: P2 })];
     for (const move of moves) {
       const moved = editSlip(editSlip(ticked, 1, move), 2, move);
-      expect(targetsWarningOf(moved, model.defaults)).toBe(warning);
+      expect(targetsWarningOf(moved, model)).toBe(warning);
       expect(fileProblems(moved, model)).toEqual(["tick xác nhận NCC và công trình của các phiếu"]);
       expect(commitPayloadOf(moved, model).targetsConfirmed).toBe(false);
     }
@@ -305,6 +305,20 @@ describe("tệp nhiều phiếu", () => {
     expect(next.slips.map((s) => [s.receiverName, s.supplierId, ...s.lines.map((l) => l.qtyText)])).toEqual([["Người nhận", S1, "7", "7"], ["Người nhận", S2, "7"]]);
     // Vật tư đã bị xóa khỏi danh mục: dấu tick không còn nghĩa.
     expect(receiveCatalog(edited, catalog, reviewCatalogOf({ ...model, items: [BRICK] })).slips[0].lines.map((l) => l.unitConfirmed)).toEqual([false, true]);
+  });
+
+  it("tải lại danh mục sau khi thêm báo giá: dòng chờ giá được điền; giá đã gõ và giá đã chủ động xóa trống giữ nguyên", () => {
+    const quote = { id: 1, itemId: SAND.id, unitPrice: "300000", effectiveFrom: "2026-11-01" };
+    const { model, catalog, state } = open([{ lines: [readLine(), readLine()] }], { quotesBySupplier: { [S1]: [] } });
+    const typed = editSlip(state, 1, (s) => updateLine(s, 1, { unitPriceText: "290.000" }, catalog));
+    const quoted = reviewCatalogOf({ ...model, quotesBySupplier: { [S1]: [quote] } });
+    const filled = receiveCatalog(typed, catalog, quoted);
+    expect(filled.slips[0].lines.map((l) => l.unitPriceText)).toEqual(["300.000", "290.000"]);
+    const emptied = editSlip(filled, 1, (s) => updateLine(s, 0, { unitPriceText: "" }, quoted));
+    expect(receiveCatalog(emptied, quoted, quoted).slips[0].lines[0].unitPriceText).toBe("");
+    // Báo giá đổi thì giá đã điền theo báo giá đổi theo.
+    const raised = reviewCatalogOf({ ...model, quotesBySupplier: { [S1]: [{ ...quote, unitPrice: "310000" }] } });
+    expect(receiveCatalog(filled, quoted, raised).slips[0].lines.map((l) => l.unitPriceText)).toEqual(["310.000", "290.000"]);
   });
 });
 

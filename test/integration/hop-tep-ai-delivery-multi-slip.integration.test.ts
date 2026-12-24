@@ -36,7 +36,8 @@ import { commitDeliverySlip, listInboxItems, reloadDeliveryReview } from "@/lib/
 import type { Classification } from "@/lib/hop-tep-ai/classify-schema";
 import { loadRecordedDelivery } from "@/lib/hop-tep-ai/delivery-ledger-state";
 import { getDeliveryReview } from "@/lib/hop-tep-ai/delivery-review-data";
-import { commitPayloadOf, reviewProblems } from "@/lib/hop-tep-ai/delivery-review-submit";
+import { pickItem, switchSupplier } from "@/lib/hop-tep-ai/delivery-photo-edits";
+import { commitPayloadOf, recordedElsewhere, reviewProblems, supplierMismatchesOf } from "@/lib/hop-tep-ai/delivery-review-submit";
 import { changeSupplier, editSlip, initialReview, reviewCatalogOf, toggleSkip, updateLine } from "@/lib/hop-tep-ai/delivery-slip-state";
 import type { StoredSlip } from "@/lib/hop-tep-ai/extract/delivery-extract-schema";
 import { getOwnerCard } from "@/lib/hop-tep-ai/inbox-queries";
@@ -207,8 +208,17 @@ describe("Hộp tệp AI — một ảnh nhiều phiếu giao hàng (integration
       expect(await commit(single, one, { countConfirmed: true })).toMatchObject({ ok: true });
     });
 
+    it("phiếu in đúng tên một NCC khác trong danh mục thì phải xác nhận; chọn đúng NCC đó thì không", async () => {
+      const id = await read([{ supplierName: "BÃI CÁT, SÔNG LAM" }]);
+      expect(await commit(id, [slip(1)])).toMatchObject({ ok: false, message: expect.stringMatching(/^Chưa xác nhận NCC .*Phiếu in tên «Bãi cát Sông Lam»/) });
+      expect(await rows()).toHaveLength(0);
+      expect(await commit(id, [slip(1, { supplierId: w.s2 })])).toMatchObject(committed);
+      const kept = await read([{ slipNumber: "0090", supplierName: "Bãi cát Sông Lam" }]);
+      expect(await commit(kept, [slip(1, { slipNumber: "0090" })], { targetsConfirmed: true })).toMatchObject(committed);
+    });
+
     it("phiếu in khác NCC mà chung một NCC thì phải xác nhận, kể cả khi phiếu kia bị bỏ qua", async () => {
-      const id = await read([{}, { slipNumber: "0072", supplierName: "Bãi cát Sông Lam" }]);
+      const id = await read([{ supplierName: "Xi măng Phương Minh" }, { slipNumber: "0072", supplierName: "Bãi cát Sông Lam" }]);
       const both = [slip(1), slip(2, { slipNumber: "0072", lines: [sand(9)] })];
       const message = expect.stringMatching(/^Chưa xác nhận NCC và công trình của các phiếu: .*phiếu 1 in «Xi măng Phương Minh», phiếu 2 in «Bãi cát Sông Lam»/);
       expect(await commit(id, both)).toMatchObject({ ok: false, message });
@@ -264,7 +274,7 @@ describe("Hộp tệp AI — một ảnh nhiều phiếu giao hàng (integration
   describe("trang duyệt", () => {
     it("mở kết quả bốn phiếu, đổi NCC, sửa và bỏ qua phiếu, rồi ghi đúng những gì trang gửi", async () => {
       await prisma.supplierPriceQuote.create({ data: { supplierId: w.s2, itemId: c.sand, unitPrice: "300000", effectiveFrom: new Date("2026-11-01") } });
-      const shared = { projectText: null, supplierName: null };
+      const shared = { projectText: null };
       const id = await read([
         { ...shared, date: "3/12/2026" }, { ...shared, slipNumber: "0072", date: "5/12/2026", supplierName: "Bãi cát Sông Lam" },
         { ...shared, slipNumber: null, date: "3/12/2026", unsure: [{ field: "date", line: null, note: "mờ" }] }, { ...shared, slipNumber: "0076", date: "20/11/2026" },
@@ -275,9 +285,12 @@ describe("Hộp tệp AI — một ảnh nhiều phiếu giao hàng (integration
       expect(opened.slips.map((s) => [s.read.no, s.date, s.lines[0].itemId, s.lines[0].unitPriceText])).toEqual([
         [1, DEC, c.sand, ""], [2, "2026-12-05", c.sand, ""], [3, "", c.sand, ""], [4, NOV, c.sand, ""],
       ]);
-      expect(reviewProblems(opened, model, catalog)).toEqual(["phiếu 3: chọn ngày của phiếu"]);
+      expect(reviewProblems(opened, model, catalog)).toEqual(["phiếu 3: chọn ngày của phiếu", "tick xác nhận NCC và công trình của các phiếu"]);
+      const [mismatch] = supplierMismatchesOf(opened, model);
+      expect([mismatch.supplier.id, mismatch.nos]).toEqual([w.s2, [2]]);
 
-      const state = toggleSkip(editSlip(opened, 2, (s) => updateLine(changeSupplier(s, w.s2, catalog), 0, { qtyText: "6,5" }, catalog)), 3);
+      const switched = switchSupplier(opened, mismatch.nos, mismatch.supplier.id, catalog);
+      const state = toggleSkip(editSlip(switched, 2, (s) => updateLine(s, 0, { qtyText: "6,5" }, catalog)), 3);
       expect(reviewProblems(state, model, catalog)).toEqual([]);
       expect(await commitDeliverySlip(id, commitPayloadOf(state, model))).toMatchObject({ ...committed, skipped: [{ no: 3, date: DEC }] });
       expect((await rows()).map((r) => [r.supplierId, iso(r.date), Number(r.qty), r.unitPrice === null ? null : Number(r.unitPrice)]).sort()).toEqual([
@@ -330,6 +343,37 @@ describe("Hộp tệp AI — một ảnh nhiều phiếu giao hàng (integration
       const payload = commitPayloadOf(initialReview(model), model);
       expect(payload.acks).toEqual([`near:1:${row.id}`]);
       expect(await commitDeliverySlip(id, payload)).toMatchObject(committed);
+    });
+
+    it("phiếu đã ghi ở tệp khác được báo ngay khi mở trang, dù khác ngày và khác NCC mặc định; ghi vẫn phải tick", async () => {
+      const old = await recorded([slip(1, { supplierId: w.s2, date: NOV, lines: [sand(4, NOV), sand(5, NOV)] })]);
+      await manual({ supplierId: w.s2, qty: 1, date: NOV }); // không thuộc phiếu nào, khác ngày: không liên quan
+      const id = await read([{ date: DEC }]);
+      const model = (await getDeliveryReview(id))!;
+      expect(model.comparisonRows.map((r) => r.id).sort()).toEqual([...old.rowIds].sort());
+      const opened = initialReview(model);
+      expect(recordedElsewhere(opened, model.comparisonRows)).toEqual([]); // đang chọn NCC khác
+      const state = switchSupplier(opened, [1], w.s2, reviewCatalogOf(model));
+      const [found] = recordedElsewhere(state, model.comparisonRows);
+      expect(found).toMatchObject({ kind: "slip", targetId: old.id, date: NOV, recorded: { slipNumber: "0071", liveLines: 2, totalLines: 2 } });
+      const payload = commitPayloadOf(state, model);
+      expect(keysOf(await commitDeliverySlip(id, payload))).toEqual([found.key]);
+      expect(await commitDeliverySlip(id, { ...payload, acks: [...payload.acks, found.key] })).toMatchObject(committed);
+    });
+
+    it("vật tư trùng tên mà NCC chỉ báo giá loại tên gần giống: để trống, chọn một lần cho cả ảnh rồi ghi được kèm giá", async () => {
+      const graded = await prisma.item.create({ data: { code: "CV-1", name: "Cát vàng loại 1", unit: "m3", type: "material" } });
+      await prisma.supplierPriceQuote.create({ data: { supplierId: w.s1, itemId: graded.id, unitPrice: "250000", effectiveFrom: new Date("2026-11-01") } });
+      const id = await read([{ date: DEC, lines: [printedSand(4), printedSand(5)] }, { slipNumber: "0072", date: DEC, lines: [printedSand(6)] }]);
+      const model = (await getDeliveryReview(id))!;
+      const catalog = reviewCatalogOf(model);
+      const opened = initialReview(model);
+      expect(opened.slips.flatMap((s) => s.lines.map((l) => l.itemId))).toEqual([null, null, null]);
+      const state = pickItem(opened, 1, 0, graded.id, catalog);
+      expect(reviewProblems(state, model, catalog)).toEqual([]);
+      expect(await commitDeliverySlip(id, commitPayloadOf(state, model))).toMatchObject(committed);
+      expect((await rows()).map((r) => [r.itemId, Number(r.qty), Number(r.unitPrice)])).toEqual([[graded.id, 4, 250_000], [graded.id, 5, 250_000], [graded.id, 6, 250_000]]);
+      expect(await posted(w.s1)).toHaveLength(3);
     });
 
     it("NCC mặc định đã bị xóa vẫn mở được, chọn NCC khác thì ghi được", async () => {

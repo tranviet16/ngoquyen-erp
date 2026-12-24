@@ -2,7 +2,7 @@
 
 /**
  * Hai danh sách của trang duyệt phiếu giao hàng khi sổ (hoặc chính ảnh này) có thể đã có phiếu:
- *   - "Có thể trùng": từng trường hợp phải tick trước khi ghi;
+ *   - "Có thể trùng": từng trường hợp phải tick trước khi ghi (câu báo sớm trên thẻ phiếu, `RecordedElsewhere`, thì không);
  *   - "Sổ đã có — để so sánh": sổ có dòng cùng NCC, ngày, vật tư nhưng khác số lượng hay công trình; chỉ để nhìn.
  */
 
@@ -29,16 +29,46 @@ export function DeliveryDuplicateList({ duplicates, acks, manySlips, catalog, on
             <input type="checkbox" className="mt-0.5" checked={acks.has(d.key)} onChange={() => onToggle(d.key)} />
             <span>{duplicateText(d, manySlips, catalog)}</span>
           </label>
-          {d.kind === "slip" && (
-            <a href={`/api/hop-tep-ai/${d.targetId}/file`} target="_blank" rel="noopener noreferrer" className="shrink-0 hover:underline">Mở tệp kia ↗</a>
-          )}
+          {d.kind === "slip" && <OtherFileLink fileId={d.targetId} />}
         </div>
       ))}
     </fieldset>
   );
 }
 
+const OtherFileLink = ({ fileId }: { fileId: number | null }) => (
+  <a href={`/api/hop-tep-ai/${fileId}/file`} target="_blank" rel="noopener noreferrer" className="shrink-0 hover:underline">Mở tệp kia ↗</a>
+);
+
+/** Báo ngay khi mở trang: phiếu này có thể đã được ghi ở tệp khác. */
+export function RecordedElsewhere({ duplicates, manySlips, catalog }: {
+  duplicates: readonly DeliveryDuplicate[]; manySlips: boolean; catalog: ReviewCatalog;
+}) {
+  if (duplicates.length === 0) return null;
+  return (
+    <div role="note" className="space-y-1 rounded-md border border-amber-300 p-3 text-sm">
+      <p className="font-medium">Phiếu này có thể đã ghi ở tệp khác</p>
+      {duplicates.map((d) => (
+        <p key={d.key} className="flex flex-wrap items-baseline gap-x-3"><span>{recordedText(d, catalog)}</span><OtherFileLink fileId={d.targetId} /></p>
+      ))}
+      <p className="text-xs text-muted-foreground">
+        Mở tệp kia để so. Nếu là cùng tờ phiếu, {manySlips ? "bấm «Bỏ qua phiếu này»" : "không ghi phiếu này"}; nếu là phiếu khác thì cứ duyệt tiếp, lúc ghi sẽ phải tick xác nhận.
+      </p>
+    </div>
+  );
+}
+
 const lineNumbers = (indexes: readonly number[]) => indexes.map((i) => i + 1).join(", ");
+
+/** Tệp nào đã ghi phiếu nào, còn bao nhiêu dòng trong sổ, và dòng nào của ảnh này trùng. */
+function recordedText(d: DeliveryDuplicate, catalog: ReviewCatalog): string {
+  const recorded = d.recorded!;
+  const { lineIndexes } = d.at[0];
+  const on = d.date ? ` ngày ${isoToDmy(d.date)}` : "";
+  const lines = lineIndexes.length > 0 ? ` Dòng ${lineNumbers(lineIndexes)} trùng ngày, vật tư và số lượng.` : "";
+  return `Mục hộp tệp #${d.targetId} («${d.source}») đã ghi phiếu ${recorded.slipNumber ? `số ${recorded.slipNumber}` : "không số"}${on}, `
+    + `${projectName(d.projectId, catalog)}, còn ${recorded.liveLines}/${recorded.totalLines} dòng trong sổ.${lines}`;
+}
 
 export function duplicateText(d: DeliveryDuplicate, manySlips: boolean, catalog: ReviewCatalog): string {
   const [first, second] = d.at;
@@ -54,10 +84,7 @@ export function duplicateText(d: DeliveryDuplicate, manySlips: boolean, catalog:
       + "Nếu là cùng khoản thuế, bỏ chọn ghi thuế GTGT ở một phiếu; chỉ tick khi chắc chắn là hai khoản thuế khác nhau.";
   }
   if (d.kind === "slip") {
-    const recorded = d.recorded!;
-    const lines = first.lineIndexes.length > 0 ? ` Dòng ${lineNumbers(first.lineIndexes)} trùng ngày, vật tư và số lượng.` : "";
-    return `${which}Mục hộp tệp #${d.targetId} («${d.source}») đã ghi phiếu ${recorded.slipNumber ? `số ${recorded.slipNumber}` : "không số"}${on}, `
-      + `${projectName(d.projectId, catalog)}, còn ${recorded.liveLines}/${recorded.totalLines} dòng trong sổ.${lines} Nếu là cùng tờ phiếu, ${orSkip}; chỉ tick khi chắc chắn là phiếu khác.`;
+    return `${which}${recordedText(d, catalog)} Nếu là cùng tờ phiếu, ${orSkip}; chỉ tick khi chắc chắn là phiếu khác.`;
   }
   if (d.kind === "vat") {
     const amount = d.amount !== null ? `, ${formatPlain(Number(d.amount))} đ` : "";

@@ -12,7 +12,7 @@
  */
 
 import { resolveQuote } from "@/lib/vat-tu-ncc/quote-resolver";
-import { isIsoDate, type DraftLine } from "./delivery-draft";
+import { isBlankCell, isIsoDate, type DraftLine } from "./delivery-draft";
 
 /** Một mức báo giá của NCC truyền sang trang duyệt. */
 export interface SlipQuote {
@@ -48,8 +48,8 @@ export function quoteForLine(line: Pick<DraftLine, "itemId" | "date">, quotes: r
  * điền (nếu có) được gỡ để người duyệt tự gõ.
  */
 export function applyQuotePrice<L extends DraftLine>(line: L, quotes: readonly SlipQuote[]): L {
-  if (!line.quotePrice && line.unitPriceText.trim() !== "") return line;
-  const quote = line.amountText.trim() === "" ? quoteForLine(line, quotes) : null;
+  if (!line.quotePrice && !isBlankCell(line.unitPriceText)) return line;
+  const quote = isBlankCell(line.amountText) ? quoteForLine(line, quotes) : null;
   if (quote) return { ...line, unitPriceText: decimalToVnText(quote.unitPrice), quotePrice: { quoteId: quote.id, effectiveFrom: quote.effectiveFrom } };
   return line.quotePrice ? { ...line, unitPriceText: "", quotePrice: null } : line;
 }

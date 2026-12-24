@@ -11,13 +11,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SearchableSelect, type SearchableOption } from "@/components/ui/searchable-select";
 import { slipDateWarning } from "@/lib/hop-tep-ai/delivery-draft";
+import type { DeliveryDuplicate } from "@/lib/hop-tep-ai/delivery-duplicate-match";
 import type { SlipDoubt } from "@/lib/hop-tep-ai/delivery-slip-set";
 import { slipTaxCodeMismatch, slipTotalWarning, slipVatProblems } from "@/lib/hop-tep-ai/delivery-review-submit";
 import { acceptLineDate, acceptSlipDate, changeDate } from "@/lib/hop-tep-ai/delivery-slip-dates";
 import { slipNumberText } from "@/lib/hop-tep-ai/delivery-slip-number";
 import {
-  changeSupplier, removeLine, updateLine, type DeliveryReviewModel, type ReviewCatalog, type SlipState,
+  removeLine, updateLine, type DeliveryReviewModel, type ReviewCatalog, type SlipState,
 } from "@/lib/hop-tep-ai/delivery-slip-state";
+import { RecordedElsewhere } from "./delivery-duplicate-list";
 import { DeliveryLinesHelp, DeliveryLinesTable, DoubtNotes, doubtText, SuggestedDate } from "./delivery-lines-table";
 import { DeliveryVatSection } from "./delivery-vat-section";
 
@@ -47,7 +49,12 @@ interface DeliverySlipCardProps {
   projectOptions: readonly SearchableOption[];
   today: string;
   duplicateLines: ReadonlySet<number>;
+  /** Các phiếu đã ghi ở tệp khác có thể là chính phiếu này. */
+  elsewhere: readonly DeliveryDuplicate[];
   onEdit: (edit: (slip: SlipState) => SlipState) => void;
+  /** Đổi NCC và chọn vật tư có thể đổi cả dòng khác của ảnh, nên không đi qua `onEdit`. */
+  onSupplier: (id: number | null) => void;
+  onItem: (index: number, itemId: number | null) => void;
   onToggleSkip: () => void;
   onReloadCatalog: () => void;
 }
@@ -73,7 +80,7 @@ export function DeliverySlipCard(props: DeliverySlipCardProps) {
 }
 
 function SlipBody({
-  slip, slipCount, defaults, catalog, itemOptions, supplierOptions, projectOptions, today, duplicateLines, onEdit, onReloadCatalog,
+  slip, slipCount, defaults, catalog, itemOptions, supplierOptions, projectOptions, today, duplicateLines, elsewhere, onEdit, onSupplier, onItem, onReloadCatalog,
 }: DeliverySlipCardProps) {
   const { read } = slip;
   const many = slipCount > 1;
@@ -87,12 +94,13 @@ function SlipBody({
   const unplaced = read.doubts.filter((d) => d.line === null && d.field !== "date" && d.field !== "slipNumber");
   return (
     <div className="space-y-4">
+      <RecordedElsewhere duplicates={elsewhere} manySlips={many} catalog={catalog} />
       <div className="grid gap-3 text-sm sm:grid-cols-2">
         <div>
           <TargetField
             label="NCC" name={`delivery-supplier-${read.no}`} ariaLabel={`NCC${suffix}`} open={many} value={slip.supplierId} options={supplierOptions}
             text={supplier && <><span className="font-medium">{supplier.name}</span>{supplier.taxCode && <> · MST {supplier.taxCode}</>}</>}
-            onChange={(id) => onEdit((s) => changeSupplier(s, id, catalog))}
+            onChange={onSupplier}
           />
           {(read.printedSupplierName || read.printedSupplierTaxCode) && (
             <p className="text-xs text-muted-foreground">
@@ -156,8 +164,9 @@ function SlipBody({
       )}
 
       <DeliveryLinesTable
-        slip={slip} items={catalog.items} itemOptions={itemOptions} today={today} duplicateLines={duplicateLines} labelSuffix={suffix}
+        slip={slip} catalog={catalog} itemOptions={itemOptions} today={today} duplicateLines={duplicateLines} labelSuffix={suffix}
         onLine={(i, patch) => onEdit((s) => updateLine(s, i, patch, catalog))}
+        onItem={onItem}
         onRemove={(i) => onEdit((s) => removeLine(s, i))}
         onAcceptDate={(i) => onEdit((s) => acceptLineDate(s, i, catalog))}
         onReloadCatalog={onReloadCatalog}
