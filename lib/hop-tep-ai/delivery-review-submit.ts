@@ -8,11 +8,11 @@
  */
 
 import type { DeliveryCommitPayload } from "./delivery-commit-schema";
-import { isIsoDate, lineProblems, parseLine, parseMoney, taxCodeMismatch, totalWarning, vatProblems } from "./delivery-draft";
+import { isIsoDate, lacksPrice, lineProblems, MISSING_LINE_DATE, parseLine, parseMoney, taxCodeMismatch, totalWarning, vatProblems } from "./delivery-draft";
 import { matchDeliveryDuplicates, needsTick, type DeliveryDuplicate, type LedgerRowForMatch, type ReviewedSlip } from "./delivery-duplicate-match";
 import { isNumberDoubted } from "./delivery-slip-number";
-import { printedLinesOf, sharedTargetWarning } from "./delivery-slip-set";
-import { recordsVat, type DeliveryReviewModel, type ReviewCatalog, type ReviewState, type SlipState } from "./delivery-slip-state";
+import { printedLinesOf, printedSupplierMismatches, targetsWarning, type PrintedSupplierMismatch, type SlipTarget } from "./delivery-slip-set";
+import { recordsVat, type DeliveryReviewModel, type ReviewCatalog, type ReviewState, type ReviewSupplier, type SlipState } from "./delivery-slip-state";
 import { MAX_DELIVERY_LINES } from "./extract/delivery-extract-schema";
 
 // ── Còn thiếu gì ────────────────────────────────────────────────────────────
@@ -34,10 +34,15 @@ export function slipProblems(slip: SlipState, catalog: ReviewCatalog): string[] 
   if (!isIsoDate(slip.date)) problems.push("chọn ngày của phiếu");
   if (slipTaxCodeMismatch(slip, catalog) && !slip.taxCodeConfirmed) problems.push("tick xác nhận phiếu đúng của NCC đã chọn");
   if (slip.lines.length === 0) problems.push("phiếu cần ít nhất một dòng");
+  // Dòng lấy ngày của phiếu thì chọn ngày của phiếu là xong, không phải một việc riêng.
+  const dateProblem = isIsoDate(slip.date) ? null : MISSING_LINE_DATE;
+  // Các dòng thiếu cùng một thứ gộp thành một việc: thường chỉ cần chọn vật tư một lần cho cả nhóm.
+  const linesByProblem = new Map<string, number[]>();
   slip.lines.forEach((l, i) => {
-    const p = lineProblems(l, catalog.items);
-    if (p.length > 0) problems.push(`dòng ${i + 1}: ${p.join(", ")}`);
+    const missing = lineProblems(l, catalog.items).filter((x) => !(l.followsSlipDate && x === dateProblem)).join(", ");
+    if (missing) linesByProblem.set(missing, [...(linesByProblem.get(missing) ?? []), i + 1]);
   });
+  for (const [missing, lines] of linesByProblem) problems.push(`dòng ${lines.join(", ")}: ${missing}`);
   const sumWarning = slipTotalWarning(slip);
   if (sumWarning && slip.totalAck !== sumWarning) problems.push("tick xác nhận tổng các dòng khác tổng in");
   const vatIssues = slipVatProblems(slip);
@@ -53,23 +58,34 @@ export function slipStatus(slip: SlipState, catalog: ReviewCatalog): "Bỏ qua" 
   return slip.read.doubts.length > 0 ? "Có chỗ chưa chắc" : "Đủ";
 }
 
-/** Câu báo các phiếu in NCC / công trình khác nhau mà để chung một lựa chọn; phiếu bỏ qua mang lựa chọn mặc định. */
-export function targetsWarningOf(state: ReviewState, defaults: DeliveryReviewModel["defaults"]): string | null {
-  return sharedTargetWarning(state.slips.map((s) => ({
-    no: s.read.no, printedSupplierName: s.read.printedSupplierName, printedProjectText: s.read.printedProjectText,
-    ...(s.skipped ? defaults : { supplierId: s.supplierId, projectId: s.projectId }),
-  })));
-}
+/** Phần của trang mà câu về NCC và công trình cần tới. */
+type TargetFacts = Pick<DeliveryReviewModel, "defaults" | "suppliers">;
+
+/** NCC, công trình đang chọn của mọi phiếu; phiếu bỏ qua mang lựa chọn mặc định. */
+const slipTargets = (state: ReviewState, defaults: DeliveryReviewModel["defaults"]): SlipTarget[] => state.slips.map((s) => ({
+  no: s.read.no, skipped: s.skipped, printedSupplierName: s.read.printedSupplierName, printedProjectText: s.read.printedProjectText,
+  ...(s.skipped ? defaults : { supplierId: s.supplierId, projectId: s.projectId }),
+}));
+
+/** Câu về NCC và công trình của các phiếu mà người duyệt phải tick (`targetsWarning`). */
+export const targetsWarningOf = (state: ReviewState, model: TargetFacts): string | null =>
+  targetsWarning(slipTargets(state, model.defaults), model.suppliers);
+
+/** Các phiếu in đúng tên một NCC khác với NCC đang chọn, để đổi một lần. */
+export const supplierMismatchesOf = (state: ReviewState, model: TargetFacts): PrintedSupplierMismatch<ReviewSupplier>[] =>
+  printedSupplierMismatches(slipTargets(state, model.defaults), model.suppliers);
 
 /** Các phiếu sẽ ghi. */
 export const written = (state: ReviewState): SlipState[] => state.slips.filter((s) => !s.skipped);
 export const writtenLineCount = (state: ReviewState): number => written(state).reduce((sum, s) => sum + s.lines.length, 0);
+/** Số dòng sẽ ghi mà chưa có đơn giá: vào sổ phiếu ngày nhưng chưa vào công nợ. */
+export const unpricedLineCount = (state: ReviewState): number => written(state).reduce((sum, s) => sum + s.lines.filter(lacksPrice).length, 0);
 
 /** Lý do chưa ghi được của cả tệp, ngoài phần của từng phiếu. */
-export function fileProblems(state: ReviewState, model: Pick<DeliveryReviewModel, "set" | "defaults">): string[] {
+export function fileProblems(state: ReviewState, model: Pick<DeliveryReviewModel, "set"> & TargetFacts): string[] {
   const problems: string[] = [];
   if (model.set.countWarning !== null && !state.countConfirmed) problems.push("tick xác nhận số phiếu của tệp");
-  const targets = targetsWarningOf(state, model.defaults);
+  const targets = targetsWarningOf(state, model);
   if (targets !== null && state.targetsAck !== targets) problems.push("tick xác nhận NCC và công trình của các phiếu");
   if (written(state).length === 0) problems.push("ghi ít nhất một phiếu (bỏ qua hết thì chọn chỉ giữ tóm tắt)");
   const lineCount = writtenLineCount(state);
@@ -78,13 +94,22 @@ export function fileProblems(state: ReviewState, model: Pick<DeliveryReviewModel
   return problems;
 }
 
-/** Câu cạnh nút ghi. Tệp nhiều phiếu chỉ nêu việc đầu tiên của từng phiếu chưa đủ. */
-export function reviewProblems(state: ReviewState, model: Pick<DeliveryReviewModel, "set" | "defaults">, catalog: ReviewCatalog): string[] {
-  const perSlip = state.slips.length === 1
-    ? slipProblems(state.slips[0], catalog)
-    : state.slips.flatMap((s) => slipProblems(s, catalog).slice(0, 1).map((p) => `phiếu ${s.read.no}: ${p}`));
-  return [...perSlip, ...fileProblems(state, model)];
+/** Việc còn thiếu của một phiếu, hoặc của cả tệp (`no` null). */
+export interface OpenTasks {
+  no: number | null;
+  problems: string[];
 }
+
+/** Mọi việc còn thiếu, gom theo phiếu rồi đến cả tệp; rỗng khi ghi được. */
+export const openTasks = (state: ReviewState, model: Pick<DeliveryReviewModel, "set"> & TargetFacts, catalog: ReviewCatalog): OpenTasks[] => [
+  ...state.slips.map((s) => ({ no: s.read.no, problems: slipProblems(s, catalog) })),
+  { no: null, problems: fileProblems(state, model) },
+].filter((t) => t.problems.length > 0);
+
+/** Mọi việc còn thiếu thành từng câu; việc của từng phiếu mang số thứ tự phiếu khi tệp có nhiều phiếu. */
+export const reviewProblems = (state: ReviewState, model: Pick<DeliveryReviewModel, "set"> & TargetFacts, catalog: ReviewCatalog): string[] =>
+  openTasks(state, model, catalog).flatMap(({ no, problems }) =>
+    problems.map((p) => (no !== null && state.slips.length > 1 ? `phiếu ${no}: ${p}` : p)));
 
 // ── So với sổ và gửi ────────────────────────────────────────────────────────
 
@@ -116,6 +141,12 @@ function reviewedSlips(state: ReviewState): ReviewedSlip[] {
 export function ledgerMatchesOf(state: ReviewState, comparisonRows: readonly LedgerRowForMatch[]): DeliveryDuplicate[] {
   const found = [...matchDeliveryDuplicates(reviewedSlips(state), comparisonRows), ...state.duplicates].filter((d) => d.kind === "near" || d.kind === "row");
   return [...new Map(found.map((d) => [d.key, d])).values()];
+}
+
+/** Phiếu của ảnh có thể đã được ghi ở tệp khác, trừ trường hợp server đã trả về để tick. Chỉ để báo sớm: server vẫn kiểm lại lúc ghi. */
+export function recordedElsewhere(state: ReviewState, comparisonRows: readonly LedgerRowForMatch[]): DeliveryDuplicate[] {
+  const listed = new Set(state.duplicates.map((d) => d.key));
+  return matchDeliveryDuplicates(reviewedSlips(state), comparisonRows).filter((d) => d.kind === "slip" && !listed.has(d.key));
 }
 
 /** Khóa của các dòng "để so sánh" đang hiện; dòng trùng hệt phải tick nên không nằm ở đây. */
@@ -158,8 +189,8 @@ export function ledgerComparisons(state: ReviewState, matches: readonly Delivery
 }
 
 /** Dữ liệu gửi ghi. Chỉ gọi khi `reviewProblems` rỗng. */
-export function commitPayloadOf(state: ReviewState, model: Pick<DeliveryReviewModel, "defaults" | "comparisonRows">): DeliveryCommitPayload {
-  const targets = targetsWarningOf(state, model.defaults);
+export function commitPayloadOf(state: ReviewState, model: Pick<DeliveryReviewModel, "comparisonRows"> & TargetFacts): DeliveryCommitPayload {
+  const targets = targetsWarningOf(state, model);
   return {
     slips: written(state).map((s) => ({
       no: s.read.no, supplierId: s.supplierId!, projectId: s.projectId!, date: s.date,

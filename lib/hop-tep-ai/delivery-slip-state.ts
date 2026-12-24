@@ -11,7 +11,8 @@
 
 import { parseMoney, type CatalogItem, type DraftLine } from "./delivery-draft";
 import type { DeliveryDuplicate, LedgerRowForMatch } from "./delivery-duplicate-match";
-import { applyQuotePrice, type SlipQuote } from "./delivery-quote-prefill";
+import { indexItems, prefillForSupplier, type ItemIndex } from "./delivery-item-suggest";
+import { applyQuotePrice, quoteForLine, type SlipQuote } from "./delivery-quote-prefill";
 import type { DeliverySlipSet, SlipDraft } from "./delivery-slip-set";
 
 export interface ReviewSupplier { id: number; name: string; taxCode: string | null }
@@ -28,13 +29,14 @@ export interface DeliveryReviewModel {
   defaults: { supplierId: number | null; projectId: number | null };
   /** Báo giá đang dùng của từng NCC (để tra lại giá khi đổi NCC, vật tư, ngày). */
   quotesBySupplier: Record<number, SlipQuote[]>;
-  /** Dòng sổ của NCC mặc định vào các ngày đọc được. */
+  /** Dòng sổ của mọi NCC vào các ngày đọc được, cùng mọi dòng của phiếu đã ghi ở tệp khác mà mang cùng số phiếu. */
   comparisonRows: LedgerRowForMatch[];
 }
 
 /** Danh mục tra theo id, dựng một lần từ dữ liệu trang. */
 export interface ReviewCatalog {
   items: ReadonlyMap<number, CatalogItem>;
+  itemIndex: ItemIndex;
   suppliers: ReadonlyMap<number, ReviewSupplier>;
   projects: ReadonlyMap<number, ReviewProject>;
   quotesBySupplier: Readonly<Record<number, readonly SlipQuote[]>>;
@@ -42,7 +44,8 @@ export interface ReviewCatalog {
 
 export function reviewCatalogOf(model: Pick<DeliveryReviewModel, "items" | "suppliers" | "projects" | "quotesBySupplier">): ReviewCatalog {
   const byId = <T extends { id: number }>(list: readonly T[]) => new Map(list.map((x) => [x.id, x]));
-  return { items: byId(model.items), suppliers: byId(model.suppliers), projects: byId(model.projects), quotesBySupplier: model.quotesBySupplier };
+  const itemIndex = indexItems(model.items);
+  return { items: itemIndex.byId, itemIndex, suppliers: byId(model.suppliers), projects: byId(model.projects), quotesBySupplier: model.quotesBySupplier };
 }
 
 /** Một dòng đang sửa. `readNo`: số thứ tự dòng (từ 1) như AI đọc — không đổi khi bỏ dòng khác, nên nghi ngờ của AI vẫn đúng ô. */
@@ -113,11 +116,11 @@ export const recordsVat = (slip: SlipState): boolean => slip.vat.open && slip.va
 /** Báo giá của NCC trên phiếu. */
 export const quotesOf = (slip: SlipState, catalog: ReviewCatalog) => (slip.supplierId !== null ? catalog.quotesBySupplier[slip.supplierId] ?? [] : []);
 
-/** Báo giá là của từng NCC: đổi NCC thì giá điền sẵn của phiếu tra lại, và phải xác nhận lại MST. */
+/** Báo giá là của từng NCC: đổi NCC thì vật tư và giá điền sẵn của phiếu tra lại, và phải xác nhận lại MST. */
 export function changeSupplier(slip: SlipState, supplierId: number | null, catalog: ReviewCatalog): SlipState {
   const next = { ...slip, supplierId, taxCodeConfirmed: false };
   const quotes = quotesOf(next, catalog);
-  return { ...next, lines: slip.lines.map((l) => applyQuotePrice(l, quotes)) };
+  return { ...next, lines: slip.lines.map((l) => prefillForSupplier(l, catalog.itemIndex, quotes)) };
 }
 
 export function updateLine(slip: SlipState, index: number, patch: Partial<DraftLine>, catalog: ReviewCatalog): SlipState {
@@ -125,7 +128,7 @@ export function updateLine(slip: SlipState, index: number, patch: Partial<DraftL
   // giá báo giá (dòng có thành tiền không được điền giá báo giá — người duyệt tự gõ đơn giá).
   const changes = {
     ...patch,
-    ...("itemId" in patch ? { unitConfirmed: false } : {}),
+    ...("itemId" in patch ? { unitConfirmed: false, itemFrom: "reviewer" as const } : {}),
     ...("unitPriceText" in patch ? { quotePrice: null } : {}),
   };
   const requote = "itemId" in patch || "date" in patch || "amountText" in patch;
@@ -157,33 +160,46 @@ function forgetWarnings(state: ReviewState, no: number, outdated: (d: DeliveryDu
 }
 
 /**
- * Sửa phiếu `no`. Cảnh báo trùng của phiếu chỉ mất khi sửa đúng những gì phép so trùng xét đến (người nhận, đơn giá, ghi
- * chú… thì không). Đổi NCC hay công trình thì phải tick lại câu dùng chung lựa chọn: câu đó không nêu tên lựa chọn, nên
- * dấu tick cũ có thể rơi vào một NCC chưa ai kiểm.
+ * Thay các phiếu bằng bản đã sửa (cùng thứ tự). Cảnh báo trùng của một phiếu chỉ mất khi sửa đúng những gì phép so trùng
+ * xét đến (người nhận, đơn giá, ghi chú… thì không). Đổi NCC hay công trình thì phải tick lại câu về NCC và công trình:
+ * câu đó không nêu tên lựa chọn, nên dấu tick cũ có thể rơi vào một NCC chưa ai kiểm.
  */
-export function editSlip(state: ReviewState, no: number, edit: (slip: SlipState) => SlipState): ReviewState {
-  const before = state.slips.find((s) => s.read.no === no);
-  if (!before) return state;
-  const after = edit(before);
-  const sameTarget = before.supplierId === after.supplierId && before.projectId === after.projectId;
-  const next = { ...state, slips: state.slips.map((s) => (s === before ? after : s)), targetsAck: sameTarget ? state.targetsAck : null };
-  if (matchedPart(before) !== matchedPart(after)) return forgetWarnings(next, no, () => true);
-  if (matchedVat(before) !== matchedVat(after)) return forgetWarnings(next, no, (d) => d.kind === "vat" || d.kind === "vatpair");
+export function withSlips(state: ReviewState, slips: SlipState[]): ReviewState {
+  let next: ReviewState = { ...state, slips };
+  state.slips.forEach((before, i) => {
+    const after = slips[i];
+    if (after === before) return;
+    if (before.supplierId !== after.supplierId || before.projectId !== after.projectId) next = { ...next, targetsAck: null };
+    if (matchedPart(before) !== matchedPart(after)) next = forgetWarnings(next, before.read.no, () => true);
+    else if (matchedVat(before) !== matchedVat(after)) next = forgetWarnings(next, before.read.no, (d) => d.kind === "vat" || d.kind === "vatpair");
+  });
   return next;
 }
+
+/** Sửa riêng phiếu `no`. Chọn vật tư và đổi NCC thì qua `delivery-photo-edits.ts`, vì hai việc đó tính cả các phiếu khác. */
+export const editSlip = (state: ReviewState, no: number, edit: (slip: SlipState) => SlipState): ReviewState =>
+  withSlips(state, state.slips.map((s) => (s.read.no === no ? edit(s) : s)));
 
 /** Bỏ qua hoặc lấy lại một phiếu; bản sửa của phiếu giữ nguyên. */
 export const toggleSkip = (state: ReviewState, no: number): ReviewState => editSlip(state, no, (s) => ({ ...s, skipped: !s.skipped }));
 
-/** Danh mục vừa tải lại: ĐVT của vật tư hay MST của NCC đã khác thì phải xác nhận lại; mọi bản sửa giữ nguyên. */
+/**
+ * Danh mục vừa tải lại: ĐVT của vật tư hay MST của NCC đã khác thì phải xác nhận lại. Báo giá áp cho dòng đã khác (vừa
+ * thêm, vừa sửa) thì tra lại giá; báo giá như cũ thì thôi, để ô giá người duyệt chủ động xóa trống không bị điền lại. Mọi
+ * bản sửa khác giữ nguyên.
+ */
 export function receiveCatalog(state: ReviewState, before: ReviewCatalog, after: ReviewCatalog): ReviewState {
   const sameUnit = (id: number | null) => id !== null && before.items.get(id)?.unit === after.items.get(id)?.unit;
   const sameTaxCode = (id: number | null) => id !== null && before.suppliers.get(id)?.taxCode === after.suppliers.get(id)?.taxCode;
+  const requote = (line: SlipLine, was: readonly SlipQuote[], now: readonly SlipQuote[]) => {
+    const [old, current] = [quoteForLine(line, was), quoteForLine(line, now)];
+    return old?.id === current?.id && old?.unitPrice === current?.unitPrice ? line : applyQuotePrice(line, now);
+  };
   return {
     ...state,
     slips: state.slips.map((s) => ({
       ...s, taxCodeConfirmed: s.taxCodeConfirmed && sameTaxCode(s.supplierId),
-      lines: s.lines.map((l) => ({ ...l, unitConfirmed: l.unitConfirmed && sameUnit(l.itemId) })),
+      lines: s.lines.map((l) => requote({ ...l, unitConfirmed: l.unitConfirmed && sameUnit(l.itemId) }, quotesOf(s, before), quotesOf(s, after))),
     })),
   };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildDeliveryDraft, lineProblems, type CatalogItem } from "../delivery-draft";
-import { buildDeliverySlipSet, printedLinesOf, sharedTargetWarning, slipCountWarning, type SlipTarget } from "../delivery-slip-set";
+import { buildDeliverySlipSet, printedLinesOf, sharedTargetWarning, targetsWarning, slipCountWarning, type SlipTarget } from "../delivery-slip-set";
 import {
   DELIVERY_SLIPS_JSON_SCHEMA, deliveryReaderSchema, isEmptyDeliveryResult, MAX_DELIVERY_SLIPS, readStoredDelivery,
   type DeliveryExtractLine, type DeliveryExtraction, type DeliverySlipsExtraction, type StoredSlip,
@@ -219,7 +219,7 @@ describe("delivery-slip-set: kiểm của cả tệp", () => {
   });
 
   const target = (no: number, over: Partial<SlipTarget> = {}): SlipTarget => ({
-    no, printedSupplierName: null, printedProjectText: null, supplierId: 1, projectId: 1, ...over,
+    no, skipped: false, printedSupplierName: null, printedProjectText: null, supplierId: 1, projectId: 1, ...over,
   });
   const x = target(1, { printedSupplierName: "Vật liệu An Bình" });
   const y = target(2, { printedSupplierName: "Cơ giới Đại Phát" });
@@ -243,6 +243,20 @@ describe("delivery-slip-set: kiểm của cả tệp", () => {
     const b = target(2, { printedProjectText: "Nhà văn hóa" });
     expect(sharedTargetWarning([a, b])).toContain("công trình khác nhau");
     expect(sharedTargetWarning([a, { ...b, projectId: 2 }])).toBeNull();
+    // Chỉ khác dấu câu thì là một tên.
+    expect(sharedTargetWarning([target(1, { printedProjectText: "Khu A, lô 2" }), target(2, { printedProjectText: "Khu A - Lô 2" })])).toBeNull();
+  });
+
+  it("in đúng tên một NCC khác trong danh mục: có câu; tên lạ, tên trùng hai NCC, hay NCC đang chọn cùng tên thì không", () => {
+    const suppliers = [{ id: 1, name: "Vật liệu An Bình" }, { id: 2, name: "Cơ giới Đại Phát" }];
+    expect(targetsWarning([x, { ...y, supplierId: 3 }], suppliers)).toBe("Phiếu 2 in tên «Cơ giới Đại Phát» — NCC này có trong danh mục, nhưng đang chọn NCC khác.");
+    expect(targetsWarning([x, y], suppliers)).toMatch(/^Phiếu 2 in tên «Cơ giới Đại Phát».* Các phiếu in tên NCC khác nhau/);
+    expect(targetsWarning([{ ...y, skipped: true }], suppliers)).toBeNull();
+    expect(targetsWarning([{ ...y, supplierId: null }], suppliers)).toBeNull();
+    expect(targetsWarning([target(1, { printedSupplierName: "Bãi Đồng Xuân" }), target(2)], suppliers)).toBeNull();
+    const twin = [...suppliers, { id: 3, name: "CƠ GIỚI ĐẠI PHÁT" }];
+    expect(targetsWarning([y], twin)).toBeNull();
+    expect(targetsWarning([{ ...y, supplierId: 3 }], twin)).toBeNull();
   });
 });
 

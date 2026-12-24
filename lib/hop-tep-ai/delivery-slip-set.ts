@@ -6,8 +6,9 @@
  * Điều AI đọc không chắc (`unsure`) được giữ lại để người duyệt thấy. Riêng ngày thì ô ngày để trống (chặn ghi) và cách
  * đọc nằm ở `suggestedDate` / `suggestedLineDates`, vì một ngày sai mà điền sẵn thì dễ bị ghi luôn.
  *
- * Hai câu kiểm của cả tệp — số phiếu thấy khác số phiếu chép (`slipCountWarning`), và nhiều NCC / công trình in khác
- * nhau dùng chung một lựa chọn (`sharedTargetWarning`) — là hàm thuần để trang và server tính ra cùng một kết quả.
+ * Hai câu kiểm của cả tệp — số phiếu thấy khác số phiếu chép (`slipCountWarning`), và NCC / công trình in không hợp với
+ * lựa chọn (`targetsWarning`: in khác nhau mà chung một lựa chọn, hoặc in đúng tên một NCC khác trong danh mục) — là hàm
+ * thuần để trang và server tính ra cùng một kết quả.
  *
  * Module thuần, dùng được ở client và server.
  */
@@ -163,6 +164,8 @@ export function slipCountWarning(c: {
  */
 export interface SlipTarget {
   no: number;
+  /** Phiếu không được ghi. */
+  skipped: boolean;
   printedSupplierName: string | null;
   printedProjectText: string | null;
   /** null khi lựa chọn mặc định đã bị xóa: không tính. */
@@ -170,10 +173,13 @@ export interface SlipTarget {
   projectId: number | null;
 }
 
+/** Khóa so tên NCC, công trình in trên giấy: dấu câu tính như khoảng trắng ("Khu A, lô 2" = "Khu A - lô 2"). */
+const printedTextKey = (text: string): string => normalizeRecordName(text.replace(/[^\p{L}\p{M}\p{N}]+/gu, " "));
+
 /** Hai chữ in khác nhau thật: không bằng nhau và không chữ nào chứa chữ kia. */
 function differentText(a: string, b: string): boolean {
-  const x = normalizeRecordName(a);
-  const y = normalizeRecordName(b);
+  const x = printedTextKey(a);
+  const y = printedTextKey(b);
   return x !== "" && y !== "" && !x.includes(y) && !y.includes(x);
 }
 
@@ -210,4 +216,40 @@ export function sharedTargetWarning(slips: readonly SlipTarget[]): string | null
       `Các phiếu in công trình khác nhau nhưng đang chọn chung một công trình: ${printedList(g)}`),
   ];
   return parts.length > 0 ? `${parts.join(". ")}.` : null;
+}
+
+interface NamedSupplier { id: number; name: string }
+
+/** Các phiếu in đúng tên một NCC trong danh mục mà đang chọn NCC khác. */
+export interface PrintedSupplierMismatch<S extends NamedSupplier = NamedSupplier> {
+  supplier: S;
+  nos: number[];
+}
+
+/**
+ * Chỉ tính khi tên in bằng tên của đúng một NCC: tên bãi, tên thương hiệu không có trong danh mục thì không nói được gì.
+ * Phiếu bị bỏ qua không được ghi nên không tính.
+ */
+export function printedSupplierMismatches<S extends NamedSupplier>(slips: readonly SlipTarget[], suppliers: readonly S[]): PrintedSupplierMismatch<S>[] {
+  const groups = new Map<number, PrintedSupplierMismatch<S>>();
+  for (const slip of slips) {
+    const key = printedTextKey(slip.printedSupplierName ?? "");
+    if (slip.skipped || slip.supplierId === null || key === "") continue;
+    const named = suppliers.filter((s) => printedTextKey(s.name) === key);
+    if (named.length !== 1 || named[0].id === slip.supplierId) continue;
+    const group = groups.get(named[0].id) ?? { supplier: named[0], nos: [] };
+    group.nos.push(slip.no);
+    groups.set(named[0].id, group);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * Mọi câu về NCC và công trình của các phiếu mà người duyệt phải tick; null khi không có. Trang và server cùng gọi hàm
+ * này nên không thể lệch nhau.
+ */
+export function targetsWarning(slips: readonly SlipTarget[], suppliers: readonly NamedSupplier[]): string | null {
+  const named = printedSupplierMismatches(slips, suppliers).map(({ supplier, nos }) =>
+    `Phiếu${slips.length > 1 ? ` ${nos.join(", ")}` : ""} in tên «${supplier.name}» — NCC này có trong danh mục, nhưng đang chọn NCC khác.`);
+  return [...named, sharedTargetWarning(slips)].filter(Boolean).join(" ") || null;
 }
