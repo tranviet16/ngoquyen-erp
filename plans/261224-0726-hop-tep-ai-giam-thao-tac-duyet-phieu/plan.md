@@ -1,7 +1,7 @@
 ---
 title: "Hộp tệp AI: giảm thao tác duyệt phiếu giao hàng, chặn ghi nhầm vật tư và NCC"
 description: "Chọn vật tư một lần cho mọi dòng cùng tên in, gợi ý vật tư theo báo giá của NCC, báo sai NCC và phiếu đã ghi ngay khi mở trang, nêu đủ việc còn thiếu."
-status: in-progress
+status: completed
 priority: P1
 branch: fix/hop-tep-ai-delivery-review-effort
 tags: [bugfix, frontend, hop-tep-ai, vat-tu-ncc]
@@ -69,4 +69,4 @@ Hai chỗ có thể ghi sai công nợ:
 
 - 13 tệp chờ: thao tác tối thiểu 74 → 57 (chọn vật tư 31 → 20, đổi NCC 9 → 4, ngày giữ nguyên 22). Cả 13 tệp qua mọi quy tắc của trang và schema ghi. Mỗi tên in khác nhau trong ảnh vẫn cần một lần chọn.
 - Rà soát độc lập tìm ba lỗi, đã sửa và có test: ô giá in dấu gạch không được cảnh báo; đổi NCC điền theo dòng ngoại lệ; lựa chọn của NCC cũ lan sang NCC mới.
-- Chưa phát hành.
+- Đã phát hành 24/12/2026 14:27 ở `fbe3856` (đợt 15 trong `plans/261201-1051-hop-tep-ai-claude-cli/reports/trien-khai-production-hop-tep-ai.md`). Còn chờ chủ duyệt tệp đầu tiên trên production.
