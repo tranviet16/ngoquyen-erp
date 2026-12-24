@@ -12,7 +12,8 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { SPOOL_ROOT } from "@/lib/ai-spool/spool-paths";
 import { hasPendingJobs } from "@/lib/ai-spool/spool-store";
-import { readingState } from "./inbox-store";
+import { canReopenItem } from "./inbox-reopen";
+import { readingState, readTokenOf } from "./inbox-store";
 import { loadRecordedDelivery, type RecordedDelivery } from "./delivery-ledger-state";
 import { detailReadDocTypes } from "./detail-read";
 import { MAX_READ_ATTEMPTS, XLSX_MIME, type DocType, type HandoffKind, type InboxStatus } from "./inbox-types";
@@ -186,6 +187,10 @@ export interface OwnerCardModel {
   stage: string;
   readAttempts: number;
   readError: string | null;
+  /** Dấu của lần đọc trang này đang hiện (`readTokenOf`). */
+  readToken: string;
+  /** Đang ở bước đọc chi tiết mà việc đọc không còn ở máy đọc quá 10 phút: cho đọc lại được. */
+  detailReadStuck: boolean;
   proposal: Proposal | null;
   confirmed: JsonObject | null;
   handoffKind: HandoffKind | null;
@@ -194,6 +199,8 @@ export interface OwnerCardModel {
   scanMissing: boolean;
   /** Nghiệm thu / dự toán đã lưu thêm vào hồ sơ dự án: link hồ sơ; null khi chưa lưu. */
   recordHref: string | null;
+  /** Tệp chỉ giữ tóm tắt còn đưa về bước xác nhận được. */
+  canReopen: boolean;
   /** Các phiếu giao hàng tệp đã ghi và tình trạng của chúng trong sổ; null với tệp khác. */
   recordedDelivery: RecordedDelivery | null;
   /** Dự án đang hoạt động (cho "Khác…" và tên của lựa chọn), kèm chủ thể. */
@@ -211,13 +218,13 @@ export async function getOwnerCard(itemId: number): Promise<OwnerCardModel | nul
     where: { id: itemId, status: { not: "discarded" } },
     select: {
       id: true, filename: true, mimeType: true, createdAt: true, note: true, status: true, stage: true, readAttempts: true, readError: true,
-      proposal: true, confirmed: true, handoff: true, handoffKind: true,
+      readStartedAt: true, proposal: true, confirmed: true, handoff: true, handoffKind: true,
       uploader: { select: { name: true } }, hintProject: { select: { code: true, name: true } },
     },
   });
   if (!r) return null;
   const proposal = (r.proposal as unknown as Proposal | null) ?? null;
-  const [projects, entities, suppliers, contractors, recordedDelivery] = await Promise.all([
+  const [projects, entities, suppliers, contractors, recordedDelivery, canReopen, detailReadStuck] = await Promise.all([
     prisma.project.findMany({
       where: { deletedAt: null, status: "active" },
       select: { id: true, code: true, name: true, entityId: true, entity: { select: { name: true } } },
@@ -227,17 +234,20 @@ export async function getOwnerCard(itemId: number): Promise<OwnerCardModel | nul
     prisma.supplier.findMany({ where: { deletedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.contractor.findMany({ where: { deletedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     r.status === "handed_off" && r.handoffKind === "deliveries" ? loadRecordedDelivery(r.handoff) : null,
+    r.handoffKind === "summary_only" ? canReopenItem(itemId) : false,
+    r.status === "extracting" ? readingState(itemId, r.readStartedAt, new Date()).then((state) => state === "stale") : false,
   ]);
   return {
     id: r.id, filename: r.filename, mimeType: r.mimeType, createdAt: r.createdAt.toISOString(), uploaderName: r.uploader.name,
     note: r.note, hintProject: r.hintProject ? `${r.hintProject.code} — ${r.hintProject.name}` : null,
     status: r.status as InboxStatus, stage: r.stage, readAttempts: r.readAttempts, readError: r.readError,
-    proposal, confirmed: r.confirmed ? asObject(r.confirmed) : null,
+    readToken: readTokenOf(r.readStartedAt), detailReadStuck, proposal, confirmed: r.confirmed ? asObject(r.confirmed) : null,
     handoffKind: (r.handoffKind as HandoffKind | null) ?? null,
     targetHref: r.status === "handed_off" ? handoffHref(r.id, r.handoffKind, r.handoff) : null,
     scanMissing: r.status === "handed_off" && num(asObject(r.handoff).contractId) !== null && num(asObject(r.handoff).scanId) === null,
     recordHref: r.status === "handed_off" ? savedRecordHref(r.handoffKind, r.handoff) : null,
     recordedDelivery,
+    canReopen,
     projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name, entityId: p.entityId, entityName: p.entity?.name ?? null })),
     suppliers,
     contractors,

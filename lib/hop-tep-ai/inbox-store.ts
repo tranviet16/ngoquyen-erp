@@ -4,9 +4,10 @@
  *
  *   classify: uploaded ──giành quyền──▶ reading ──kết quả──▶ proposed  (hoàn lượt / lỗi → uploaded)
  *   extract:  proposed ──giành quyền──▶ extracting ──kết quả──▶ extracted (hoàn lượt / lỗi → proposed)
+ *             extracted ──đọc lại──▶ extracting (`delivery-reread.ts`, chỉ phiếu giao hàng chưa ghi sổ)
  *
- * `readAttempts` đếm lượt của giai đoạn hiện tại (đặt lại khi sang `extract`). `proposal` và `extraction` chỉ
- * được ghi khi còn NULL. Tên việc `inbox-<id>-<readStartedAt>` mang mốc giành quyền, nên kết quả chỉ được ghi
+ * `readAttempts` đếm lượt của giai đoạn hiện tại (đặt lại khi sang `extract` và khi đọc lại). `proposal` và `extraction`
+ * chỉ được ghi khi còn NULL. Tên việc `inbox-<id>-<readStartedAt>` mang mốc giành quyền, nên kết quả chỉ được ghi
  * khi dòng vẫn ở đúng lần giành quyền đó.
  *
  * Không phải file "use server"; quyền do server action kiểm.
@@ -28,6 +29,13 @@ export const STALE_READ_MS = 10 * 60 * 1000;
 export const staleBefore = (now: Date) => new Date(now.getTime() - STALE_READ_MS);
 
 export const inboxJobName = (itemId: number, claimedAt: Date) => jobName("inbox", itemId, claimedAt);
+
+/**
+ * Dấu của lần đọc đã cho ra kết quả đang lưu. Trang duyệt giữ dấu này và gửi kèm khi ghi: tệp được đọc lại sau khi mở
+ * trang thì dấu khác, nên số liệu của lần đọc cũ không ghi vào sổ được.
+ */
+export const readTokenOf = (claimedAt: Date | null): string => claimedAt?.toISOString() ?? "";
+export const READ_REPLACED = "Tệp đã được AI đọc lại sau khi bạn mở trang này — tải lại trang để duyệt kết quả mới";
 
 export const INFRA_REFUND_MESSAGE = "AI tạm dừng khi đọc tệp này — lượt đọc đã được hoàn, cho đọc lại khi AI chạy lại";
 

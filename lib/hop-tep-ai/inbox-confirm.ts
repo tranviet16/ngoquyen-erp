@@ -20,6 +20,7 @@ import { prisma } from "@/lib/prisma";
 import { detailReaderFor, queueDetailRead } from "./detail-read";
 import { handOffInvoice } from "./handoff-invoice";
 import { HANDOFF_STALE, INBOX_TABLE, ITEM_GONE, withInboxHandoff } from "./handoff-tx";
+import { READ_REPLACED, readTokenOf } from "./inbox-store";
 import { DOC_TYPES, XLSX_MIME, type DocType } from "./inbox-types";
 import type { Proposal } from "./proposal-resolve";
 import { EXCEL_DOC_TYPES } from "./excel-proposal";
@@ -180,14 +181,19 @@ export async function confirmItem(itemId: number, ownerId: string, payload: Conf
 
 /**
  * Tệp đã đọc chi tiết mà chủ không ghi dòng nào (biên bản không có số tiền, AI đọc sai cả tài liệu…): chuyển thành
- * "chỉ tóm tắt" để sau đó bấm "Lưu vào hồ sơ dự án" được. Không ghi dòng nghiệp vụ nào.
+ * "chỉ tóm tắt" để sau đó bấm "Lưu vào hồ sơ dự án" được. Không ghi dòng nghiệp vụ nào. `readToken` là dấu của lần đọc
+ * chủ đang nhìn: trang mở với kết quả cũ không đóng được tệp vừa đọc lại.
  */
-export async function keepExtractedAsSummary(itemId: number, ownerId: string): Promise<void> {
-  const item = await prisma.aiInboxFile.findUnique({ where: { id: itemId }, select: { status: true, handoff: true, confirmed: true } });
+export async function keepExtractedAsSummary(itemId: number, ownerId: string, readToken: string): Promise<void> {
+  const item = await prisma.aiInboxFile.findUnique({ where: { id: itemId }, select: { status: true, handoff: true, confirmed: true, readStartedAt: true } });
   if (!item || item.status === "discarded") throw new Error(ITEM_GONE);
   if (item.status !== "extracted" || item.handoff !== null || item.confirmed === null) throw new Error(HANDOFF_STALE);
+  if (readTokenOf(item.readStartedAt) !== readToken) throw new Error(READ_REPLACED);
   await withInboxHandoff(
     { itemId, ownerId, expect: ["extracted"], kind: "summary_only", confirmed: item.confirmed as Prisma.InputJsonValue },
-    async () => ({}),
+    async (_tx, row) => {
+      if (readTokenOf(row.readStartedAt) !== readToken) throw new Error(READ_REPLACED);
+      return {};
+    },
   );
 }

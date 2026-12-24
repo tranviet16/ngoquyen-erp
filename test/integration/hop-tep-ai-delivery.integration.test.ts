@@ -36,14 +36,14 @@ import { env } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
 import { truncateAll, closeTestDb } from "@/test/helpers/test-db";
 import { NOT_OWNER_MESSAGE } from "@/lib/ai-spool/ai-read-mode";
-import { commitDeliverySlip, confirmInboxItem, listInboxItems, requestDetailRead, syncInboxJobs } from "@/lib/hop-tep-ai/inbox-service";
+import { confirmInboxItem, listInboxItems, requestDetailRead, syncInboxJobs } from "@/lib/hop-tep-ai/inbox-service";
 import { getDeliveryReview } from "@/lib/hop-tep-ai/delivery-review-data";
 import { HANDOFF_STALE } from "@/lib/hop-tep-ai/handoff-tx";
 import { DELIVERY_MODULE_CLOSED, DUPLICATES_CHANGED, VAT_MODULE_CLOSED } from "@/lib/hop-tep-ai/delivery-commit";
 import { LedgerService } from "@/lib/ledger/ledger-service";
 import { lockSuppliers } from "@/lib/vat-tu-ncc/period-lock";
 import {
-  extractedFile, filePayload, payloadSlip, seedItems, type Catalog, type PayloadSlip,
+  commitReviewed, extractedFile, filePayload, payloadSlip, seedItems, type Catalog, type PayloadSlip,
 } from "@/test/helpers/delivery-slip-world";
 import type { DeliveryExtraction } from "@/lib/hop-tep-ai/extract/delivery-extract-schema";
 import { DELIVERY_SLIPS_PROMPT_VERSION } from "@/lib/hop-tep-ai/extract/delivery-extract-prompt";
@@ -141,7 +141,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
     await syncInboxJobs();
     expect(await inboxRow(id)).toMatchObject({
       status: "proposed", extraction: null, readAttempts: 1,
-      readError: "AI không chép được phiếu nào trong tệp — bấm Đọc lại, chụp lại rõ hơn, hoặc nhập tay",
+      readError: "AI không chép được phiếu nào trong tệp — bấm «Cho AI đọc chi tiết lại», chụp lại rõ hơn, hoặc nhập tay",
     });
     expect((await inboxAudits(id, "ai_result")).at(-1)?.afterJson).toMatchObject({ class: "doc_failure", reason: "empty_result" });
     expect(await requestDetailRead(id)).toMatchObject({ ok: true });
@@ -203,7 +203,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
     const sandQuotes = () => prisma.supplierPriceQuote.count({ where: { itemId: c.sand, deletedAt: null } });
     const sandQuotesBefore = await sandQuotes();
     const lines = payload(w, c).slips[0].lines.map((l) => (l.itemId === c.sand ? { ...l, unitPrice: 250_000.5 } : l));
-    expect(await commitDeliverySlip(id, payload(w, c, { lines }))).toMatchObject({ ok: true, committed: true });
+    expect(await commitReviewed(id, payload(w, c, { lines }))).toMatchObject({ ok: true, committed: true });
     const sand = (await deliveries(w)).find((r) => r.itemId === c.sand)!;
     expect([sand.unitPrice?.toString(), sand.totalAmount?.toString()]).toEqual(["250000.5", "2000004"]);
     // Giá theo báo giá bằng mức đang hiệu lực → không có báo giá tự tạo cho cát (xi măng giá in khác báo giá thì có, như cũ).
@@ -212,7 +212,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
 
   it("ghi cả phiếu: một transaction, audit, ĐVT theo danh mục, ghi chú truy ngược, sổ công nợ, link trang phiếu ngày", async () => {
     const id = await extractedSlip(w);
-    const res = await commitDeliverySlip(id, payload(w, c));
+    const res = await commitReviewed(id, payload(w, c));
     expect(res).toMatchObject({ ok: true, committed: true, slips: [{ no: 1, supplierId: w.s1, projectId: w.p1 }], skipped: [] });
     const rows = await deliveries(w);
     expect(rows).toHaveLength(2);
@@ -240,7 +240,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
     const listing = await listInboxItems();
     expect(listing.items.find((i) => i.id === id)).toMatchObject({ targetHref: `/vat-tu-ncc/${w.s1}/ngay?projectId=${w.p1}` });
     // Ghi lại bị từ chối: phiếu đã chuyển.
-    expect(await commitDeliverySlip(id, payload(w, c))).toEqual({ ok: false, message: HANDOFF_STALE });
+    expect(await commitReviewed(id, payload(w, c))).toEqual({ ok: false, message: HANDOFF_STALE });
   });
 
   it("kỳ đã ký: báo lỗi, không có dòng nào, tệp vẫn chờ duyệt", async () => {
@@ -248,7 +248,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
       data: { supplierId: w.s1, projectId: w.p1, periodFrom: new Date("2026-11-01"), periodTo: new Date("2026-11-30"), signedBySupplier: true },
     });
     const id = await extractedSlip(w);
-    const res = await commitDeliverySlip(id, payload(w, c));
+    const res = await commitReviewed(id, payload(w, c));
     expect(res).toMatchObject({ ok: false, message: expect.stringMatching(/đã được NCC ký/) });
     expect(await deliveries(w)).toHaveLength(0);
     expect(await inboxRow(id)).toMatchObject({ status: "extracted", handoff: null });
@@ -258,18 +258,18 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
   it("vật tư không còn trong danh mục / dòng thiếu vật tư bị chặn; nhân viên bị từ chối", async () => {
     const id = await extractedSlip(w);
     await prisma.item.update({ where: { id: c.sand }, data: { deletedAt: new Date() } });
-    expect(await commitDeliverySlip(id, payload(w, c))).toEqual({ ok: false, message: "Có vật tư không còn trong danh mục — bấm «Tải lại danh mục» rồi gán lại" });
+    expect(await commitReviewed(id, payload(w, c))).toEqual({ ok: false, message: "Có vật tư không còn trong danh mục — bấm «Tải lại danh mục» rồi gán lại" });
     const unassigned = payload(w, c, { lines: [{ date: DATE, itemId: null as never, qty: 1, unitPrice: null, totalAmount: null, note: null }] });
-    expect(await commitDeliverySlip(id, unassigned)).toMatchObject({ ok: false });
-    expect(await commitDeliverySlip(id, payload(w, c, { lines: [] }))).toEqual({ ok: false, message: "Phiếu cần ít nhất một dòng" });
+    expect(await commitReviewed(id, unassigned)).toMatchObject({ ok: false });
+    expect(await commitReviewed(id, payload(w, c, { lines: [] }))).toEqual({ ok: false, message: "Phiếu cần ít nhất một dòng" });
     as(STAFF);
-    expect(await commitDeliverySlip(id, payload(w, c))).toEqual({ ok: false, message: NOT_OWNER_MESSAGE });
+    expect(await commitReviewed(id, payload(w, c))).toEqual({ ok: false, message: NOT_OWNER_MESSAGE });
     expect(await deliveries(w)).toHaveLength(0);
   });
 
   it("hai lần ghi song song chỉ ra một bộ dòng", async () => {
     const id = await extractedSlip(w);
-    const results = await Promise.all([commitDeliverySlip(id, payload(w, c)), commitDeliverySlip(id, payload(w, c))]);
+    const results = await Promise.all([commitReviewed(id, payload(w, c)), commitReviewed(id, payload(w, c))]);
     expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(results.find((r) => !r.ok)).toEqual({ ok: false, message: HANDOFF_STALE });
     expect(await deliveries(w)).toHaveLength(2);
@@ -280,7 +280,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
       data: { supplierId: w.s1, projectId: w.p1, date: new Date(`${DATE}T00:00:00Z`), itemId: c.cement, qty: 12.5, unit: "tấn" },
     });
     const id = await extractedSlip(w);
-    const first = await commitDeliverySlip(id, payload(w, c));
+    const first = await commitReviewed(id, payload(w, c));
     expect(first).toMatchObject({
       ok: true, committed: false,
       duplicates: [{
@@ -289,22 +289,22 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
     });
     expect(await deliveries(w)).toHaveLength(1);
     expect(await inboxRow(id)).toMatchObject({ status: "extracted", handoff: null });
-    const ok = await commitDeliverySlip(id, { ...payload(w, c), acks: [`row:1:${manual.id}`] });
+    const ok = await commitReviewed(id, { ...payload(w, c), acks: [`row:1:${manual.id}`] });
     expect(ok).toMatchObject({ ok: true, committed: true });
     expect(await deliveries(w)).toHaveLength(3);
   });
 
   it("phiếu cùng số đã ghi từ mục hộp tệp khác: một cảnh báo cho cả tờ, tick rồi mới ghi", async () => {
     const first = await extractedSlip(w);
-    expect(await commitDeliverySlip(first, payload(w, c))).toMatchObject({ ok: true, committed: true });
+    expect(await commitReviewed(first, payload(w, c))).toMatchObject({ ok: true, committed: true });
     const second = await extractedSlip(w);
-    const res = await commitDeliverySlip(second, payload(w, c, { slipNumber: " px-0158 " }));
+    const res = await commitReviewed(second, payload(w, c, { slipNumber: " px-0158 " }));
     expect(res).toMatchObject({ ok: true, committed: false });
     if (!res.ok || res.committed) return;
     const keys = res.duplicates.map((d) => d.key);
     expect(keys).toEqual([`slip:1:${first}:1`]);
     expect(res.duplicates[0]).toMatchObject({ at: [{ no: 1, lineIndexes: [0, 1] }], recorded: { slipNumber: "PX-0158", liveLines: 2, totalLines: 2 } });
-    expect(await commitDeliverySlip(second, payload(w, c, { acks: keys }))).toMatchObject({ ok: true, committed: true });
+    expect(await commitReviewed(second, payload(w, c, { acks: keys }))).toMatchObject({ ok: true, committed: true });
     expect(await deliveries(w)).toHaveLength(4);
   });
 
@@ -313,9 +313,9 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
     const lines = Array.from({ length: 101 }, (_, i) => ({
       date: DATE, itemId: [c.cement, c.sand, c.brick][i % 3], qty: i + 1, unitPrice: 1000 + i, totalAmount: null, note: `dòng ${i + 1}`,
     }));
-    expect(await commitDeliverySlip(id, payload(w, c, { lines }))).toMatchObject({ ok: false });
+    expect(await commitReviewed(id, payload(w, c, { lines }))).toMatchObject({ ok: false });
     const started = Date.now();
-    expect(await commitDeliverySlip(id, payload(w, c, { lines: lines.slice(0, 100) }))).toMatchObject({ ok: true, committed: true });
+    expect(await commitReviewed(id, payload(w, c, { lines: lines.slice(0, 100) }))).toMatchObject({ ok: true, committed: true });
     expect(Date.now() - started).toBeLessThan(60_000);
     expect(await deliveries(w)).toHaveLength(100);
   }, 120_000);
@@ -336,7 +336,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
       await gate;
     }, { timeout: 30_000 });
     await held;
-    const commit = commitDeliverySlip(id, payload(w, c));
+    const commit = commitReviewed(id, payload(w, c));
     await waitForAdvisoryWaiter();
     release();
     await manual;
@@ -347,24 +347,24 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
 
   it("cùng số phiếu ở ngày khác (ảnh khác của cùng phiếu) vẫn bị cảnh báo", async () => {
     const first = await extractedSlip(w);
-    expect(await commitDeliverySlip(first, payload(w, c))).toMatchObject({ ok: true, committed: true });
+    expect(await commitReviewed(first, payload(w, c))).toMatchObject({ ok: true, committed: true });
     const second = await extractedSlip(w);
     const on26 = "2026-11-26";
-    const res = await commitDeliverySlip(second, payload(w, c, { date: on26, lines: payload(w, c).slips[0].lines.map((l) => ({ ...l, date: on26 })) }));
+    const res = await commitReviewed(second, payload(w, c, { date: on26, lines: payload(w, c).slips[0].lines.map((l) => ({ ...l, date: on26 })) }));
     expect(res).toMatchObject({ ok: true, committed: false, duplicates: [{ key: `slip:1:${first}:1`, kind: "slip", date: DATE }] });
   });
 
   it("NCC bị xóa sau khi xác nhận; module Vật tư – NCC chưa mở; lỗi kiểm dữ liệu mang số dòng", async () => {
     const id = await extractedSlip(w);
-    expect(await commitDeliverySlip(id, payload(w, c, { lines: [{ date: DATE, itemId: c.cement, qty: 1.00001, unitPrice: null, totalAmount: null, note: null }] })))
+    expect(await commitReviewed(id, payload(w, c, { lines: [{ date: DATE, itemId: c.cement, qty: 1.00001, unitPrice: null, totalAmount: null, note: null }] })))
       .toEqual({ ok: false, message: "Dòng 1: Số lượng tối đa 4 chữ số thập phân" });
-    expect(await commitDeliverySlip(id, payload(w, c, { lines: [{ date: undefined as never, itemId: c.cement, qty: 1, unitPrice: null, totalAmount: null, note: null }] })))
+    expect(await commitReviewed(id, payload(w, c, { lines: [{ date: undefined as never, itemId: c.cement, qty: 1, unitPrice: null, totalAmount: null, note: null }] })))
       .toEqual({ ok: false, message: "Dòng 1: Chọn ngày của dòng" });
     await prisma.moduleAvailability.update({ where: { moduleKey: "vat-tu-ncc" }, data: { status: "development" } });
-    expect(await commitDeliverySlip(id, payload(w, c))).toEqual({ ok: false, message: DELIVERY_MODULE_CLOSED });
+    expect(await commitReviewed(id, payload(w, c))).toEqual({ ok: false, message: DELIVERY_MODULE_CLOSED });
     await prisma.moduleAvailability.update({ where: { moduleKey: "vat-tu-ncc" }, data: { status: "ready" } });
     await prisma.supplier.update({ where: { id: w.s1 }, data: { deletedAt: new Date() } });
-    expect(await commitDeliverySlip(id, payload(w, c))).toEqual({ ok: false, message: "NCC đã chọn không còn trong danh mục — chọn NCC khác" });
+    expect(await commitReviewed(id, payload(w, c))).toEqual({ ok: false, message: "NCC đã chọn không còn trong danh mục — chọn NCC khác" });
     expect(await deliveries(w)).toHaveLength(0);
     // Trang vẫn mở, ô NCC trống để chọn NCC khác.
     const review = await getDeliveryReview(id);
@@ -383,7 +383,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
 
     // Dòng thuế ghi qua LedgerService trong transaction đã khóa NCC: khóa advisory phải tái nhập được, nếu không lần
     // khóa thứ hai chờ chính transaction của nó tới hết giờ và cả phiếu hỏng.
-    const res = await commitDeliverySlip(id, multiDayPayload(w, c));
+    const res = await commitReviewed(id, multiDayPayload(w, c));
     expect(res).toMatchObject({ ok: true, committed: true, slips: [{ no: 1, supplierId: w.s1, projectId: w.p1 }] });
     if (!res.ok || !res.committed) return;
     const rows = await deliveries(w);
@@ -412,7 +412,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
       data: { supplierId: w.s1, projectId: w.p1, periodFrom: new Date("2026-11-14"), periodTo: new Date("2026-11-16"), signedBySupplier: true },
     });
     const id = await extractedSlip(w, multiDay);
-    expect(await commitDeliverySlip(id, multiDayPayload(w, c))).toMatchObject({ ok: false, message: expect.stringMatching(/đã được NCC ký/) });
+    expect(await commitReviewed(id, multiDayPayload(w, c))).toMatchObject({ ok: false, message: expect.stringMatching(/đã được NCC ký/) });
     expect(await deliveries(w)).toHaveLength(0);
     expect(await taxRows(w)).toHaveLength(0);
     expect(await inboxRow(id)).toMatchObject({ status: "extracted", handoff: null });
@@ -424,7 +424,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
     });
     const id = await extractedSlip(w, multiDay);
     const linesBeforeDoc = multiDayPayload(w, c).slips[0].lines.slice(0, 4);
-    expect(await commitDeliverySlip(id, multiDayPayload(w, c, { lines: linesBeforeDoc })))
+    expect(await commitReviewed(id, multiDayPayload(w, c, { lines: linesBeforeDoc })))
       .toMatchObject({ ok: false, message: expect.stringMatching(/đã được NCC ký/) });
     expect(await deliveries(w)).toHaveLength(0);
     expect(await taxRows(w)).toHaveLength(0);
@@ -439,22 +439,22 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
       data: { supplierId: w.s1, projectId: w.p1, date: new Date("2026-11-16T00:00:00Z"), itemId: c.cement, qty: 10, unit: "tấn" },
     });
     const id = await extractedSlip(w, multiDay);
-    const res = await commitDeliverySlip(id, multiDayPayload(w, c, { vat: null }));
+    const res = await commitReviewed(id, multiDayPayload(w, c, { vat: null }));
     expect(res).toMatchObject({
       ok: true, committed: false,
       duplicates: [{ key: `row:1:${on17.id}`, kind: "row", at: [{ no: 1, lineIndexes: [2] }], date: "2026-11-17", qty: "5" }],
     });
     if (!res.ok || res.committed) return;
     expect(res.duplicates).toHaveLength(1);
-    expect(await commitDeliverySlip(id, multiDayPayload(w, c, { vat: null, acks: [`row:1:${on17.id}`] }))).toMatchObject({ ok: true, committed: true });
+    expect(await commitReviewed(id, multiDayPayload(w, c, { vat: null, acks: [`row:1:${on17.id}`] }))).toMatchObject({ ok: true, committed: true });
     expect(await deliveries(w)).toHaveLength(7);
   });
 
   it("thuế thiếu số hóa đơn bị từ chối, không ghi gì", async () => {
     const id = await extractedSlip(w, multiDay);
-    expect(await commitDeliverySlip(id, multiDayPayload(w, c, { vat: { amount: 2_076_000, invoiceNo: "   " } })))
+    expect(await commitReviewed(id, multiDayPayload(w, c, { vat: { amount: 2_076_000, invoiceNo: "   " } })))
       .toEqual({ ok: false, message: "Nhập số hóa đơn cho thuế GTGT" });
-    expect(await commitDeliverySlip(id, multiDayPayload(w, c, { vat: { amount: 0, invoiceNo: "HĐ1" } })))
+    expect(await commitReviewed(id, multiDayPayload(w, c, { vat: { amount: 0, invoiceNo: "HĐ1" } })))
       .toEqual({ ok: false, message: "Số thuế GTGT phải > 0" });
     expect(await deliveries(w)).toHaveLength(0);
     expect(await taxRows(w)).toHaveLength(0);
@@ -470,7 +470,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
     await prisma.ledgerTransaction.update({ where: { id: removed.id }, data: { deletedAt: new Date() } }); // đã xóa: không tính
     const id = await extractedSlip(w, multiDay);
 
-    const first = await commitDeliverySlip(id, multiDayPayload(w, c));
+    const first = await commitReviewed(id, multiDayPayload(w, c));
     expect(first).toEqual({
       ok: true, committed: false,
       duplicates: [{
@@ -481,7 +481,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
     expect(await deliveries(w)).toHaveLength(0);
     expect(await taxRows(w)).toHaveLength(2);
 
-    const ok = await commitDeliverySlip(id, multiDayPayload(w, c, { acks: [`vat:1:${sameMonth.id}`] }));
+    const ok = await commitReviewed(id, multiDayPayload(w, c, { acks: [`vat:1:${sameMonth.id}`] }));
     expect(ok).toMatchObject({ ok: true, committed: true, slips: [{ vatTransactionId: expect.any(Number) }] });
     expect((await taxRows(w)).map((t) => String(t.amountTt))).toEqual(["1500000", "900000", "2076000"]);
     expect(await deliveries(w)).toHaveLength(5);
@@ -490,13 +490,13 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
   it("module Công nợ vật tư chưa mở: ghi thuế bị từ chối, không ghi gì; bỏ thuế thì ghi được phiếu", async () => {
     const id = await extractedSlip(w, multiDay);
     await prisma.moduleAvailability.update({ where: { moduleKey: "cong-no-vt" }, data: { status: "development" } });
-    expect(await commitDeliverySlip(id, multiDayPayload(w, c))).toEqual({ ok: false, message: VAT_MODULE_CLOSED });
+    expect(await commitReviewed(id, multiDayPayload(w, c))).toEqual({ ok: false, message: VAT_MODULE_CLOSED });
     expect(await deliveries(w)).toHaveLength(0);
     expect(await taxRows(w)).toHaveLength(0);
     expect(await inboxRow(id)).toMatchObject({ status: "extracted", handoff: null });
     expect(await inboxAudits(id, "commit_failed")).toHaveLength(0); // từ chối trước khi mở khung bàn giao
 
-    expect(await commitDeliverySlip(id, multiDayPayload(w, c, { vat: null }))).toMatchObject({ ok: true, committed: true, slips: [{ vatTransactionId: null }] });
+    expect(await commitReviewed(id, multiDayPayload(w, c, { vat: null }))).toMatchObject({ ok: true, committed: true, slips: [{ vatTransactionId: null }] });
     expect(await deliveries(w)).toHaveLength(5);
     expect(await taxRows(w)).toHaveLength(0);
     expect(await inboxRow(id)).toMatchObject({ handoff: { slips: [{ vatTransactionId: null }] } });

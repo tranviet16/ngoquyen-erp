@@ -36,7 +36,7 @@ function modelOf(slips: Partial<StoredSlip>[], over: Partial<DeliveryReviewModel
     { severalDocuments: false, readerCopiesAll: true, today: "2026-12-22" },
   );
   const model: DeliveryReviewModel = {
-    itemId: 5, set, items: [SAND, BRICK],
+    itemId: 5, readToken: "read-1", set, items: [SAND, BRICK],
     suppliers: [{ id: S1, name: "Xi măng Phương Minh", taxCode: "0100000001" }, { id: S2, name: "Bãi cát Sông Lam", taxCode: "0200000002" }],
     projects: [{ id: P1, code: "HT-1", name: "Trường mầm non" }, { id: P2, code: "HT-2", name: "Nhà văn hóa" }],
     defaults: { supplierId: S1, projectId: P1 },
@@ -70,6 +70,7 @@ describe("tệp một phiếu", () => {
     expect(reviewProblems(state, model, catalog)).toEqual([]);
     const payload = commitPayloadOf(state, model);
     expect(deliveryCommitSchema.parse(payload)).toEqual({
+      readToken: "read-1",
       slips: [{
         no: 1, supplierId: S1, projectId: P1, date: "2026-12-03", slipNumber: "0071", receiverName: "Người nhận", taxCodeConfirmed: false,
         lines: [{ date: "2026-12-03", itemId: SAND.id, qty: 4, unitPrice: 250_000, totalAmount: null, note: null }], vat: null,

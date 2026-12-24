@@ -198,7 +198,7 @@ describe("delivery-slip-set: ô đọc không chắc và số lượng", () => {
 
 describe("delivery-slip-set: kiểm của cả tệp", () => {
   const count = (slipsSeen: number | null, copied: number, severalDocuments = false, readerCopiesAll = true) =>
-    slipCountWarning({ slipsSeen, copied, severalDocuments, readerCopiesAll });
+    slipCountWarning({ slipsSeen, copied, legacy: slipsSeen === null, severalDocuments, readerCopiesAll });
 
   it("số phiếu thấy khác số phiếu chép", () => {
     expect(count(4, 4)).toBeNull();
@@ -209,11 +209,15 @@ describe("delivery-slip-set: kiểm của cả tệp", () => {
     expect(count(null, 1)).toBeNull();
   });
 
-  it("lời khuyên tải lại chỉ khi máy đọc đang chép mọi phiếu", () => {
-    expect(count(null, 1, true, true)).toContain("tải lại để đọc đủ");
+  it("lời khuyên đọc lại chỉ khi máy đọc đang chép mọi phiếu", () => {
+    expect(count(null, 1, true, true)).toContain("bấm «Đọc lại»");
     expect(count(null, 1, true, false)).toContain("nhập tay");
-    expect(count(null, 1, true, false)).not.toContain("tải lại");
-    expect(setOf(v2(), { severalDocuments: true }).countWarning).toContain("tải lại");
+    expect(count(null, 1, true, false)).not.toContain("Đọc lại");
+    expect(setOf(v2(), { severalDocuments: true }).countWarning).toContain("bấm «Đọc lại»");
+    expect(count(3, 1)).toContain("bấm «Đọc lại»"); // máy đọc thấy nhiều hơn số đã chép
+    // Máy đọc mới đã thấy đúng một phiếu: đọc lại cũng vậy, không mời tốn thêm lượt.
+    expect(count(1, 1, true)).toContain("nhập tay");
+    expect(count(1, 1, true)).not.toContain("Đọc lại");
     expect(setOf(result([slip(), slip()], { slipsSeen: 3, warnings: ["tờ ở góc bị che"] })))
       .toMatchObject({ slipsSeen: 3, countWarning: expect.stringContaining("AI thấy 3 phiếu"), warnings: ["tờ ở góc bị che"] });
   });
@@ -276,7 +280,7 @@ describe("đọc nhiều phiếu: schema và prompt", () => {
   it("chỉ kết quả nhiều phiếu không có phiếu nào mới là kết quả rỗng", () => {
     expect(isEmptyDeliveryResult(result([]))).toBe(true);
     for (const raw of [null, {}, v2(), result([slip()]), { slips: "x" }]) expect(isEmptyDeliveryResult(raw)).toBe(false);
-    expect(DELIVERY_READER.emptyResult?.message).toContain("bấm Đọc lại");
+    expect(DELIVERY_READER.emptyResult?.message).toContain("bấm «Cho AI đọc chi tiết lại»");
   });
 
   it("JSON Schema: gốc là object, không ép có phiếu", () => {

@@ -65,6 +65,8 @@ const slipSchema = z.object({
 }).strict();
 
 export const deliveryCommitSchema = z.object({
+  /** Dấu của lần đọc mà trang đang duyệt (`readTokenOf`): tệp đã đọc lại thì không ghi số liệu của lần đọc cũ. */
+  readToken: z.string().max(40),
   slips: z.array(slipSchema).max(MAX_DELIVERY_SLIPS),
   /** Phiếu người duyệt bỏ qua. */
   skipped: z.array(slipNo).max(MAX_DELIVERY_SLIPS),

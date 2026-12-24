@@ -10,7 +10,7 @@ const slip = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const file = (slips: unknown[], over: Record<string, unknown> = {}) => ({
-  slips, skipped: [] as number[], countConfirmed: false, targetsConfirmed: false, acks: [] as string[], ...over,
+  readToken: "read-1", slips, skipped: [] as number[], countConfirmed: false, targetsConfirmed: false, acks: [] as string[], ...over,
 });
 /** Câu báo người duyệt thấy; null khi payload hợp lệ. */
 const messageOf = (input: unknown) => {
@@ -56,6 +56,12 @@ describe("deliveryCommitSchema", () => {
     const oneSlipPage = { date: "2026-11-23", slipNumber: null, receiverName: null, lines: [line()], vat: null, acks: [] };
     expect(messageOf(oneSlipPage)).toBe(DELIVERY_PAYLOAD_INVALID);
     expect(messageOf(null)).toBe(DELIVERY_PAYLOAD_INVALID);
+  });
+
+  it("thiếu dấu của lần đọc thì bị từ chối: không ghi khi chưa biết số liệu thuộc lần đọc nào", () => {
+    const untagged: Record<string, unknown> = file([slip()]);
+    delete untagged.readToken;
+    expect(messageOf(untagged)).toBe(DELIVERY_PAYLOAD_INVALID);
   });
 
   it("mỗi phiếu nêu đúng một lần; bỏ qua hết thì không ghi được", () => {

@@ -86,9 +86,9 @@ export const DELIVERY_READER: DetailReader = {
   maxPdfPages: DELIVERY_MAX_PDF_PAGES,
   emptyResult: {
     matches: isEmptyDeliveryResult,
-    message: "AI không chép được phiếu nào trong tệp — bấm Đọc lại, chụp lại rõ hơn, hoặc nhập tay",
+    message: "AI không chép được phiếu nào trong tệp — bấm «Cho AI đọc chi tiết lại», chụp lại rõ hơn, hoặc nhập tay",
   },
 };
 
-/** Máy đọc đang chép mọi phiếu trong tệp: khi đó tải lại một tệp cũ sẽ đọc đủ phiếu. */
+/** Máy đọc đang chép mọi phiếu trong tệp: khi đó đọc lại một tệp cũ sẽ có đủ phiếu. */
 export const deliveryReaderCopiesAll = (): boolean => DELIVERY_READER.promptVersion === DELIVERY_SLIPS_PROMPT_VERSION;

@@ -9,7 +9,7 @@ import type { Prisma } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
 import { prisma } from "@/lib/prisma";
 import type { Classification } from "@/lib/hop-tep-ai/classify-schema";
-import { inboxJobName } from "@/lib/hop-tep-ai/inbox-store";
+import { inboxJobName, readTokenOf } from "@/lib/hop-tep-ai/inbox-store";
 import { uploadInboxFiles } from "@/lib/hop-tep-ai/inbox-service";
 import { resolveProposal } from "@/lib/hop-tep-ai/proposal-resolve";
 import { mockSession } from "./session-mock";
@@ -124,6 +124,8 @@ export function workerPublishes(spool: string, job: string, stdout: string | nul
 }
 
 export const inboxRow = (id: number) => prisma.aiInboxFile.findUniqueOrThrow({ where: { id } });
+/** Dấu của lần đọc đang lưu ở tệp, như trang vừa mở nhận được. */
+export const readTokenFor = async (id: number): Promise<string> => readTokenOf((await inboxRow(id)).readStartedAt);
 export const inboxAudits = (id: number, action: string) =>
   prisma.auditLog.findMany({ where: { tableName: "AiInboxFile", recordId: String(id), action }, orderBy: { id: "asc" } });
 

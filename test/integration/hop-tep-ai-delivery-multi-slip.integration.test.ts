@@ -46,7 +46,7 @@ import { createDelivery, softDeleteDelivery, updateDelivery } from "@/lib/vat-tu
 import { commitPeriodClose } from "@/lib/vat-tu-ncc/period-close-service";
 import { createReconciliation, softDeleteReconciliation } from "@/lib/vat-tu-ncc/reconciliation-service";
 import {
-  extractedFile, filePayload, payloadLine, payloadSlip, readResult, readSlip, seedItems, seedMoreSuppliers, type Catalog, type PayloadSlip,
+  commitReviewed, extractedFile, filePayload, payloadLine, payloadSlip, readResult, readSlip, seedItems, seedMoreSuppliers, type Catalog, type PayloadSlip,
 } from "@/test/helpers/delivery-slip-world";
 import { OWNER, STAFF, as, inboxRow, seedInboxWorld, type InboxWorld } from "@/test/helpers/hop-tep-ai-world";
 
@@ -85,7 +85,7 @@ describe("Hộp tệp AI — một ảnh nhiều phiếu giao hàng (integration
   const printedSand = (qty: number, date: string | null = null): StoredSlip["lines"][number] =>
     ({ name: "Cát vàng", unit: "m3", qty: String(qty), unitPrice: null, amount: null, note: null, date });
 
-  const commit = (id: number, slips: PayloadSlip[], over: Record<string, unknown> = {}) => commitDeliverySlip(id, filePayload(slips, over));
+  const commit = (id: number, slips: PayloadSlip[], over: Record<string, unknown> = {}) => commitReviewed(id, filePayload(slips, over));
   /** Đọc rồi ghi ngay một tệp; phải ghi được. Trả id tệp và các id dòng. */
   async function recorded(slips: PayloadSlip[], reads: Partial<StoredSlip>[] = slips.map((s) => ({ slipNumber: s.slipNumber }))) {
     const id = await read(reads);
@@ -322,16 +322,16 @@ describe("Hộp tệp AI — một ảnh nhiều phiếu giao hàng (integration
       const id = await read([{ date: DEC }]);
       const before = (await getDeliveryReview(id))!;
       const added = await prisma.supplier.create({ data: { name: "NCC mới thêm", taxCode: null } });
-      const res = await reloadDeliveryReview(id);
+      const res = await reloadDeliveryReview(id, before.readToken);
       expect(res).toMatchObject({ ok: true, model: { itemId: id, set: before.set } });
       if (res.ok) expect(res.model.suppliers.map((s) => s.id)).toEqual(expect.arrayContaining([...before.suppliers.map((s) => s.id), added.id]));
       expect((await inboxRow(id)).status).toBe("extracted");
 
       as(STAFF);
-      expect(await reloadDeliveryReview(id)).toMatchObject({ ok: false });
+      expect(await reloadDeliveryReview(id, before.readToken)).toMatchObject({ ok: false });
       as(OWNER);
       expect(await commit(id, [slip(1)])).toMatchObject(committed);
-      expect(await reloadDeliveryReview(id)).toMatchObject({ ok: false, message: expect.stringMatching(/không còn chờ duyệt/) });
+      expect(await reloadDeliveryReview(id, before.readToken)).toMatchObject({ ok: false, message: expect.stringMatching(/không còn chờ duyệt/) });
     });
 
     it("sổ đã có dòng khác số lượng: trang hiện sẵn dòng đó nên bấm lần đầu là ghi được", async () => {

@@ -189,9 +189,10 @@ export function ledgerComparisons(state: ReviewState, matches: readonly Delivery
 }
 
 /** Dữ liệu gửi ghi. Chỉ gọi khi `reviewProblems` rỗng. */
-export function commitPayloadOf(state: ReviewState, model: Pick<DeliveryReviewModel, "comparisonRows"> & TargetFacts): DeliveryCommitPayload {
+export function commitPayloadOf(state: ReviewState, model: Pick<DeliveryReviewModel, "readToken" | "comparisonRows"> & TargetFacts): DeliveryCommitPayload {
   const targets = targetsWarningOf(state, model);
   return {
+    readToken: model.readToken,
     slips: written(state).map((s) => ({
       no: s.read.no, supplierId: s.supplierId!, projectId: s.projectId!, date: s.date,
       slipNumber: s.slipNumber.trim() || null, receiverName: s.receiverName.trim() || null, taxCodeConfirmed: s.taxCodeConfirmed,

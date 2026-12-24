@@ -10,7 +10,9 @@ import { getOwnerCard, getUploaderItem, type OwnerCardModel } from "@/lib/hop-te
 import { HANDOFF_KIND_LABELS, UPLOADER_STATUS_LABELS, XLSX_MIME, type DocType } from "@/lib/hop-tep-ai/inbox-types";
 import { formatDateTime } from "@/lib/utils/format";
 import { ConfirmCard } from "./confirm-card";
-import { DetectTemplateButton, KeepSummaryButton, RetryAttachButton, RetryDetailReadButton, SaveRecordButton } from "./item-actions";
+import {
+  DetectTemplateButton, KeepSummaryButton, ReopenButton, RereadDeliveryButton, RetryAttachButton, RetryDetailReadButton, SaveRecordButton,
+} from "./item-actions";
 import { getDeliveryReview } from "@/lib/hop-tep-ai/delivery-review-data";
 import { DeliveryReview } from "./delivery-review";
 import { DeliveryRecordedSlips } from "./delivery-recorded-slips";
@@ -90,8 +92,10 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
               ? `AI đã đọc chi tiết ${review.set.slips.length} phiếu giao hàng trong tệp — kiểm NCC, công trình và ngày của từng phiếu, gán vật tư cho từng dòng rồi ghi một lần vào sổ phiếu ngày.`
               : "AI đã đọc chi tiết phiếu giao hàng — gán vật tư cho từng dòng, kiểm số liệu rồi ghi vào sổ phiếu ngày."}
           </p>
-          <DeliveryReview model={review} />
-          <KeepSummaryButton itemId={card.id} />
+          <RereadDeliveryButton itemId={card.id} readToken={review.readToken} disabledReason={readReason} />
+          {/* Bản đang sửa thuộc về một lần đọc: đọc lại xong thì dựng bản mới. */}
+          <DeliveryReview key={review.readToken} model={review} />
+          <KeepSummaryButton itemId={card.id} readToken={card.readToken} />
           {card.proposal && <ProposalFacts proposal={card.proposal} />}
         </div>
       );
@@ -102,7 +106,7 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
         <div className="space-y-3">
           <p className="text-sm">AI đã đọc chi tiết biên bản nghiệm thu — chọn hạng mục cho từng dòng, kiểm giá trị rồi ghi vào tab Nghiệm thu của dự án.</p>
           <AcceptanceReview model={acceptance} />
-          <KeepSummaryButton itemId={card.id} />
+          <KeepSummaryButton itemId={card.id} readToken={card.readToken} />
           {card.proposal && <ProposalFacts proposal={card.proposal} />}
         </div>
       );
@@ -113,7 +117,7 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
         <div className="space-y-3">
           <p className="text-sm">AI đã đọc chi tiết dự toán — chọn hạng mục và mã cho từng dòng, kiểm số rồi thêm vào tab Dự toán của dự án.</p>
           <EstimateReview model={estimate} />
-          <KeepSummaryButton itemId={card.id} />
+          <KeepSummaryButton itemId={card.id} readToken={card.readToken} />
           {card.proposal && <ProposalFacts proposal={card.proposal} />}
         </div>
       );
@@ -126,7 +130,7 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
             NCC đã chọn cho báo giá này đã bị xóa khỏi danh mục nên không ghi được vào Báo giá. Giữ tệp dạng chỉ tóm tắt, hoặc
             bấm <span className="font-medium">Bỏ</span> ở danh sách rồi tải tệp lên lại và chọn đúng NCC.
           </p>
-          <KeepSummaryButton itemId={card.id} />
+          <KeepSummaryButton itemId={card.id} readToken={card.readToken} />
           {card.proposal && <ProposalFacts proposal={card.proposal} />}
         </div>
       );
@@ -138,7 +142,7 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
             AI đã đọc chi tiết báo giá — chọn VAT, chọn vật tư (hoặc tạo vật tư mới) cho từng dòng rồi ghi vào trang Báo giá của NCC.
           </p>
           <PriceQuoteReview model={quote} />
-          <KeepSummaryButton itemId={card.id} />
+          <KeepSummaryButton itemId={card.id} readToken={card.readToken} />
           {card.proposal && <ProposalFacts proposal={card.proposal} />}
         </div>
       );
@@ -151,7 +155,7 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
           Không dựng được trang duyệt cho tệp này (NCC hoặc dự án đã chọn không còn, hoặc kết quả đọc không đúng dạng). Giữ tệp
           dạng chỉ tóm tắt, hoặc bấm <span className="font-medium">Bỏ</span> ở danh sách rồi tải lên lại / nhập tay ở module tương ứng.
         </p>
-        <KeepSummaryButton itemId={card.id} />
+        <KeepSummaryButton itemId={card.id} readToken={card.readToken} />
         {card.proposal && <ProposalFacts proposal={card.proposal} />}
       </div>
     );
@@ -210,18 +214,24 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
               ? <SaveRecordButton itemId={card.id} />
               : <p className="text-sm text-muted-foreground">Tệp chưa gắn dự án nên không lưu vào hồ sơ dự án được.</p>
         )}
+        {card.canReopen && <div><ReopenButton itemId={card.id} /></div>}
         {card.proposal && <ProposalFacts proposal={card.proposal} />}
       </div>
     );
   }
   const statusText = card.status === "uploaded"
     ? (card.readError ?? (card.mimeType === XLSX_MIME ? "Bảng Excel chưa nhận diện mẫu." : "Chưa cho AI đọc — chọn tệp ở tab \"Chờ cho AI đọc\"."))
-    : UPLOADER_STATUS_LABELS[card.status];
+    : card.status === "extracting"
+      ? card.detailReadStuck
+        ? "Lần đọc chi tiết này không còn ở máy đọc và chưa có kết quả — cho AI đọc chi tiết lại."
+        : "AI đang đọc chi tiết tệp này. Kết quả được nhận ở trang danh sách Hộp tệp AI, thường sau vài phút."
+      : UPLOADER_STATUS_LABELS[card.status];
   const canDetect = card.status === "uploaded" && card.mimeType === XLSX_MIME && card.readError === null && card.readAttempts === 0;
   return (
     <div className="space-y-3">
       <p className="text-sm">{statusText}</p>
       {canDetect && <DetectTemplateButton itemId={card.id} />}
+      {card.detailReadStuck && readReason === null && <RetryDetailReadButton itemId={card.id} />}
       {card.proposal && <ProposalFacts proposal={card.proposal} />}
     </div>
   );

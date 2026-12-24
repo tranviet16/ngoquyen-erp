@@ -80,7 +80,7 @@ import { lockSuppliers } from "@/lib/vat-tu-ncc/period-lock";
 import { updatePriceQuote } from "@/lib/vat-tu-ncc/price-quote-service";
 import { vatSuggestion } from "@/lib/hop-tep-ai/price-quote-vat-suggestion";
 import {
-  OK_STDOUT, OWNER, STAFF, as, classification, fileOf, inboxAudits, inboxRow, jobOf, makeProposed, pngBytes,
+  OK_STDOUT, OWNER, STAFF, as, classification, fileOf, inboxAudits, inboxRow, jobOf, makeProposed, pngBytes, readTokenFor,
   seedInboxWorld, upload, waitForAdvisoryWaiter, workerPublishes, type InboxWorld,
 } from "@/test/helpers/hop-tep-ai-world";
 
@@ -500,7 +500,7 @@ describe("Hộp tệp AI — báo giá NCC (integration)", () => {
 
   it("không ghi giá nào: giữ dạng chỉ tóm tắt", async () => {
     const id = await extractedQuote(w);
-    expect(await keepAsSummary(id)).toEqual({ ok: true });
+    expect(await keepAsSummary(id, await readTokenFor(id))).toEqual({ ok: true });
     expect(await inboxRow(id)).toMatchObject({ status: "handed_off", handoffKind: "summary_only" });
     expect(await quotes(w)).toHaveLength(0);
   });

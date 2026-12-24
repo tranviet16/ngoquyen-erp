@@ -8,6 +8,7 @@ vi.mock("@/lib/hop-tep-ai/inbox-service", () => ({ commitDeliverySlip: vi.fn(), 
 
 import { duplicateText } from "@/app/(app)/hop-tep-ai/[itemId]/delivery-duplicate-list";
 import { DeliveryReview } from "@/app/(app)/hop-tep-ai/[itemId]/delivery-review";
+import { RereadDeliveryButton } from "@/app/(app)/hop-tep-ai/[itemId]/item-actions";
 import type { DeliveryDuplicate } from "@/lib/hop-tep-ai/delivery-duplicate-match";
 import { buildDeliverySlipSet } from "@/lib/hop-tep-ai/delivery-slip-set";
 import { reviewCatalogOf, type DeliveryReviewModel } from "@/lib/hop-tep-ai/delivery-slip-state";
@@ -21,7 +22,7 @@ const slip = (over: Partial<StoredSlip> = {}): StoredSlip => ({
   subtotal: null, vatRate: null, vatAmount: null, totalAmount: null, unsure: [], ...over,
 });
 const modelOf = (slips: StoredSlip[], over: Partial<DeliveryReviewModel> = {}, read: { slipsSeen?: number; warnings?: string[] } = {}): DeliveryReviewModel => ({
-  itemId: 5,
+  itemId: 5, readToken: "read-1",
   set: buildDeliverySlipSet(
     { slipsSeen: read.slipsSeen ?? slips.length, slips, warnings: read.warnings ?? [], legacy: false }, items,
     { severalDocuments: false, readerCopiesAll: true, today: "2026-12-22" },
@@ -160,5 +161,16 @@ describe("câu báo trùng", () => {
     const taxed = { kind: "vatpair" as const, at: [{ no: 1, lineIndexes: [] }, { no: 3, lineIndexes: [] }] };
     expect(duplicateText(duplicate({ ...taxed, source: "HĐ-71" }), true, catalog)).toContain("đều ghi thuế GTGT, cùng số hóa đơn «HĐ-71».");
     expect(duplicateText(duplicate({ ...taxed, source: "" }), true, catalog)).toContain("cùng công trình và cùng tháng.");
+  });
+});
+
+describe("nút Đọc lại", () => {
+  const button = (disabledReason: string | null) => renderToStaticMarkup(createElement(RereadDeliveryButton, { itemId: 5, readToken: "read-1", disabledReason }));
+
+  it("bấm được khi AI đang bật; AI tắt thì khóa và nêu lý do", () => {
+    expect(button(null)).toContain("Đọc lại");
+    expect(button(null)).not.toMatch(/<button[^>]* disabled=/);
+    expect(button("AI đang tắt")).toMatch(/<button[^>]* disabled=/);
+    expect(textOf(button("AI đang tắt"))).toContain("AI đang tắt");
   });
 });

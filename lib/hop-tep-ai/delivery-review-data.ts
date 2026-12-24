@@ -19,6 +19,7 @@ import { buildDeliverySlipSet, type SlipDraft } from "./delivery-slip-set";
 import type { DeliveryReviewModel } from "./delivery-slip-state";
 import { deliveryReaderCopiesAll } from "./extract/delivery-extract-prompt";
 import { readStoredDelivery } from "./extract/delivery-extract-schema";
+import { readTokenOf } from "./inbox-store";
 
 export type { DeliveryReviewModel } from "./delivery-slip-state";
 
@@ -63,7 +64,7 @@ async function comparisonRowsOf(fileId: number, supplierIds: readonly number[], 
 export async function getDeliveryReview(itemId: number): Promise<DeliveryReviewModel | null> {
   const row = await prisma.aiInboxFile.findFirst({
     where: { id: itemId, status: "extracted" },
-    select: { confirmed: true, extraction: true, proposal: true },
+    select: { confirmed: true, extraction: true, proposal: true, readStartedAt: true },
   });
   if (!row) return null;
   const target = deliveryTargetOf(row.confirmed);
@@ -87,5 +88,5 @@ export async function getDeliveryReview(itemId: number): Promise<DeliveryReviewM
   const itemIndex = indexItems(items);
   set.slips = set.slips.map((s) => ({ ...s, lines: s.lines.map((l) => prefillForSupplier(l, itemIndex, quotes)) }));
   const comparisonRows = await comparisonRowsOf(itemId, suppliers.map((s) => s.id), set.slips);
-  return { itemId, set, items, suppliers, projects, defaults, quotesBySupplier, comparisonRows };
+  return { itemId, readToken: readTokenOf(row.readStartedAt), set, items, suppliers, projects, defaults, quotesBySupplier, comparisonRows };
 }
