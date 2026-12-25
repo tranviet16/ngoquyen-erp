@@ -36,7 +36,7 @@ export function DeliveryDuplicateList({ duplicates, acks, manySlips, catalog, on
   );
 }
 
-const OtherFileLink = ({ fileId }: { fileId: number | null }) => (
+export const OtherFileLink = ({ fileId }: { fileId: number | null }) => (
   <a href={`/api/hop-tep-ai/${fileId}/file`} target="_blank" rel="noopener noreferrer" className="shrink-0 hover:underline">Mở tệp kia ↗</a>
 );
 

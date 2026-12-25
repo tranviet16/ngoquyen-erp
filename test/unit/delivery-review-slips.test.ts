@@ -9,6 +9,7 @@ vi.mock("@/lib/hop-tep-ai/inbox-service", () => ({ commitDeliverySlip: vi.fn(), 
 import { duplicateText } from "@/app/(app)/hop-tep-ai/[itemId]/delivery-duplicate-list";
 import { DeliveryReview } from "@/app/(app)/hop-tep-ai/[itemId]/delivery-review";
 import { RereadDeliveryButton } from "@/app/(app)/hop-tep-ai/[itemId]/item-actions";
+import type { CrossFileHint } from "@/lib/hop-tep-ai/delivery-cross-file-match";
 import type { DeliveryDuplicate } from "@/lib/hop-tep-ai/delivery-duplicate-match";
 import { buildDeliverySlipSet } from "@/lib/hop-tep-ai/delivery-slip-set";
 import { reviewCatalogOf, type DeliveryReviewModel } from "@/lib/hop-tep-ai/delivery-slip-state";
@@ -30,7 +31,7 @@ const modelOf = (slips: StoredSlip[], over: Partial<DeliveryReviewModel> = {}, r
   items,
   suppliers: [{ id: 10, name: "Xi măng Phương Minh", taxCode: "0100000001" }, { id: 11, name: "Bãi cát Sông Lam", taxCode: null }],
   projects: [{ id: 20, code: "HT-1", name: "Trường mầm non" }],
-  defaults: { supplierId: 10, projectId: 20 }, quotesBySupplier: {}, comparisonRows: [], ...over,
+  defaults: { supplierId: 10, projectId: 20 }, quotesBySupplier: {}, comparisonRows: [], crossFileHints: [], ...over,
 });
 const render = (model: DeliveryReviewModel) => renderToStaticMarkup(createElement(DeliveryReview, { model }));
 /** Chữ hiện trên trang, bỏ thẻ. */
@@ -126,6 +127,43 @@ describe("trang duyệt phiếu giao hàng", () => {
     expect(html).toContain('href="/api/hop-tep-ai/77/file"');
     expect(html.match(/role="note"/g)).toHaveLength(1);
     expect(text).not.toMatch(/Có thể trùng — tick|Còn \d+ việc/);
+  });
+
+  it("phiếu có ở tệp khác theo kết quả đọc: báo ở dải tóm tắt và trên thẻ, lời khuyên theo tình trạng, không bắt tick", () => {
+    const hint = (over: Partial<CrossFileHint>): CrossFileHint => ({
+      no: 1, state: "waiting", by: "number", fileId: 33, filename: "anh-hai.jpg", openable: true, otherNo: 2, slipNumber: "0071", date: "2026-12-03",
+      readDate: null, ledger: null, ...over,
+    });
+    const crossFileHints = [
+      hint({}),
+      hint({ no: 2, state: "skipped", fileId: 37, filename: "anh-ba.jpg", openable: false, slipNumber: "0072" }),
+      hint({ no: 3, state: "recorded", by: "content", fileId: 36, otherNo: null, slipNumber: null, date: "2026-12-09", readDate: "2026-12-02", ledger: { totalLines: 2, liveLines: 1 } }),
+    ];
+    const html = render(modelOf([slip(), slip({ slipNumber: "0072" }), slip({ slipNumber: null })], { crossFileHints }));
+    const text = textOf(html);
+    for (const status of ["Có thể có ở tệp khác đang chờ · Đủ", "Có thể đã bỏ qua ở tệp khác · Đủ", "Có thể đã ghi ở tệp khác · Đủ"]) expect(text).toContain(status);
+    expect(text).toContain("Tệp #33 («anh-hai.jpg») đang chờ duyệt phiếu 2, số 0071, ngày 03/12/2026 — cùng số phiếu.");
+    expect(text).toContain("chỉ ghi ở một tệp, tệp kia bỏ qua");
+    expect(text).toContain("Tệp #37 («anh-ba.jpg») đã bỏ qua phiếu 2, số 0072, ngày 03/12/2026 — cùng số phiếu.");
+    expect(text).toContain("xem sổ đã có lần giao này chưa, chưa có thì ghi ở đây");
+    expect(text).toContain("Tệp #36 («anh-hai.jpg») đã ghi phiếu không có số, ngày 09/12/2026 (AI đọc là 02/12/2026), còn 1/2 dòng trong sổ — cùng NCC, ngày,");
+    expect(html).toContain('href="/api/hop-tep-ai/33/file"');
+    expect(html).not.toContain('href="/api/hop-tep-ai/37/file"');
+    expect(text).not.toMatch(/Có thể trùng — tick|Còn \d+ việc/);
+  });
+
+  it("phiếu đã ghi mà phép so với sổ đã nêu thì không báo lần thứ hai", () => {
+    const recorded = { fileId: 77, filename: "anh-cu.jpg", no: 1, slipNumber: "0071", numberDoubted: false, date: "2026-12-03", projectId: 20, totalLines: 1, liveLines: 1, statement: false };
+    const row = { id: 100, supplierId: 10, projectId: 20, date: "2026-12-03", itemId: 1, qty: "4", source: "hộp tệp", recorded };
+    const same: CrossFileHint = {
+      no: 1, state: "recorded", by: "number", fileId: 77, filename: "anh-cu.jpg", openable: true, otherNo: null, slipNumber: "0071", date: "2026-12-03",
+      readDate: null, ledger: { totalLines: 1, liveLines: 1 },
+    };
+    const notes = (over: Partial<DeliveryReviewModel>) => render(modelOf([slip()], over)).match(/role="note"/g)?.length ?? 0;
+    expect(notes({ comparisonRows: [row], crossFileHints: [same] })).toBe(1);
+    // NCC đang chọn khác NCC đã ghi: phép so với sổ không nêu, nên câu theo kết quả đọc phải hiện.
+    expect(textOf(render(modelOf([slip()], { comparisonRows: [{ ...row, supplierId: 11 }], crossFileHints: [same] })))).toContain("Tệp #77 («anh-cu.jpg») đã ghi phiếu số 0071");
+    expect(notes({ crossFileHints: [same, { ...same, fileId: 78, state: "waiting", ledger: null }] })).toBe(1);
   });
 
   it("dòng sổ cùng ngày, cùng vật tư, khác số lượng: hiện hai tổng để so, không bắt tick", () => {

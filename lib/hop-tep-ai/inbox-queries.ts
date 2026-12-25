@@ -14,6 +14,8 @@ import { SPOOL_ROOT } from "@/lib/ai-spool/spool-paths";
 import { hasPendingJobs } from "@/lib/ai-spool/spool-store";
 import { canReopenItem } from "./inbox-reopen";
 import { readingState, readTokenOf } from "./inbox-store";
+import { loadCrossFileHints } from "./delivery-cross-file";
+import { crossFileSummary } from "./delivery-cross-file-match";
 import { loadRecordedDelivery, type RecordedDelivery } from "./delivery-ledger-state";
 import { detailReadDocTypes } from "./detail-read";
 import { MAX_READ_ATTEMPTS, XLSX_MIME, type DocType, type HandoffKind, type InboxStatus } from "./inbox-types";
@@ -50,6 +52,8 @@ export interface OwnerItemView extends UploaderItemView {
   targetHref: string | null;
   /** Tệp chưa bỏ của người khác có cùng nội dung. */
   duplicateOf: number[];
+  /** Câu báo phiếu giao hàng chờ duyệt có thể có cả ở tệp khác (đã ghi, đã bỏ qua, đang chờ); null khi không có. */
+  repeatedSlips: string | null;
   /** Số lô ghi từ sổ ngân hàng chưa hoàn tác của tệp — nhắc khi bỏ tệp. */
   liveBankBatches: number;
 }
@@ -112,9 +116,10 @@ const ORDER = [{ createdAt: "desc" as const }, { id: "desc" as const }];
  * nhất (`HISTORY_LIMIT`). Ghi chú trùng nội dung tra trên mọi tệp chưa bỏ, không chỉ các dòng đang hiện.
  */
 export async function listOwnerItems(now = new Date()): Promise<OwnerItemView[]> {
-  const [pending, history] = await Promise.all([
+  const [pending, history, crossFile] = await Promise.all([
     prisma.aiInboxFile.findMany({ where: { status: { notIn: ["discarded", "handed_off"] } }, select: OWNER_SELECT, orderBy: ORDER }),
     prisma.aiInboxFile.findMany({ where: { status: "handed_off" }, select: OWNER_SELECT, orderBy: ORDER, take: HISTORY_LIMIT }),
+    loadCrossFileHints(),
   ]);
   const rows = [...pending, ...history];
   const shas = [...new Set(rows.map((r) => r.fileSha256))];
@@ -133,6 +138,7 @@ export async function listOwnerItems(now = new Date()): Promise<OwnerItemView[]>
     const status = r.status as InboxStatus;
     const docType = (asObject(r.proposal).docType as DocType | undefined) ?? null;
     const state = status === "reading" || status === "extracting" ? await readingState(r.id, r.readStartedAt, now) : null;
+    const repeated = crossFile.get(r.id);
     return {
       id: r.id, filename: r.filename, createdAt: r.createdAt.toISOString(), status,
       tab: ownerTab(status, docType, r.readAttempts),
@@ -148,6 +154,7 @@ export async function listOwnerItems(now = new Date()): Promise<OwnerItemView[]>
       handoffKind: (r.handoffKind as HandoffKind | null) ?? null,
       targetHref: status === "handed_off" ? handoffHref(r.id, r.handoffKind, r.handoff) : null,
       duplicateOf: (bySha.get(r.fileSha256) ?? []).filter((o) => o.id !== r.id && o.uploaderId !== r.uploaderId).map((o) => o.id),
+      repeatedSlips: repeated ? crossFileSummary(repeated.hints, repeated.slipCount) : null,
       liveBankBatches: batchCount.get(r.id) ?? 0,
     };
   }));

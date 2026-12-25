@@ -10,6 +10,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { deliveryTargetOf, liveDefaults, proposalHasSeveralDocuments } from "./delivery-commit-checks";
+import { loadCrossFileHints } from "./delivery-cross-file";
 import { loadLedgerRows } from "./delivery-duplicates";
 import type { LedgerRowForMatch } from "./delivery-duplicate-match";
 import { indexItems, prefillForSupplier } from "./delivery-item-suggest";
@@ -87,6 +88,12 @@ export async function getDeliveryReview(itemId: number): Promise<DeliveryReviewM
   const quotes = defaults.supplierId !== null ? quotesBySupplier[defaults.supplierId] ?? [] : [];
   const itemIndex = indexItems(items);
   set.slips = set.slips.map((s) => ({ ...s, lines: s.lines.map((l) => prefillForSupplier(l, itemIndex, quotes)) }));
-  const comparisonRows = await comparisonRowsOf(itemId, suppliers.map((s) => s.id), set.slips);
-  return { itemId, readToken: readTokenOf(row.readStartedAt), set, items, suppliers, projects, defaults, quotesBySupplier, comparisonRows };
+  const [comparisonRows, crossFile] = await Promise.all([
+    comparisonRowsOf(itemId, suppliers.map((s) => s.id), set.slips),
+    loadCrossFileHints(itemId),
+  ]);
+  return {
+    itemId, readToken: readTokenOf(row.readStartedAt), set, items, suppliers, projects, defaults, quotesBySupplier, comparisonRows,
+    crossFileHints: crossFile.get(itemId)?.hints ?? [],
+  };
 }

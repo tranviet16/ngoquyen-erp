@@ -176,7 +176,7 @@ export interface SlipTarget {
 }
 
 /** Khóa so tên NCC, công trình in trên giấy: dấu câu tính như khoảng trắng ("Khu A, lô 2" = "Khu A - lô 2"). */
-const printedTextKey = (text: string): string => normalizeRecordName(text.replace(/[^\p{L}\p{M}\p{N}]+/gu, " "));
+export const printedTextKey = (text: string): string => normalizeRecordName(text.replace(/[^\p{L}\p{M}\p{N}]+/gu, " "));
 
 /** Hai chữ in khác nhau thật: không bằng nhau và không chữ nào chứa chữ kia. */
 function differentText(a: string, b: string): boolean {

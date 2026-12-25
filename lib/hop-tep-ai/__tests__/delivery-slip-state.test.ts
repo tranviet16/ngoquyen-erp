@@ -44,7 +44,7 @@ function modelOf(slips: Partial<StoredSlip>[], over: Partial<DeliveryReviewModel
       [S1]: [{ id: 1, itemId: SAND.id, unitPrice: "250000", effectiveFrom: "2026-11-01" }],
       [S2]: [{ id: 2, itemId: SAND.id, unitPrice: "300000", effectiveFrom: "2026-11-01" }, { id: 3, itemId: SAND.id, unitPrice: "310000", effectiveFrom: "2026-12-05" }],
     },
-    comparisonRows: [], ...rest,
+    comparisonRows: [], crossFileHints: [], ...rest,
   };
   // Như dữ liệu trang: giá điền sẵn theo báo giá của NCC mặc định.
   const quotes = model.defaults.supplierId !== null ? model.quotesBySupplier[model.defaults.supplierId] : [];

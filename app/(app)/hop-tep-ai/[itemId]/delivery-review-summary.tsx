@@ -6,35 +6,42 @@
  */
 
 import { Button } from "@/components/ui/button";
+import type { CrossFileHint, OtherSlipState } from "@/lib/hop-tep-ai/delivery-cross-file-match";
 import { isoToDmy } from "@/lib/hop-tep-ai/delivery-draft";
 import { slipStatus, type OpenTasks } from "@/lib/hop-tep-ai/delivery-review-submit";
 import { slipNumberText } from "@/lib/hop-tep-ai/delivery-slip-number";
 import type { PrintedSupplierMismatch } from "@/lib/hop-tep-ai/delivery-slip-set";
 import type { ReviewCatalog, ReviewState, ReviewSupplier } from "@/lib/hop-tep-ai/delivery-slip-state";
 
+const ELSEWHERE_TEXT: Record<OtherSlipState, string> = {
+  recorded: "Có thể đã ghi ở tệp khác", skipped: "Có thể đã bỏ qua ở tệp khác", waiting: "Có thể có ở tệp khác đang chờ",
+};
+
 /** Dải tóm tắt của tệp nhiều phiếu: mỗi phiếu một dòng, bấm thì nhảy tới thẻ. */
-export function SlipSummary({ state, catalog, recordedNos }: {
+export function SlipSummary({ state, catalog, recordedNos, otherFiles }: {
   state: ReviewState; catalog: ReviewCatalog;
   /** Các phiếu có thể đã được ghi ở tệp khác. */
   recordedNos: ReadonlySet<number>;
+  /** Báo theo kết quả đọc cho các phiếu còn lại; phiếu đã ghi đứng trước. */
+  otherFiles: readonly CrossFileHint[];
 }) {
   return (
     <ol className="divide-y rounded-lg border text-sm" aria-label="Các phiếu trong tệp">
       {state.slips.map((slip) => {
         const status = slipStatus(slip, catalog);
-        const recorded = recordedNos.has(slip.read.no);
+        const elsewhere = recordedNos.has(slip.read.no) ? "recorded" : otherFiles.find((h) => h.no === slip.read.no)?.state;
         const facts = [
           slip.read.position, slipNumberText(slip.slipNumber.trim()),
           slip.date ? isoToDmy(slip.date) : "chưa có ngày",
           (slip.supplierId !== null && catalog.suppliers.get(slip.supplierId)?.name) || "chưa chọn NCC",
         ].filter(Boolean);
         const tone = status === "Bỏ qua" ? "text-muted-foreground"
-          : status === "Đủ" && !recorded ? "text-emerald-700 dark:text-emerald-300" : "text-amber-800 dark:text-amber-300";
+          : status === "Đủ" && !elsewhere ? "text-emerald-700 dark:text-emerald-300" : "text-amber-800 dark:text-amber-300";
         return (
           <li key={slip.read.no}>
             <a href={`#phieu-${slip.read.no}`} className="flex flex-wrap items-baseline justify-between gap-x-4 px-3 py-1.5 hover:bg-muted/50">
               <span><span className="font-medium">Phiếu {slip.read.no}</span> · {facts.join(" · ")}</span>
-              <span className={tone}>{recorded ? `Có thể đã ghi ở tệp khác · ${status}` : status}</span>
+              <span className={tone}>{elsewhere ? `${ELSEWHERE_TEXT[elsewhere]} · ${status}` : status}</span>
             </a>
           </li>
         );

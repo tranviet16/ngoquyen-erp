@@ -17,7 +17,8 @@ const LABEL_WORDS: ReadonlySet<string> = new Set([
   "so", "phieu", "no", "n", "ma", "quyen", "xuat", "nhap", "kho", "giao", "hang", "seri", "ky", "hieu",
 ]);
 
-interface NumberParts {
+/** Số phiếu đã tách, để so một phiếu với nhiều phiếu mà chỉ tách một lần. */
+export interface NumberParts {
   /** Cụm số đã bỏ số 0 đầu ("0071" → "71"). */
   digits: string[];
   /** Mọi chữ số viết liền, giữ số 0 đầu. */
@@ -28,7 +29,7 @@ interface NumberParts {
   trailingLetter: string | null;
 }
 
-function partsOf(raw: string | null): NumberParts {
+export function slipNumberParts(raw: string | null): NumberParts {
   const tokens = (normalizeRecordName(raw ?? "").match(/[a-z]+|\d+/g) ?? []).filter((t) => !LABEL_WORDS.has(t));
   const runs = tokens.filter((t) => /^\d/.test(t));
   const last = tokens.at(-1);
@@ -56,9 +57,9 @@ function compareRuns(a: readonly string[], b: readonly string[]): SlipNumberMatc
   return sharesShiftedRun(a, b) ? "unknown" : "different";
 }
 
-export function compareSlipNumbers(a: string | null, b: string | null): SlipNumberMatch {
-  const x = partsOf(a);
-  const y = partsOf(b);
+export const compareSlipNumbers = (a: string | null, b: string | null): SlipNumberMatch => compareNumberParts(slipNumberParts(a), slipNumberParts(b));
+
+export function compareNumberParts(x: NumberParts, y: NumberParts): SlipNumberMatch {
   if (x.digits.length === 0 || y.digits.length === 0) return "unknown";
   // "0071234" và "0071 234": có thể chỉ là khoảng trắng đọc thừa.
   const runs = compareRuns(x.digits, y.digits);
