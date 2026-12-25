@@ -50,3 +50,7 @@ Cùng một tờ phiếu hay nằm ở nhiều ảnh, mỗi ảnh xếp các phi
 - Báo nhầm hai chuyến giống hệt nhau trong một ngày khi phiếu không có số: câu chữ luôn là "có thể", và người duyệt mở được tệp kia để so.
 - Hai tệp cùng bỏ qua một phiếu thì lần giao đó không vào sổ: phiếu đã bỏ qua có lời nhắc riêng, xem sổ trước khi bỏ qua lần nữa.
 - Quay lui: phát hành lại ảnh container trước. Không có thay đổi cấu trúc dữ liệu.
+
+## Phát hành
+
+Đã gộp (#96) và phát hành 25/12/2026 14:43 ở `9e829d6` (đợt 17 trong `plans/261201-1051-hop-tep-ai-claude-cli/reports/trien-khai-production-hop-tep-ai.md`).
