@@ -23,7 +23,7 @@ import { todayInVietnam } from "@/lib/du-an/dt-hd-tt/invoice-pdf/parse-vn-number
 import { needsTick } from "@/lib/hop-tep-ai/delivery-duplicate-match";
 import { followerCount, pickItem, switchSupplier } from "@/lib/hop-tep-ai/delivery-photo-edits";
 import {
-  commitPayloadOf, ledgerComparisons, ledgerMatchesOf, openTasks, orFailure, recordedElsewhere, supplierMismatchesOf, targetsWarningOf, unpricedLineCount,
+  commitPayloadOf, ledgerComparisons, ledgerMatchesOf, openTasks, orFailure, otherFileHints, recordedElsewhere, supplierMismatchesOf, targetsWarningOf, unpricedLineCount,
   written, writtenLineCount,
 } from "@/lib/hop-tep-ai/delivery-review-submit";
 import {
@@ -61,6 +61,7 @@ export function DeliveryReview({ model: opened }: { model: DeliveryReviewModel }
   const unpriced = unpricedLineCount(state);
   // Báo sớm từ dữ liệu trang; server kiểm lại lúc ghi và khi đó mới phải tick.
   const elsewhere = recordedElsewhere(state, model.comparisonRows);
+  const otherFiles = otherFileHints(state, model.crossFileHints, elsewhere);
   const mustTick = state.duplicates.filter(needsTick);
   const comparisons = ledgerComparisons(state, ledgerMatchesOf(state, model.comparisonRows));
   const duplicateLinesOf = (no: number) =>
@@ -126,7 +127,7 @@ export function DeliveryReview({ model: opened }: { model: DeliveryReviewModel }
       {model.set.warnings.length > 0 && (
         <ul className="list-disc space-y-0.5 pl-5 text-sm text-amber-800 dark:text-amber-300">{model.set.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
       )}
-      {many && <SlipSummary state={state} catalog={catalog} recordedNos={new Set(elsewhere.map((d) => d.at[0].no))} />}
+      {many && <SlipSummary state={state} catalog={catalog} recordedNos={new Set(elsewhere.map((d) => d.at[0].no))} otherFiles={otherFiles} />}
       {targetsWarning && (
         <WarningCheckbox
           checked={state.targetsAck === targetsWarning}
@@ -148,6 +149,7 @@ export function DeliveryReview({ model: opened }: { model: DeliveryReviewModel }
           key={slip.read.no} itemId={model.itemId} slip={slip} slipCount={slipCount} defaults={model.defaults} catalog={catalog}
           itemOptions={options.items} supplierOptions={options.suppliers} projectOptions={options.projects} today={today}
           duplicateLines={duplicateLinesOf(slip.read.no)} elsewhere={elsewhere.filter((d) => d.at[0].no === slip.read.no)}
+          otherFiles={otherFiles.filter((h) => h.no === slip.read.no)}
           onEdit={(edit) => setState((s) => editSlip(s, slip.read.no, edit))}
           onSupplier={(id) => setState((s) => switchSupplier(s, [slip.read.no], id, catalog))}
           onItem={(index, id) => pick(slip.read.no, index, id)}

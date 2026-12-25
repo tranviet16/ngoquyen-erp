@@ -8,6 +8,7 @@
  */
 
 import type { DeliveryCommitPayload } from "./delivery-commit-schema";
+import type { CrossFileHint } from "./delivery-cross-file-match";
 import { isIsoDate, lacksPrice, lineProblems, MISSING_LINE_DATE, parseLine, parseMoney, taxCodeMismatch, totalWarning, vatProblems } from "./delivery-draft";
 import { matchDeliveryDuplicates, needsTick, type DeliveryDuplicate, type LedgerRowForMatch, type ReviewedSlip } from "./delivery-duplicate-match";
 import { isNumberDoubted } from "./delivery-slip-number";
@@ -147,6 +148,16 @@ export function ledgerMatchesOf(state: ReviewState, comparisonRows: readonly Led
 export function recordedElsewhere(state: ReviewState, comparisonRows: readonly LedgerRowForMatch[]): DeliveryDuplicate[] {
   const listed = new Set(state.duplicates.map((d) => d.key));
   return matchDeliveryDuplicates(reviewedSlips(state), comparisonRows).filter((d) => d.kind === "slip" && !listed.has(d.key));
+}
+
+/**
+ * Phiếu của ảnh có thể có cả ở tệp khác theo kết quả đọc, trừ phiếu đang bỏ qua và những phiếu trang đã báo bằng phép so
+ * với sổ (`elsewhere`, hoặc danh sách server trả về để tick).
+ */
+export function otherFileHints(state: ReviewState, hints: readonly CrossFileHint[], elsewhere: readonly DeliveryDuplicate[]): CrossFileHint[] {
+  const nos = new Set(written(state).map((s) => s.read.no));
+  const shown = new Set([...elsewhere, ...state.duplicates].flatMap((d) => (d.recorded ? [`${d.at[0].no}:${d.targetId}:${d.recorded.no}`] : [])));
+  return hints.filter((h) => nos.has(h.no) && !(h.state === "recorded" && shown.has(`${h.no}:${h.fileId}:${h.otherNo ?? 1}`)));
 }
 
 /** Khóa của các dòng "để so sánh" đang hiện; dòng trùng hệt phải tick nên không nằm ở đây. */

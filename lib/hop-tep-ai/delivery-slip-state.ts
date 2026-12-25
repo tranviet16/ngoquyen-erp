@@ -9,6 +9,7 @@
  * Module thuần, dùng được ở client và server.
  */
 
+import type { CrossFileHint } from "./delivery-cross-file-match";
 import { parseMoney, type CatalogItem, type DraftLine } from "./delivery-draft";
 import type { DeliveryDuplicate, LedgerRowForMatch } from "./delivery-duplicate-match";
 import { indexItems, prefillForSupplier, type ItemIndex } from "./delivery-item-suggest";
@@ -33,6 +34,8 @@ export interface DeliveryReviewModel {
   quotesBySupplier: Record<number, SlipQuote[]>;
   /** Dòng sổ của mọi NCC vào các ngày đọc được, cùng mọi dòng của phiếu đã ghi ở tệp khác mà mang cùng số phiếu. */
   comparisonRows: LedgerRowForMatch[];
+  /** Phiếu của ảnh này có thể có cả ở tệp khác, so theo kết quả AI đọc. */
+  crossFileHints: CrossFileHint[];
 }
 
 /** Danh mục tra theo id, dựng một lần từ dữ liệu trang. */

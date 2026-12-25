@@ -1,7 +1,7 @@
 /**
  * Bảng tệp của Hộp tệp AI.
  *   - `UploaderInboxList`: nhân viên — chỉ tên tệp, thời gian, trạng thái tệp của mình (không có kết quả AI).
- *   - `OwnerInboxTable`: chủ — kèm người tải, gợi ý, loại AI đề xuất, ghi chú trùng nội dung, link trang đích.
+ *   - `OwnerInboxTable`: chủ — kèm người tải, gợi ý, loại AI đề xuất, ghi chú trùng nội dung, phiếu có ở nhiều tệp, link trang đích.
  */
 
 import Link from "next/link";
@@ -91,6 +91,7 @@ export function OwnerInboxTable({ items, selectable }: OwnerTableProps) {
                 #{it.id} · {formatDateTime(it.createdAt)} · <a href={fileHref(it.id)} target="_blank" rel="noopener noreferrer" className="hover:underline">Mở tệp</a>
               </div>
               {it.duplicateOf.length > 0 && <div className="text-xs text-amber-800">Trùng nội dung với {it.duplicateOf.map((d) => `#${d}`).join(", ")}</div>}
+              {it.repeatedSlips && <div className="max-w-prose text-xs text-amber-800 dark:text-amber-300">{it.repeatedSlips}</div>}
               {it.readError && <div className="text-xs text-destructive">{it.readError}</div>}
             </td>
             <td>{it.uploaderName}</td>

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SearchableSelect, type SearchableOption } from "@/components/ui/searchable-select";
 import { slipDateWarning } from "@/lib/hop-tep-ai/delivery-draft";
+import type { CrossFileHint } from "@/lib/hop-tep-ai/delivery-cross-file-match";
 import type { DeliveryDuplicate } from "@/lib/hop-tep-ai/delivery-duplicate-match";
 import type { SlipDoubt } from "@/lib/hop-tep-ai/delivery-slip-set";
 import { slipTaxCodeMismatch, slipTotalWarning, slipVatProblems } from "@/lib/hop-tep-ai/delivery-review-submit";
@@ -19,6 +20,7 @@ import { slipNumberText } from "@/lib/hop-tep-ai/delivery-slip-number";
 import {
   removeLine, updateLine, type DeliveryReviewModel, type ReviewCatalog, type SlipState,
 } from "@/lib/hop-tep-ai/delivery-slip-state";
+import { CrossFileNotes } from "./delivery-cross-file-notes";
 import { RecordedElsewhere } from "./delivery-duplicate-list";
 import { DeliveryLinesHelp, DeliveryLinesTable, DoubtNotes, doubtText, SuggestedDate } from "./delivery-lines-table";
 import { DeliveryVatSection } from "./delivery-vat-section";
@@ -51,6 +53,8 @@ interface DeliverySlipCardProps {
   duplicateLines: ReadonlySet<number>;
   /** Các phiếu đã ghi ở tệp khác có thể là chính phiếu này. */
   elsewhere: readonly DeliveryDuplicate[];
+  /** Các phiếu ở tệp khác có thể là chính phiếu này mà `elsewhere` không nêu. */
+  otherFiles: readonly CrossFileHint[];
   onEdit: (edit: (slip: SlipState) => SlipState) => void;
   /** Đổi NCC và chọn vật tư có thể đổi cả dòng khác của ảnh, nên không đi qua `onEdit`. */
   onSupplier: (id: number | null) => void;
@@ -80,7 +84,8 @@ export function DeliverySlipCard(props: DeliverySlipCardProps) {
 }
 
 function SlipBody({
-  slip, slipCount, defaults, catalog, itemOptions, supplierOptions, projectOptions, today, duplicateLines, elsewhere, onEdit, onSupplier, onItem, onReloadCatalog,
+  slip, slipCount, defaults, catalog, itemOptions, supplierOptions, projectOptions, today, duplicateLines, elsewhere, otherFiles,
+  onEdit, onSupplier, onItem, onReloadCatalog,
 }: DeliverySlipCardProps) {
   const { read } = slip;
   const many = slipCount > 1;
@@ -95,6 +100,7 @@ function SlipBody({
   return (
     <div className="space-y-4">
       <RecordedElsewhere duplicates={elsewhere} manySlips={many} catalog={catalog} />
+      <CrossFileNotes hints={otherFiles} />
       <div className="grid gap-3 text-sm sm:grid-cols-2">
         <div>
           <TargetField
