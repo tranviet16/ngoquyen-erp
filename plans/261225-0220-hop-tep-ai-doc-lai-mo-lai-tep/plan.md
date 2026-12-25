@@ -1,7 +1,7 @@
 ---
 title: "Hộp tệp AI: đọc lại phiếu giao hàng và mở lại tệp chỉ tóm tắt"
 description: "Hai nút trên trang của tệp để xử lý ảnh đã đọc bằng máy đọc cũ hoặc bị xếp nhầm loại, và chặn tab cũ ghi vào sổ."
-status: in-progress
+status: completed
 priority: P1
 branch: feat/hop-tep-ai-reread-files
 tags: [feature, hop-tep-ai, vat-tu-ncc]
@@ -60,10 +60,10 @@ Hiện chỉ có cách bấm **Bỏ** rồi tải ảnh lên lại, và phải c
 
 ## Kết quả
 
-Đã làm xong trên nhánh, chưa mở PR và chưa phát hành.
+Đã gộp (#94) và phát hành 25/12/2026 09:14 ở `e9d1a58` (đợt 16 trong `plans/261201-1051-hop-tep-ai-claude-cli/reports/trien-khai-production-hop-tep-ai.md`). Còn chờ chủ xử lý bốn tệp trên production.
 
 - Test tích hợp Hộp tệp AI: 16 tệp, 228 test đạt, trên Postgres tạm trống. `tsc`, lint phần đã sửa và `npm run build` đạt.
 - Test đơn vị: 2956 đạt. Một test quét cả kho mã (`verify-risk-manifest`) quá 5 giây khi chạy cả bộ trên máy này; chạy riêng thì đạt trong 0,3 giây. Lỗi hết giờ này đã có trong log ngày 22/12 và 24/12, trước thay đổi này.
 - Đã đi hết luồng trên trang với dữ liệu bịa và máy đọc giả: đọc lại, tab cũ bị chặn, mở lại, lần đọc hỏng rồi đọc tiếp, việc kẹt, ghi hai phiếu.
 - Rà soát độc lập nêu 7 điểm. Đã sửa: tab cũ đóng được tệp vừa đọc lại; kết quả cũ mất dấu khi ứng dụng dừng giữa chừng; mở lại không đặt lại lượt đọc; hộp hỏi lại chưa nói kết quả cũ mất ngay; lời khuyên đọc lại lặp vô ích; mất kết nối làm mất bản đang sửa; thiếu test.
-- Chưa kiểm: đọc bằng máy đọc thật trên 4 ảnh. Việc này làm sau khi phát hành, do chủ bấm.
+- Chưa kiểm: đọc bằng máy đọc thật trên 4 ảnh, do chủ bấm trên production.
