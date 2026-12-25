@@ -51,15 +51,16 @@ export function proposalHasSeveralDocuments(proposal: Prisma.JsonValue | null): 
 /** Chạy một bước của phiếu `no`; lỗi nghiệp vụ mang tên phiếu khi tệp có nhiều phiếu. */
 export type SlipLabeler = <T>(no: number, step: () => Promise<T> | T) => Promise<T>;
 
-export function slipLabeler(manySlips: boolean): SlipLabeler {
+/** `place`: thêm vào sau số thứ tự, vd. " của tệp #12", khi thao tác dính tới nhiều tệp. */
+export function slipLabeler(manySlips: boolean, place = ""): SlipLabeler {
   return async (no, step) => {
     try {
       return await step();
     } catch (err) {
       if (!manySlips) throw err;
-      if (err instanceof MaterialScopeError) throw new MaterialScopeError(err.code, `Phiếu ${no}: ${err.message}`);
+      if (err instanceof MaterialScopeError) throw new MaterialScopeError(err.code, `Phiếu ${no}${place}: ${err.message}`);
       // Chỉ lỗi nghiệp vụ (`new Error("…")`); lỗi DB và lỗi hệ thống giữ nguyên để lớp ngoài che đi.
-      if (err instanceof Error && err.constructor === Error && !("code" in err)) throw new Error(`Phiếu ${no}: ${err.message}`);
+      if (err instanceof Error && err.constructor === Error && !("code" in err)) throw new Error(`Phiếu ${no}${place}: ${err.message}`);
       throw err;
     }
   };
@@ -74,17 +75,23 @@ export function assertEverySlipHandled(payload: DeliveryCommitPayload, stored: S
   if (unknown !== undefined) throw new Error(`Tệp không có phiếu ${unknown} — tải lại trang`);
 }
 
+/** Câu báo số phiếu AI thấy khác số phiếu đã chép, tính lại từ kết quả đọc đã lưu; null khi khớp. */
+export const storedCountWarning = (stored: StoredDelivery, severalDocuments: boolean): string | null => slipCountWarning({
+  slipsSeen: stored.slipsSeen, copied: stored.slips.length, legacy: stored.legacy, severalDocuments, readerCopiesAll: deliveryReaderCopiesAll(),
+});
+
 export async function assertConfirmations(
   payload: DeliveryCommitPayload, stored: StoredDelivery,
-  { target, severalDocuments, labelled }: { target: DeliveryTarget; severalDocuments: boolean; labelled: SlipLabeler },
+  { target, severalDocuments, labelled, held }: {
+    target: DeliveryTarget; severalDocuments: boolean; labelled: SlipLabeler; held: Pick<ReadonlySet<number>, "has">;
+  },
 ): Promise<void> {
-  const countWarning = slipCountWarning({
-    slipsSeen: stored.slipsSeen, copied: stored.slips.length, legacy: stored.legacy, severalDocuments, readerCopiesAll: deliveryReaderCopiesAll(),
-  });
+  const toWrite = payload.slips.filter((s) => !held.has(s.no));
+  const countWarning = storedCountWarning(stored, severalDocuments);
   if (countWarning !== null && !payload.countConfirmed) throw new Error(`Chưa xác nhận số phiếu của tệp: ${countWarning}`);
 
   const defaults = await liveDefaults(target);
-  const chosen = new Map(payload.slips.map((s) => [s.no, s]));
+  const chosen = new Map(toWrite.map((s) => [s.no, s]));
   const suppliers = await prisma.supplier.findMany({ where: { deletedAt: null }, select: { id: true, name: true, taxCode: true } });
   const targets = targetsWarning(stored.slips.map((printed, i) => {
     const { supplierId, projectId } = chosen.get(i + 1) ?? defaults;
@@ -95,7 +102,7 @@ export async function assertConfirmations(
   if (targets !== null && !payload.targetsConfirmed) throw new Error(`Chưa xác nhận NCC và công trình của các phiếu: ${targets} (Không thấy câu này trên trang thì bấm «Tải lại danh mục»; vẫn không thấy thì tải lại trang và duyệt lại tệp.)`);
 
   const taxCodeOf = new Map(suppliers.map((s) => [s.id, s.taxCode]));
-  for (const slip of payload.slips) {
+  for (const slip of toWrite) {
     const mismatch = taxCodeMismatch(stored.slips[slip.no - 1].supplierTaxCode, taxCodeOf.get(slip.supplierId) ?? null);
     if (mismatch && !slip.taxCodeConfirmed) {
       await labelled(slip.no, () => { throw new Error("MST in trên phiếu khác MST của NCC đã chọn — tick xác nhận trước khi ghi (không thấy ô tick thì bấm «Tải lại danh mục»)"); });

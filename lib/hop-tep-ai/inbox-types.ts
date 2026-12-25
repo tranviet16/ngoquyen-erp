@@ -26,6 +26,9 @@ export const AI_DOC_TYPES = [
 export const DOC_TYPES = [...AI_DOC_TYPES, "bank_ledger"] as const;
 export type DocType = (typeof DOC_TYPES)[number];
 
+/** Trang rà soát phiếu giao hàng trùng (chỉ chủ). */
+export const DUPLICATE_REVIEW_PATH = "/hop-tep-ai/ra-soat-trung";
+
 export const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 export const INBOX_MIME_TYPES = ["application/pdf", "image/jpeg", "image/png", XLSX_MIME] as const;
 export type InboxMimeType = (typeof INBOX_MIME_TYPES)[number];

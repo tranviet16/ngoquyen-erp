@@ -37,7 +37,8 @@ function open(slips: Partial<StoredSlip>[], over: Partial<DeliveryReviewModel> =
     itemId: 5, readToken: "read-1", set, items: ITEMS,
     suppliers: [{ id: S1, name: "Vật liệu An Bình", taxCode: null }, { id: S2, name: "Cơ giới Đại Phát", taxCode: null }],
     projects: [{ id: 20, code: "HT-1", name: "Trường mầm non" }], defaults: { supplierId: S1, projectId: 20 },
-    quotesBySupplier: { [S1]: [quote(1, GRADED.id, "250000")], [S2]: [quote(2, PLAIN.id, "300000")] }, comparisonRows: [], crossFileHints: [], ...over,
+    quotesBySupplier: { [S1]: [quote(1, GRADED.id, "250000")], [S2]: [quote(2, PLAIN.id, "300000")] }, comparisonRows: [], crossFileHints: [],
+    confirmedCopies: [], separate: [], ...over,
   };
   const index = indexItems(ITEMS);
   model.set.slips = model.set.slips.map((s) => ({ ...s, lines: s.lines.map((l) => prefillForSupplier(l, index, model.quotesBySupplier[S1])) }));
@@ -185,14 +186,14 @@ describe("báo ngay khi mở trang", () => {
 
   it("phiếu cùng số đã ghi ở tệp khác được báo dù khác ngày và chưa chọn vật tư; chỉ báo, không chặn", () => {
     const { model, catalog, state } = open([{}, {}], { comparisonRows: [recordedRow()] });
-    const found = recordedElsewhere(state, model.comparisonRows);
+    const found = recordedElsewhere(state, model);
     expect(found.map((d) => [d.key, d.at[0].no])).toEqual([["slip:2:77:2", 2]]);
     expect(fileProblems(state, model)).toEqual([]);
     expect(commitPayloadOf(state, model).acks).toEqual([]); // server vẫn bắt tick lúc ghi
     // Server đã trả đúng trường hợp đó thì danh sách phải tick thay cho câu báo sớm.
-    expect(recordedElsewhere(receiveDuplicates(state, found), model.comparisonRows)).toEqual([]);
-    expect(recordedElsewhere(toggleSkip(state, 2), model.comparisonRows)).toEqual([]);
-    expect(recordedElsewhere(switchSupplier(state, [2], S2, catalog), model.comparisonRows)).toEqual([]);
+    expect(recordedElsewhere(receiveDuplicates(state, found), model)).toEqual([]);
+    expect(recordedElsewhere(toggleSkip(state, 2), model)).toEqual([]);
+    expect(recordedElsewhere(switchSupplier(state, [2], S2, catalog), model)).toEqual([]);
   });
 
   it("dòng có vật tư và ngày mà không có giá thì đếm; điền giá, bỏ qua phiếu hay chưa chọn vật tư thì không", () => {

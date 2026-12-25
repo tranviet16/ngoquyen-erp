@@ -103,15 +103,19 @@ const contentMatches = (slip: ReviewedSlip, row: LedgerRowForMatch): number[] =>
 const rowFacts = (row: LedgerRowForMatch) =>
   ({ targetId: row.id, itemId: row.itemId, qty: row.qty, date: row.date, projectId: row.projectId, source: row.source });
 
-const recordedKey = (r: RecordedSlipRef) => `${r.fileId}:${r.no}`;
+const recordedKey = (r: Pick<RecordedSlipRef, "fileId" | "no">) => `${r.fileId}:${r.no}`;
 
-interface RecordedGroup {
+/** Khóa của cặp (phiếu `no` đang duyệt, một phiếu ở tệp khác) mà chủ đã xác nhận là hai phiếu khác nhau. */
+export const separateKey = (no: number, other: Pick<RecordedSlipRef, "fileId" | "no">): string => `${no}:${recordedKey(other)}`;
+const NONE: ReadonlySet<string> = new Set();
+
+export interface RecordedGroup {
   recorded: RecordedSlipRef;
   rows: LedgerRowForMatch[];
 }
 
 /** Các dòng còn sống gom theo phiếu đã ghi của chúng. */
-function groupByRecorded(rows: readonly LedgerRowForMatch[]): Map<string, RecordedGroup> {
+export function groupByRecorded(rows: readonly LedgerRowForMatch[]): Map<string, RecordedGroup> {
   const groups = new Map<string, RecordedGroup>();
   for (const row of rows) {
     if (row.recorded === null) continue;
@@ -150,11 +154,17 @@ function recordedSlipDuplicate(slip: ReviewedSlip, statement: boolean, { recorde
 }
 
 /** Mọi cảnh báo của một phiếu với các dòng trong sổ. */
-function ledgerDuplicates(slip: ReviewedSlip, statement: boolean, supplierRows: readonly LedgerRowForMatch[]): DeliveryDuplicate[] {
+function ledgerDuplicates(
+  slip: ReviewedSlip, statement: boolean, supplierRows: readonly LedgerRowForMatch[], separate: ReadonlySet<string>,
+): DeliveryDuplicate[] {
   const slips: DeliveryDuplicate[] = [];
   // Phiếu đã được nêu cả tờ, hoặc chắc chắn là lần giao khác: các dòng của nó không cần nhắc nữa.
   const settled = new Set<string>();
   for (const [key, group] of groupByRecorded(supplierRows)) {
+    if (separate.has(separateKey(slip.no, group.recorded))) {
+      settled.add(key);
+      continue;
+    }
     const duplicate = recordedSlipDuplicate(slip, statement, group);
     if (duplicate) slips.push(duplicate);
     const separateDelivery = numberMatch(slip, group.recorded) === "different" && !statement && !group.recorded.statement;
@@ -200,10 +210,15 @@ function pairDuplicate(a: ReviewedSlip, b: ReviewedSlip, withStatement: boolean)
   return { ...NO_TARGET, key: `pair:${a.no}:${b.no}`, kind: "pair", at: [{ no: a.no, lineIndexes: inA }, { no: b.no, lineIndexes: inB }] };
 }
 
-/** Cảnh báo trùng của mọi phiếu sẽ ghi. `rows` là dòng còn sống; dòng của NCC khác được bỏ qua. */
-export function matchDeliveryDuplicates(slips: readonly ReviewedSlip[], rows: readonly LedgerRowForMatch[]): DeliveryDuplicate[] {
+/**
+ * Cảnh báo trùng của mọi phiếu sẽ ghi. `rows` là dòng còn sống; dòng của NCC khác được bỏ qua. `separate`: các cặp phiếu chủ
+ * đã xác nhận là hai lần giao khác nhau (`separateKey`), không báo lại.
+ */
+export function matchDeliveryDuplicates(
+  slips: readonly ReviewedSlip[], rows: readonly LedgerRowForMatch[], separate: ReadonlySet<string> = NONE,
+): DeliveryDuplicate[] {
   const ordered = [...slips].sort((a, b) => a.no - b.no);
   const statements = statementNos(slips, rows);
   const pairs = ordered.flatMap((a, i) => ordered.slice(i + 1).flatMap((b) => pairDuplicate(a, b, statements.has(a.no) || statements.has(b.no)) ?? []));
-  return [...pairs, ...ordered.flatMap((slip) => ledgerDuplicates(slip, statements.has(slip.no), rows.filter((r) => r.supplierId === slip.supplierId)))];
+  return [...pairs, ...ordered.flatMap((slip) => ledgerDuplicates(slip, statements.has(slip.no), rows.filter((r) => r.supplierId === slip.supplierId), separate))];
 }

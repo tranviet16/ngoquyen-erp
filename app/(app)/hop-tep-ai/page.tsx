@@ -59,7 +59,7 @@ export default async function HopTepAiPage() {
       <AiStatusBanner message={uploaderNotice} />
       {canUpload && <InboxUploadPanel hintProjects={hintProjects} />}
       {listing.view === "owner"
-        ? <InboxTabs items={listing.items} readDisabledReason={readReason} />
+        ? <InboxTabs items={listing.items} openDuplicateGroups={listing.openDuplicateGroups} readDisabledReason={readReason} />
         : <UploaderInboxList items={listing.items} />}
       {bankBatches.length > 0 && <BankPaymentBatches batches={bankBatches} />}
     </div>

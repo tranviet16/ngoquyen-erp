@@ -14,7 +14,7 @@ import type { PrintedSupplierMismatch } from "@/lib/hop-tep-ai/delivery-slip-set
 import type { ReviewCatalog, ReviewState, ReviewSupplier } from "@/lib/hop-tep-ai/delivery-slip-state";
 
 const ELSEWHERE_TEXT: Record<OtherSlipState, string> = {
-  recorded: "Có thể đã ghi ở tệp khác", skipped: "Có thể đã bỏ qua ở tệp khác", waiting: "Có thể có ở tệp khác đang chờ",
+  recorded: "Có thể đã ghi ở tệp khác", held: "Có thể có ở tệp khác, đang giữ lại", skipped: "Có thể đã bỏ qua ở tệp khác", waiting: "Có thể có ở tệp khác đang chờ",
 };
 
 /** Dải tóm tắt của tệp nhiều phiếu: mỗi phiếu một dòng, bấm thì nhảy tới thẻ. */
@@ -35,13 +35,13 @@ export function SlipSummary({ state, catalog, recordedNos, otherFiles }: {
           slip.date ? isoToDmy(slip.date) : "chưa có ngày",
           (slip.supplierId !== null && catalog.suppliers.get(slip.supplierId)?.name) || "chưa chọn NCC",
         ].filter(Boolean);
-        const tone = status === "Bỏ qua" ? "text-muted-foreground"
+        const tone = status === "Bỏ qua" || status === "Giữ lại" ? "text-muted-foreground"
           : status === "Đủ" && !elsewhere ? "text-emerald-700 dark:text-emerald-300" : "text-amber-800 dark:text-amber-300";
         return (
           <li key={slip.read.no}>
             <a href={`#phieu-${slip.read.no}`} className="flex flex-wrap items-baseline justify-between gap-x-4 px-3 py-1.5 hover:bg-muted/50">
               <span><span className="font-medium">Phiếu {slip.read.no}</span> · {facts.join(" · ")}</span>
-              <span className={tone}>{elsewhere ? `${ELSEWHERE_TEXT[elsewhere]} · ${status}` : status}</span>
+              <span className={tone}>{status === "Giữ lại" ? "Trùng phiếu đã ghi · Giữ lại" : elsewhere ? `${ELSEWHERE_TEXT[elsewhere]} · ${status}` : status}</span>
             </a>
           </li>
         );

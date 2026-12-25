@@ -15,11 +15,12 @@ import { OtherFileLink } from "./delivery-duplicate-list";
  */
 const ADVICE: Record<OtherSlipState, string> = {
   recorded: "Nếu là cùng tờ phiếu thì không ghi lại ở đây.",
+  held: "Phiếu giữ lại chưa vào sổ: xem ở «Rà soát trùng».",
   skipped: "Phiếu bỏ qua chưa được ghi từ tệp đó: xem sổ đã có lần giao này chưa, chưa có thì ghi ở đây.",
   waiting: "Nếu là cùng tờ phiếu thì chỉ ghi ở một tệp, tệp kia bỏ qua.",
 };
 
-const STATE_TEXT: Record<OtherSlipState, string> = { recorded: "đã ghi", skipped: "đã bỏ qua", waiting: "đang chờ duyệt" };
+const STATE_TEXT: Record<OtherSlipState, string> = { recorded: "đã ghi", held: "đang giữ lại", skipped: "đã bỏ qua", waiting: "đang chờ duyệt" };
 
 function hintText(h: CrossFileHint): string {
   const date = h.date ? `, ngày ${isoToDmy(h.date)}${h.readDate ? ` (AI đọc là ${isoToDmy(h.readDate)})` : ""}` : "";

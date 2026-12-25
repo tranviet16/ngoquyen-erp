@@ -21,6 +21,7 @@ import {
   removeLine, updateLine, type DeliveryReviewModel, type ReviewCatalog, type SlipState,
 } from "@/lib/hop-tep-ai/delivery-slip-state";
 import { CrossFileNotes } from "./delivery-cross-file-notes";
+import { ConfirmedCopyNote, HeldNote } from "./delivery-copy-notes";
 import { RecordedElsewhere } from "./delivery-duplicate-list";
 import { DeliveryLinesHelp, DeliveryLinesTable, DoubtNotes, doubtText, SuggestedDate } from "./delivery-lines-table";
 import { DeliveryVatSection } from "./delivery-vat-section";
@@ -65,7 +66,7 @@ interface DeliverySlipCardProps {
 
 export function DeliverySlipCard(props: DeliverySlipCardProps) {
   const { slip, slipCount, itemId, onToggleSkip } = props;
-  if (slipCount === 1) return <SlipBody {...props} />;
+  if (slipCount === 1) return slip.confirmedCopy ? <ConfirmedCopyNote copy={slip.confirmedCopy} /> : <SlipBody {...props} />;
   const { no, position } = slip.read;
   return (
     <section id={`phieu-${no}`} aria-label={`Phiếu ${no}`} className="scroll-mt-20 space-y-4 rounded-lg border p-4">
@@ -74,11 +75,15 @@ export function DeliverySlipCard(props: DeliverySlipCardProps) {
           Phiếu {no}/{slipCount}{position && ` · ${position}`} · {slipNumberText(slip.slipNumber.trim())}
         </h2>
         <a href={`/api/hop-tep-ai/${itemId}/file`} target="_blank" rel="noopener noreferrer" className="text-sm hover:underline">Mở tệp ↗</a>
-        <Button type="button" variant="outline" size="sm" onClick={onToggleSkip}>{slip.skipped ? "Lấy lại phiếu này" : "Bỏ qua phiếu này"}</Button>
+        {!slip.confirmedCopy && (
+          <Button type="button" variant="outline" size="sm" onClick={onToggleSkip}>{slip.skipped ? "Lấy lại phiếu này" : "Bỏ qua phiếu này"}</Button>
+        )}
       </div>
-      {slip.skipped
-        ? <p className="text-sm text-muted-foreground">Phiếu này đang được bỏ qua. Phiếu bỏ qua không ghi được từ tệp này nữa sau khi bấm ghi.</p>
-        : <SlipBody {...props} />}
+      {slip.confirmedCopy && <ConfirmedCopyNote copy={slip.confirmedCopy} />}
+      {slip.skipped && !slip.confirmedCopy && (
+        <p className="text-sm text-muted-foreground">Phiếu này đang được bỏ qua. Phiếu bỏ qua không ghi được từ tệp này nữa sau khi bấm ghi.</p>
+      )}
+      {!slip.skipped && <SlipBody {...props} />}
     </section>
   );
 }
@@ -99,6 +104,7 @@ function SlipBody({
   const unplaced = read.doubts.filter((d) => d.line === null && d.field !== "date" && d.field !== "slipNumber");
   return (
     <div className="space-y-4">
+      {slip.heldFor && <HeldNote recorded={slip.heldFor} />}
       <RecordedElsewhere duplicates={elsewhere} manySlips={many} catalog={catalog} />
       <CrossFileNotes hints={otherFiles} />
       <div className="grid gap-3 text-sm sm:grid-cols-2">

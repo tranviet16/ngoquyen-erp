@@ -352,9 +352,9 @@ describe("Hộp tệp AI — một ảnh nhiều phiếu giao hàng (integration
       const model = (await getDeliveryReview(id))!;
       expect(model.comparisonRows.map((r) => r.id).sort()).toEqual([...old.rowIds].sort());
       const opened = initialReview(model);
-      expect(recordedElsewhere(opened, model.comparisonRows)).toEqual([]); // đang chọn NCC khác
+      expect(recordedElsewhere(opened, model)).toEqual([]); // đang chọn NCC khác
       const state = switchSupplier(opened, [1], w.s2, reviewCatalogOf(model));
-      const [found] = recordedElsewhere(state, model.comparisonRows);
+      const [found] = recordedElsewhere(state, model);
       expect(found).toMatchObject({ kind: "slip", targetId: old.id, date: NOV, recorded: { slipNumber: "0071", liveLines: 2, totalLines: 2 } });
       const payload = commitPayloadOf(state, model);
       expect(keysOf(await commitDeliverySlip(id, payload))).toEqual([found.key]);
@@ -409,7 +409,10 @@ describe("Hộp tệp AI — một ảnh nhiều phiếu giao hàng (integration
         handoff: { kind: "deliveries", supplierId: w.s1, projectId: w.p1, date: DEC, slipKey: "0071", slipNumber: "0071", deliveryIds: [row.id], vatTransactionId: null },
       } });
       const id = await read([{}]);
-      expect(keysOf(await commit(id, [slip(1)]))).toEqual([`slip:1:${old}:1`]);
+      expect(keysOf(await commit(id, [slip(1, { lines: [sand(5)] })]))).toEqual([`slip:1:${old}:1`]);
+      // Trùng cả số lượng thì chắc chắn là một tờ: giữ lại, không ghi lần hai.
+      expect(await commit(id, [slip(1)])).toMatchObject({ ...committed, slips: [], held: [{ no: 1, copyOf: { fileId: old, no: 1 } }] });
+      expect(await rows()).toHaveLength(1);
     });
 
     it("phiếu đã ghi mà mọi dòng đã bị xóa khỏi sổ thì không cảnh báo; còn 1/2 dòng thì cảnh báo và nêu rõ", async () => {

@@ -34,8 +34,8 @@ export interface ReadSlip {
   lines: readonly NamedLine[];
 }
 
-/** Phiếu kia đã vào sổ, đã bị bỏ qua lúc ghi tệp của nó, hay còn chờ duyệt. */
-export type OtherSlipState = "recorded" | "skipped" | "waiting";
+/** Phiếu kia đã vào sổ, được giữ lại chờ rà soát trùng, đã bị bỏ qua lúc ghi tệp của nó, hay còn chờ duyệt. */
+export type OtherSlipState = "recorded" | "held" | "skipped" | "waiting";
 
 /** Một phiếu ở tệp khác. */
 export interface OtherSlip extends ReadSlip {
@@ -46,7 +46,10 @@ export interface OtherSlip extends ReadSlip {
   /** Tệp đã bỏ thì không mở được nữa. */
   openable: boolean;
   state: OtherSlipState;
-  /** Phiếu như đã ghi (người duyệt có thể đã sửa số, ngày, số lượng); null khi chưa ghi. */
+  /**
+   * Phiếu như người duyệt để lại (có thể đã sửa số, ngày, số lượng): các dòng còn trong sổ của phiếu đã ghi, hoặc các dòng
+   * đã duyệt của phiếu giữ lại. null khi chưa duyệt.
+   */
   recorded: {
     slipNumber: string | null;
     numberDoubted: boolean;
@@ -78,7 +81,7 @@ export interface CrossFileHint {
 }
 
 /** Phiếu đã vào sổ là chuyện đã xong, nên được nêu trước. */
-const STATE_ORDER: readonly OtherSlipState[] = ["recorded", "skipped", "waiting"];
+const STATE_ORDER: readonly OtherSlipState[] = ["recorded", "held", "skipped", "waiting"];
 
 interface NumberReading {
   parts: NumberParts;
@@ -86,7 +89,7 @@ interface NumberReading {
 }
 
 /** Phần của một phiếu dùng để so, tính một lần: một phiếu chờ duyệt được so với phiếu của mọi tệp khác. */
-interface Comparable {
+export interface Comparable {
   number: NumberReading;
   /** Tên NCC in; "" khi không in. */
   supplierKey: string;
@@ -96,9 +99,9 @@ interface Comparable {
   lines: readonly NamedLine[];
 }
 
-const readingOf = (s: { slipNumber: string | null; numberDoubted: boolean }): NumberReading => ({ parts: slipNumberParts(s.slipNumber), doubted: s.numberDoubted });
+export const readingOf = (s: { slipNumber: string | null; numberDoubted: boolean }): NumberReading => ({ parts: slipNumberParts(s.slipNumber), doubted: s.numberDoubted });
 
-const comparableOf = (slip: ReadSlip): Comparable => ({
+export const comparableOf = (slip: ReadSlip): Comparable => ({
   number: readingOf(slip), supplierKey: printedTextKey(slip.printedSupplierName ?? ""), supplierId: slip.supplierId,
   statement: isStatement({ lines: slip.lines, printed: slip.lines }, []), lines: slip.lines,
 });
@@ -123,7 +126,7 @@ function matchNumbers(slip: NumberReading, read: NumberReading, recorded: Number
  * Cả hai phiếu in tên thì so tên in: một ảnh có thể gồm phiếu của nhiều NCC, nên NCC đã xác nhận cho tệp chưa chắc là NCC
  * của phiếu. Thiếu tên in ở một bên mới dùng tới NCC đã chọn.
  */
-function sameSupplier(a: Comparable, b: Comparable): boolean {
+export function sameSupplier(a: Comparable, b: Comparable): boolean {
   if (a.supplierKey === "" || b.supplierKey === "") return a.supplierId !== null && a.supplierId === b.supplierId;
   return a.supplierKey.includes(b.supplierKey) || b.supplierKey.includes(a.supplierKey);
 }
@@ -139,15 +142,24 @@ function similarNames(a: string, b: string): boolean {
   return shared > 0 && shared * 2 >= Math.min(x.size, y.size);
 }
 
-/** Mọi dòng của `inner` nằm trong `outer`, mỗi dòng một chỗ: ba chuyến cùng khối lượng không nằm trong một chuyến. */
-function listedIn(inner: readonly NamedLine[], outer: readonly NamedLine[]): boolean {
-  const left = [...outer];
-  return inner.length > 0 && inner.every((line) => {
-    const found = left.findIndex((l) => line.date !== "" && l.date === line.date && l.qty === line.qty && similarNames(l.name, line.name));
-    if (found >= 0) left.splice(found, 1);
-    return found >= 0;
-  });
+/**
+ * Chỗ của từng dòng `inner` trong `outer`, mỗi dòng một chỗ: ba chuyến cùng khối lượng không nằm trong một chuyến. Không dùng
+ * các chỗ `taken`. null khi có dòng không có chỗ.
+ */
+export function placesIn(inner: readonly NamedLine[], outer: readonly NamedLine[], taken: ReadonlySet<number> = new Set()): number[] | null {
+  const used = new Set(taken);
+  const places: number[] = [];
+  for (const line of inner) {
+    const at = outer.findIndex((l, i) => !used.has(i) && line.date !== "" && l.date === line.date && l.qty === line.qty && similarNames(l.name, line.name));
+    if (at < 0) return null;
+    used.add(at);
+    places.push(at);
+  }
+  return places.length > 0 ? places : null;
 }
+
+/** Mọi dòng của `inner` nằm trong `outer`. */
+export const listedIn = (inner: readonly NamedLine[], outer: readonly NamedLine[]): boolean => placesIn(inner, outer) !== null;
 
 /**
  * Hai bản chụp của một tờ có đủ từng ấy dòng. Một phiếu chỉ giống một phần phiếu kia thì chưa đủ để báo: NCC có thể giao
@@ -158,12 +170,16 @@ const sameContent = (a: readonly NamedLine[], b: readonly NamedLine[], partial: 
   (partial || a.length === b.length) && (listedIn(a, b) || listedIn(b, a));
 
 /** Phiếu ở tệp khác cùng phần đã tính sẵn; `recorded` là số và các dòng như trong sổ. */
-interface OtherComparable extends Comparable {
+export interface OtherComparable extends Comparable {
   slip: OtherSlip;
   recorded: { number: NumberReading; lines: readonly NamedLine[] } | null;
 }
 
-function relationOf(slip: Comparable, other: OtherComparable): CrossFileHint["by"] | null {
+export const otherComparableOf = (slip: OtherSlip): OtherComparable => ({
+  ...comparableOf(slip), slip, recorded: slip.recorded && { number: readingOf(slip.recorded), lines: slip.recorded.liveLines },
+});
+
+export function relationOf(slip: Comparable, other: OtherComparable): CrossFileHint["by"] | null {
   const number = matchNumbers(slip.number, other.number, other.recorded?.number ?? null);
   const statement = slip.statement || other.statement || (other.slip.recorded?.statement ?? false);
   // Hai số khác hẳn nhau là hai lần giao, trừ bảng kê: nó mang số riêng.
@@ -183,7 +199,7 @@ function hintOf(no: number, by: CrossFileHint["by"], other: OtherSlip): CrossFil
     otherNo: other.slipCount > 1 ? other.no : null,
     slipNumber: recorded ? recorded.slipNumber : other.slipNumber, date: recorded ? recorded.date : other.date,
     readDate: recorded && other.date !== recorded.date ? other.date : null,
-    ledger: recorded && { totalLines: recorded.totalLines, liveLines: recorded.liveLines.length },
+    ledger: other.state === "recorded" && recorded ? { totalLines: recorded.totalLines, liveLines: recorded.liveLines.length } : null,
   };
 }
 
@@ -192,9 +208,7 @@ function hintOf(no: number, by: CrossFileHint["by"], other: OtherSlip): CrossFil
  * phiếu; phiếu đã ghi đứng trước.
  */
 export function crossFileMatcher(all: readonly OtherSlip[]): (fileId: number, slips: readonly ReadSlip[]) => CrossFileHint[] {
-  const others = all.map((slip): OtherComparable => ({
-    ...comparableOf(slip), slip, recorded: slip.recorded && { number: readingOf(slip.recorded), lines: slip.recorded.liveLines },
-  }));
+  const others = all.map(otherComparableOf);
   return (fileId, slips) => slips.flatMap((slip) => {
     const own = comparableOf(slip);
     return others
@@ -206,7 +220,7 @@ export function crossFileMatcher(all: readonly OtherSlip[]): (fileId: number, sl
   });
 }
 
-const STATE_IN_LIST: Record<OtherSlipState, string> = { recorded: "đã ghi ở", skipped: "đã bỏ qua ở", waiting: "đang chờ ở" };
+const STATE_IN_LIST: Record<OtherSlipState, string> = { recorded: "đã ghi ở", held: "đang giữ lại ở", skipped: "đã bỏ qua ở", waiting: "đang chờ ở" };
 
 /**
  * Một câu cho danh sách tệp: "Có thể trùng: phiếu 3, 4 đã ghi ở #12; phiếu 1 đang chờ ở #15". Mỗi phiếu chỉ được nêu ở

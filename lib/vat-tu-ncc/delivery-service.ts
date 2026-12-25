@@ -15,6 +15,7 @@ import { toBusinessDateFromInput } from "@/lib/ledger/business-date";
 import { requireActiveAdmin } from "@/lib/admin/require-active-admin";
 import { applyAdminSlipChange } from "./locked-delivery-edit";
 import { syncAutoQuote } from "./auto-quote-sync";
+import { softDeleteDeliveryInTx } from "./delivery-delete-tx";
 import {
   anyLocked,
   assertProjectActive,
@@ -205,47 +206,10 @@ export async function softDeleteDelivery(id: number, supplierId: number, opts: L
   const existing = await prisma.supplierDeliveryDaily.findUnique({ where: { id }, select: { supplierId: true } });
   if (!existing || existing.supplierId !== supplierId) throw new Error("Forbidden");
   await requireReleasedModuleRequest("vat-tu-ncc", { minLevel: "edit", scope: "module" });
-  const { adminUserId, guard } = await overrideAdmin(opts);
+  const { adminUserId } = await overrideAdmin(opts);
   const record = await prisma.$transaction(async (tx) => {
     await lockSuppliers(tx, [existing.supplierId]);
-    const current = await tx.supplierDeliveryDaily.findUnique({
-      where: { id },
-      select: { date: true, projectId: true, itemId: true, qty: true, unitPrice: true },
-    });
-    if (!current) throw new Error("Forbidden");
-    const currentProjectId = requireProjectId(current.projectId, `Phiếu #${id}`);
-    await assertPeriodOpen(existing.supplierId, currentProjectId, current.date, tx, guard);
-    // Phiếu đã chốt kỳ (chưa ký) có tối đa 1 event lay_hang đối ứng (deliveryId
-    // unique) — gỡ cùng lúc để sổ cái khớp. Event có thể mang ngày khác phiếu (phiếu đã dời
-    // ngày sau khi chốt) nên kiểm khoá kỳ theo ngày + cặp của event trước khi xoá.
-    const event = await tx.ledgerTransaction.findFirst({
-      where: { deliveryId: id, deletedAt: null },
-      select: { id: true, date: true, partyId: true, projectId: true },
-    });
-    const eventProjectId = event ? requireProjectId(event.projectId, `Sự kiện #${event.id}`) : null;
-    if (event) await assertPeriodOpen(event.partyId, eventProjectId!, event.date, tx, guard);
-    const locked =
-      adminUserId != null &&
-      (await anyLocked(tx, existing.supplierId, [
-        { projectId: currentProjectId, date: current.date },
-        ...(event ? [{ projectId: eventProjectId!, date: event.date }] : []),
-      ]));
-    const updated = await tx.supplierDeliveryDaily.update({
-      where: { id, supplierId: existing.supplierId },
-      data: { deletedAt: new Date() },
-    });
-    if (locked) {
-      // Kỳ khoá (admin): gỡ tiền của phiếu (điều chỉnh âm / gỡ dòng công nợ) + đông cứng lại kỳ đã ký.
-      await applyAdminSlipChange(tx, { id, supplierId: existing.supplierId, ...current }, null, adminUserId!);
-    } else if (event) {
-      await tx.ledgerTransaction.update({
-        where: { id: event.id },
-        data: { deletedAt: new Date() },
-      });
-    }
-    // Báo giá tự tạo đi theo phiếu: phiếu bị xoá thì báo giá đó cũng bị xoá (bản đã sửa tay thì giữ).
-    await syncAutoQuote(tx, id, null);
-    return updated;
+    return softDeleteDeliveryInTx(tx, { id, supplierId: existing.supplierId }, { adminUserId });
   });
   revalidateDeliveryViews(supplierId);
   return record;

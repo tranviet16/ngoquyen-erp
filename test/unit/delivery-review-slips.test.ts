@@ -31,7 +31,7 @@ const modelOf = (slips: StoredSlip[], over: Partial<DeliveryReviewModel> = {}, r
   items,
   suppliers: [{ id: 10, name: "Xi măng Phương Minh", taxCode: "0100000001" }, { id: 11, name: "Bãi cát Sông Lam", taxCode: null }],
   projects: [{ id: 20, code: "HT-1", name: "Trường mầm non" }],
-  defaults: { supplierId: 10, projectId: 20 }, quotesBySupplier: {}, comparisonRows: [], crossFileHints: [], ...over,
+  defaults: { supplierId: 10, projectId: 20 }, quotesBySupplier: {}, comparisonRows: [], crossFileHints: [], confirmedCopies: [], separate: [], ...over,
 });
 const render = (model: DeliveryReviewModel) => renderToStaticMarkup(createElement(DeliveryReview, { model }));
 /** Chữ hiện trên trang, bỏ thẻ. */

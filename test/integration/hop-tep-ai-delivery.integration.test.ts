@@ -294,17 +294,22 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
     expect(await deliveries(w)).toHaveLength(3);
   });
 
-  it("phiếu cùng số đã ghi từ mục hộp tệp khác: một cảnh báo cho cả tờ, tick rồi mới ghi", async () => {
+  it("phiếu cùng số đã ghi từ mục hộp tệp khác: trùng hẳn thì giữ lại; khác số lượng thì một cảnh báo cho cả tờ, tick rồi mới ghi", async () => {
     const first = await extractedSlip(w);
     expect(await commitReviewed(first, payload(w, c))).toMatchObject({ ok: true, committed: true });
+    const again = await extractedSlip(w);
+    expect(await commitReviewed(again, payload(w, c, { slipNumber: " px-0158 " }))).toMatchObject({ ok: true, committed: true, slips: [], held: [{ copyOf: { fileId: first, no: 1 } }] });
+    expect(await deliveries(w)).toHaveLength(2);
+
     const second = await extractedSlip(w);
-    const res = await commitReviewed(second, payload(w, c, { slipNumber: " px-0158 " }));
+    const lines = payload(w, c).slips[0].lines.map((l, i) => (i === 1 ? { ...l, qty: 9 } : l));
+    const res = await commitReviewed(second, payload(w, c, { slipNumber: " px-0158 ", lines }));
     expect(res).toMatchObject({ ok: true, committed: false });
     if (!res.ok || res.committed) return;
     const keys = res.duplicates.map((d) => d.key);
     expect(keys).toEqual([`slip:1:${first}:1`]);
-    expect(res.duplicates[0]).toMatchObject({ at: [{ no: 1, lineIndexes: [0, 1] }], recorded: { slipNumber: "PX-0158", liveLines: 2, totalLines: 2 } });
-    expect(await commitReviewed(second, payload(w, c, { acks: keys }))).toMatchObject({ ok: true, committed: true });
+    expect(res.duplicates[0]).toMatchObject({ at: [{ no: 1, lineIndexes: [0] }], recorded: { slipNumber: "PX-0158", liveLines: 2, totalLines: 2 } });
+    expect(await commitReviewed(second, payload(w, c, { lines, acks: keys }))).toMatchObject({ ok: true, committed: true });
     expect(await deliveries(w)).toHaveLength(4);
   });
 

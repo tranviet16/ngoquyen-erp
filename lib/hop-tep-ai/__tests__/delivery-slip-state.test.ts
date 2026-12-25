@@ -2,11 +2,11 @@
 import { describe, expect, it } from "vitest";
 import { deliveryCommitSchema } from "../delivery-commit-schema";
 import type { CatalogItem } from "../delivery-draft";
-import { matchDeliveryDuplicates, type DeliveryDuplicate, type LedgerRowForMatch } from "../delivery-duplicate-match";
+import { matchDeliveryDuplicates, separateKey, type DeliveryDuplicate, type LedgerRowForMatch } from "../delivery-duplicate-match";
 import { applyQuotePrice } from "../delivery-quote-prefill";
 import {
   commitPayloadOf, fileProblems, ledgerComparisons, ledgerMatchesOf, nearKeysOf, orFailure, reviewProblems, slipProblems, slipStatus,
-  slipTaxCodeMismatch, targetsWarningOf,
+  onlyConfirmedCopies, recordedElsewhere, slipTaxCodeMismatch, targetsWarningOf, withHolds, writtenLineCount,
 } from "../delivery-review-submit";
 import { acceptLineDate, acceptSlipDate, changeDate, suggestedLineDate } from "../delivery-slip-dates";
 import { isNumberDoubted } from "../delivery-slip-number";
@@ -44,7 +44,7 @@ function modelOf(slips: Partial<StoredSlip>[], over: Partial<DeliveryReviewModel
       [S1]: [{ id: 1, itemId: SAND.id, unitPrice: "250000", effectiveFrom: "2026-11-01" }],
       [S2]: [{ id: 2, itemId: SAND.id, unitPrice: "300000", effectiveFrom: "2026-11-01" }, { id: 3, itemId: SAND.id, unitPrice: "310000", effectiveFrom: "2026-12-05" }],
     },
-    comparisonRows: [], crossFileHints: [], ...rest,
+    comparisonRows: [], crossFileHints: [], confirmedCopies: [], separate: [], ...rest,
   };
   // Như dữ liệu trang: giá điền sẵn theo báo giá của NCC mặc định.
   const quotes = model.defaults.supplierId !== null ? model.quotesBySupplier[model.defaults.supplierId] : [];
@@ -60,6 +60,8 @@ const duplicate = (key: string, kind: DeliveryDuplicate["kind"], ...nos: number[
   key, kind, at: nos.map((no) => ({ no, lineIndexes: [0] })), targetId: 1, itemId: SAND.id, qty: "4", date: "2026-12-03", projectId: P1, amount: null,
   source: "nhập tay", recorded: null,
 });
+/** Phần sổ mà các hàm so trùng của trang cần. */
+const ledgerOf = (comparisonRows: LedgerRowForMatch[]) => ({ comparisonRows, separate: [] });
 const ledgerRow = (over: Partial<LedgerRowForMatch> = {}): LedgerRowForMatch => ({
   id: 100, supplierId: S1, projectId: P1, date: "2026-12-03", itemId: SAND.id, qty: "12", source: "nhập tay", recorded: null, ...over,
 });
@@ -70,7 +72,7 @@ describe("tệp một phiếu", () => {
     expect(reviewProblems(state, model, catalog)).toEqual([]);
     const payload = commitPayloadOf(state, model);
     expect(deliveryCommitSchema.parse(payload)).toEqual({
-      readToken: "read-1",
+      readToken: "read-1", held: [], copies: [],
       slips: [{
         no: 1, supplierId: S1, projectId: P1, date: "2026-12-03", slipNumber: "0071", receiverName: "Người nhận", taxCodeConfirmed: false,
         lines: [{ date: "2026-12-03", itemId: SAND.id, qty: 4, unitPrice: 250_000, totalAmount: null, note: null }], vat: null,
@@ -328,11 +330,11 @@ describe("so với sổ", () => {
     const rows = [ledgerRow(), ledgerRow({ id: 101, qty: "4" }), ledgerRow({ id: 102, date: "2026-12-04" })];
     const { model, catalog, state } = open([{}, { slipNumber: "0072" }], { comparisonRows: rows });
     // Dòng 101 trùng hẳn số lượng là việc của danh sách phải tick, không nằm ở đây.
-    expect(nearKeysOf(state, rows)).toEqual(["near:1:100", "near:2:100"]);
+    expect(nearKeysOf(state, ledgerOf(rows))).toEqual(["near:1:100", "near:2:100"]);
     expect(commitPayloadOf(state, model).acks).toEqual(["near:1:100", "near:2:100"]);
     const moved = editSlip(state, 1, (s) => updateLine(s, 0, { itemId: BRICK.id }, catalog));
-    expect(nearKeysOf(moved, rows)).toEqual(["near:2:100"]);
-    expect(nearKeysOf(toggleSkip(moved, 2), rows)).toEqual([]);
+    expect(nearKeysOf(moved, ledgerOf(rows))).toEqual(["near:2:100"]);
+    expect(nearKeysOf(toggleSkip(moved, 2), ledgerOf(rows))).toEqual([]);
   });
 
   it("số phiếu còn nghi ngờ và dòng đã bỏ khỏi bảng kê: trang vẫn ra cùng khóa với server", () => {
@@ -348,13 +350,13 @@ describe("so với sổ", () => {
       const { read } = s.slips.find((x) => x.read.no === slip.no)!;
       return { ...slip, numberDoubted: asServer && isNumberDoubted(read.doubts, read.slipNumber, slip.slipNumber), printed: asServer ? printedLinesOf(read) : slip.lines };
     }), model.comparisonRows).filter((d) => d.kind === "near").map((d) => d.key);
-    expect(nearKeysOf(edited, model.comparisonRows)).toEqual(serverKeys(edited, true));
-    expect(nearKeysOf(edited, model.comparisonRows)).toEqual(["near:1:100", "near:2:101"]);
+    expect(nearKeysOf(edited, model)).toEqual(serverKeys(edited, true));
+    expect(nearKeysOf(edited, model)).toEqual(["near:1:100", "near:2:101"]);
     // Phép so bỏ qua hai điều đó cho kết quả khác: chính chúng làm khóa hiện ra.
     expect(serverKeys(edited, false)).toEqual([]);
     // Người duyệt sửa số phiếu thì hết nghi ngờ: hai số khác hẳn là hai lần giao.
     const renumbered = editSlip(edited, 1, (s) => ({ ...s, slipNumber: "0079" }));
-    expect(nearKeysOf(renumbered, model.comparisonRows)).toEqual(["near:2:101"]);
+    expect(nearKeysOf(renumbered, model)).toEqual(["near:2:101"]);
   });
 
   it("cho cùng khóa với hàm so của server trên cùng dữ liệu", () => {
@@ -364,7 +366,7 @@ describe("so với sổ", () => {
     const server = matchDeliveryDuplicates(
       commitPayloadOf(state, model).slips.map((s) => ({ ...s, numberDoubted: false, printed: s.lines })), rows,
     ).filter((d) => d.kind === "near").map((d) => d.key);
-    expect(nearKeysOf(state, rows)).toEqual(server);
+    expect(nearKeysOf(state, ledgerOf(rows))).toEqual(server);
     expect(server).toHaveLength(6);
   });
 
@@ -372,7 +374,7 @@ describe("so với sổ", () => {
     const { state } = open([{}, { slipNumber: "0072" }], { comparisonRows: [ledgerRow()] });
     const near = { ...duplicate("near:1:200", "near", 1), targetId: 200, qty: "3", projectId: P2, source: "import #4" };
     const received = receiveDuplicates(state, [near]);
-    expect(ledgerComparisons(received, ledgerMatchesOf(received, [ledgerRow()]))).toEqual([{
+    expect(ledgerComparisons(received, ledgerMatchesOf(received, ledgerOf([ledgerRow()])))).toEqual([{
       key: `${S1}|2026-12-03|${SAND.id}`, supplierId: S1, date: "2026-12-03", itemId: SAND.id,
       ledger: [{ id: 100, qty: 12, projectId: P1, source: "nhập tay" }, { id: 200, qty: 3, projectId: P2, source: "import #4" }],
       photo: [4, 4],
@@ -382,11 +384,57 @@ describe("so với sổ", () => {
   it("dòng trùng hệt được cộng vào tổng của sổ khi đã có mục so sánh, nhưng không tự thành mục và không được tính là đã xem", () => {
     const exact = ledgerRow({ id: 101, qty: "4" });
     const alone = open([{}], { comparisonRows: [exact] });
-    expect(ledgerComparisons(alone.state, ledgerMatchesOf(alone.state, [exact]))).toEqual([]);
+    expect(ledgerComparisons(alone.state, ledgerMatchesOf(alone.state, ledgerOf([exact])))).toEqual([]);
     const rows = [exact, ledgerRow()];
     const { model, state } = open([{}], { comparisonRows: rows });
-    expect(ledgerComparisons(state, ledgerMatchesOf(state, rows))).toMatchObject([{ ledger: [{ id: 100, qty: 12 }, { id: 101, qty: 4 }], photo: [4] }]);
+    expect(ledgerComparisons(state, ledgerMatchesOf(state, ledgerOf(rows)))).toMatchObject([{ ledger: [{ id: 100, qty: 12 }, { id: 101, qty: 4 }], photo: [4] }]);
     expect(commitPayloadOf(state, model).acks).toEqual(["near:1:100"]);
+  });
+});
+
+describe("phiếu trùng với phiếu đã ghi ở tệp khác", () => {
+  const recorded = { fileId: 7, filename: "cu.jpg", no: 2, slipNumber: "0071", numberDoubted: false, date: "2026-12-03", projectId: P2, totalLines: 1, liveLines: 1, statement: false };
+  const copied = ledgerRow({ qty: "4", projectId: P2, source: "hộp tệp", recorded });
+
+  it("chắc chắn là một tờ thì được giữ lại: không còn việc phải làm dù thiếu vật tư và công trình, chỗ trống lấy từ phiếu đã ghi", () => {
+    const { model, catalog, state } = open(
+      [{ lines: [readLine({ name: "Chữ không đọc được" })] }, { slipNumber: "0072", lines: [readLine({ qty: "9" })] }], { comparisonRows: [copied] },
+    );
+    const bare = editSlip(state, 1, (s) => ({ ...s, projectId: null }));
+    expect(reviewProblems(bare, model, catalog)).not.toEqual([]);
+    const held = withHolds(bare, model);
+    expect(held.slips.map((s) => s.heldFor?.fileId ?? null)).toEqual([7, null]);
+    expect(slipStatus(held.slips[0], catalog)).toBe("Giữ lại");
+    expect(reviewProblems(held, model, catalog)).toEqual([]);
+    expect(writtenLineCount(held)).toBe(1);
+    const payload = commitPayloadOf(held, model);
+    expect(payload).toMatchObject({ held: [1], skipped: [], slips: [{ no: 1, projectId: P2, lines: [{ itemId: SAND.id, qty: 4 }] }, { no: 2 }] });
+    expect(deliveryCommitSchema.safeParse(payload).success).toBe(true);
+  });
+
+  it("sửa số phiếu hay số lượng cho khác đi thì thôi giữ lại; bỏ qua phiếu thì không tính", () => {
+    const { model, catalog, state } = open([{}], { comparisonRows: [copied] });
+    const heldNos = (s: ReviewState) => withHolds(s, model).slips.filter((x) => x.heldFor !== null).length;
+    expect(heldNos(state)).toBe(1);
+    expect(heldNos(editSlip(state, 1, (s) => ({ ...s, slipNumber: "0072" })))).toBe(0);
+    expect(heldNos(editSlip(state, 1, (s) => updateLine(s, 0, { qtyText: "5" }, catalog)))).toBe(0);
+    expect(heldNos(toggleSkip(state, 1))).toBe(0);
+  });
+
+  it("chủ đã xác nhận hai phiếu khác nhau thì không giữ lại và không báo trùng nữa", () => {
+    const { model, state } = open([{}], { comparisonRows: [copied], separate: [separateKey(1, { fileId: 7, no: 2 })] });
+    expect(withHolds(state, model).slips[0].heldFor).toBeNull();
+    expect(recordedElsewhere(state, model)).toEqual([]);
+  });
+
+  it("chủ đã xác nhận là bản thừa: phiếu bỏ sẵn và không bật lại được; mọi phiếu đều vậy thì chỉ còn việc đóng tệp", () => {
+    const copy = { no: 1, fileId: 7, otherNo: 2, filename: "cu.jpg" };
+    const { model, catalog, state } = open([{}], { confirmedCopies: [copy] });
+    expect(state.slips[0]).toMatchObject({ skipped: true, confirmedCopy: copy });
+    expect(toggleSkip(state, 1).slips[0].skipped).toBe(true);
+    expect(onlyConfirmedCopies(state)).toBe(true);
+    expect(reviewProblems(state, model, catalog)).toEqual([]);
+    expect(commitPayloadOf(state, model)).toMatchObject({ slips: [], held: [], skipped: [1], copies: [1] });
   });
 });
 

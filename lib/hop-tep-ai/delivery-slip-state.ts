@@ -11,13 +11,22 @@
 
 import type { CrossFileHint } from "./delivery-cross-file-match";
 import { parseMoney, type CatalogItem, type DraftLine } from "./delivery-draft";
-import type { DeliveryDuplicate, LedgerRowForMatch } from "./delivery-duplicate-match";
+import type { DeliveryDuplicate, LedgerRowForMatch, RecordedSlipRef } from "./delivery-duplicate-match";
 import { indexItems, prefillForSupplier, type ItemIndex } from "./delivery-item-suggest";
 import { applyQuotePrice, quoteForLine, type SlipQuote } from "./delivery-quote-prefill";
 import type { DeliverySlipSet, SlipDraft } from "./delivery-slip-set";
 
 export interface ReviewSupplier { id: number; name: string; taxCode: string | null }
 export interface ReviewProject { id: number; code: string; name: string }
+
+/** Phiếu chủ đã xác nhận ở «Rà soát trùng» là bản chụp lại, và bản kia của tờ đó đang có trong sổ. */
+export interface ConfirmedCopy {
+  no: number;
+  fileId: number;
+  filename: string;
+  /** Số thứ tự của phiếu được giữ trong tệp của nó; null khi tệp đó chỉ có một phiếu. */
+  otherNo: number | null;
+}
 
 export interface DeliveryReviewModel {
   itemId: number;
@@ -36,6 +45,10 @@ export interface DeliveryReviewModel {
   comparisonRows: LedgerRowForMatch[];
   /** Phiếu của ảnh này có thể có cả ở tệp khác, so theo kết quả AI đọc. */
   crossFileHints: CrossFileHint[];
+  /** Phiếu của ảnh mà chủ đã xác nhận là bản thừa. */
+  confirmedCopies: ConfirmedCopy[];
+  /** Các cặp (phiếu của ảnh, phiếu ở tệp khác) chủ đã xác nhận là hai phiếu khác nhau (`separateKey`). */
+  separate: string[];
 }
 
 /** Danh mục tra theo id, dựng một lần từ dữ liệu trang. */
@@ -83,6 +96,10 @@ export interface SlipState {
   totalAck: string | null;
   vat: SlipVat;
   skipped: boolean;
+  /** Đã xác nhận là bản thừa: luôn bị bỏ qua, không lấy lại ở trang này. */
+  confirmedCopy: ConfirmedCopy | null;
+  /** Phiếu đã ghi mà phiếu này chắc chắn là bản chụp lại: bấm ghi thì được giữ lại, không vào sổ. Suy ra từ bản đang sửa bằng `withHolds` mỗi lần vẽ; trong bản đang sửa luôn là null. */
+  heldFor: RecordedSlipRef | null;
 }
 
 export interface ReviewState {
@@ -96,17 +113,18 @@ export interface ReviewState {
   acks: ReadonlySet<string>;
 }
 
-export function initialReview(model: Pick<DeliveryReviewModel, "set" | "defaults">): ReviewState {
+export function initialReview(model: Pick<DeliveryReviewModel, "set" | "defaults" | "confirmedCopies">): ReviewState {
   return {
     slips: model.set.slips.map((read) => {
       const amountText = read.vat?.amountText ?? "";
+      const confirmedCopy = model.confirmedCopies.find((c) => c.no === read.no) ?? null;
       return {
         read, supplierId: model.defaults.supplierId, projectId: model.defaults.projectId,
         date: read.date ?? "", slipNumber: read.slipNumber, receiverName: read.receiverName,
         lines: read.lines.map((l, i) => ({ ...l, readNo: i + 1 })),
         taxCodeConfirmed: false, totalAck: null,
         vat: { open: read.vat !== null, record: (parseMoney(amountText) ?? 0) > 0, amountText, invoiceNo: "" },
-        skipped: false,
+        skipped: confirmedCopy !== null, confirmedCopy, heldFor: null,
       };
     }),
     countConfirmed: false, targetsAck: null, duplicates: [], acks: new Set(),
@@ -185,8 +203,17 @@ export function withSlips(state: ReviewState, slips: SlipState[]): ReviewState {
 export const editSlip = (state: ReviewState, no: number, edit: (slip: SlipState) => SlipState): ReviewState =>
   withSlips(state, state.slips.map((s) => (s.read.no === no ? edit(s) : s)));
 
-/** Bỏ qua hoặc lấy lại một phiếu; bản sửa của phiếu giữ nguyên. */
-export const toggleSkip = (state: ReviewState, no: number): ReviewState => editSlip(state, no, (s) => ({ ...s, skipped: !s.skipped }));
+/** Bỏ qua hoặc lấy lại một phiếu; bản sửa của phiếu giữ nguyên. Phiếu đã xác nhận là bản thừa thì không lấy lại được. */
+export const toggleSkip = (state: ReviewState, no: number): ReviewState =>
+  editSlip(state, no, (s) => (s.confirmedCopy ? s : { ...s, skipped: !s.skipped }));
+
+/** Trang vừa tải lại: phiếu mới được xác nhận là bản thừa thì bỏ qua, phiếu không còn là bản thừa thì lấy lại. */
+export const receiveConfirmedCopies = (state: ReviewState, copies: readonly ConfirmedCopy[]): ReviewState =>
+  withSlips(state, state.slips.map((s) => {
+    const confirmedCopy = copies.find((c) => c.no === s.read.no) ?? null;
+    if (confirmedCopy === null && s.confirmedCopy === null) return s;
+    return { ...s, confirmedCopy, skipped: confirmedCopy !== null || (s.skipped && s.confirmedCopy === null) };
+  }));
 
 /**
  * Danh mục vừa tải lại: ĐVT của vật tư hay MST của NCC đã khác thì phải xác nhận lại. Báo giá áp cho dòng đã khác (vừa
