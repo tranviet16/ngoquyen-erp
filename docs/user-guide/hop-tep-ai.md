@@ -64,6 +64,7 @@ Ghi chú:
 - Tệp Excel xem mục 4a: nhận diện mẫu trước, không tốn lượt AI.
 - Sổ ngân hàng xuất từ phần mềm kế toán không bao giờ được gửi cho AI, kể cả khi chưa nhận diện (xem §4f).
 - Hai người tải cùng một tệp: chủ thấy dòng **Trùng nội dung với #n**.
+- Cùng một tờ phiếu giao hàng nằm ở nhiều ảnh: dưới tên tệp chờ duyệt có dòng **Có thể trùng**, ví dụ "phiếu 3, 4 đã ghi ở #12; phiếu 1 đang chờ ở #15" (xem §4b).
 - AI chỉ chạy khi hệ thống ở chế độ máy đọc (`cli`). Ở chế độ khác, nút **Cho AI đọc** bị tắt và trang ghi lý do.
 
 ---
@@ -134,7 +135,12 @@ Mỗi phiếu là một thẻ riêng, ghi rõ chỗ của nó trong ảnh (ví d
 - **Đếm phiếu:** AI thấy số phiếu khác số phiếu chép được thì trang báo, ví dụ "AI thấy 7 phiếu, chép được 6". Đếm lại trên ảnh rồi mới tick. Thiếu phiếu thì bấm **Đọc lại** (xem dưới); đọc lại vẫn thiếu thì nhập tay phiếu đó ở trang phiếu ngày của NCC.
 - **NCC và dự án của từng phiếu:** mỗi thẻ có ô chọn riêng, bên dưới là bên giao và công trình in trên phiếu đó. Đổi NCC thì vật tư và giá điền sẵn được tra lại theo báo giá của NCC mới; vật tư bạn tự chọn giữ nguyên. Các phiếu in tên NCC hoặc công trình khác nhau mà để chung một lựa chọn thì phải tick đã kiểm.
 - **Phiếu in tên một NCC khác có trong danh mục:** trang báo và đưa nút đổi một lần, ví dụ **Đổi phiếu 1, 2, 3 sang «…»**. Đúng là NCC đó thì bấm nút; vẫn giữ NCC đang chọn thì phải tick đã kiểm. Tệp một phiếu cũng được kiểm như vậy. Tên thương hiệu hoặc tên bãi không có trong danh mục NCC thì trang không báo được.
-- **Phiếu có thể đã ghi ở tệp khác:** trang báo ngay khi mở, ở dải tóm tắt và trên thẻ của phiếu, kèm link mở tệp kia. Câu này chỉ để biết sớm; lúc bấm ghi hệ thống kiểm lại và khi đó mới phải tick.
+- **Phiếu có thể có cả ở tệp khác:** trang báo ngay khi mở, ở dải tóm tắt và trên thẻ của phiếu, kèm link mở tệp kia để so. Báo vì cùng số phiếu, hoặc vì cùng NCC, ngày, số lượng và tên hàng gần giống khi số phiếu không rõ. Phiếu kia có thể:
+  - **đã ghi:** nếu là cùng tờ phiếu thì bỏ qua ở đây;
+  - **đang chờ duyệt:** nếu là cùng tờ phiếu thì chỉ ghi ở một tệp, tệp kia bỏ qua;
+  - **đã bỏ qua:** phiếu chưa được ghi từ tệp kia. Xem sổ đã có lần giao này chưa; chưa có thì ghi ở đây.
+
+  Câu này chỉ để biết sớm: hệ thống không tự bỏ phiếu nào. Lúc bấm ghi hệ thống kiểm lại với sổ và khi đó mới phải tick. Phiếu mà AI đọc sai cả số lẫn nội dung thì không báo được, nên vẫn cần so với giấy.
 - **Việc còn thiếu:** cạnh nút ghi là danh sách đủ mọi việc của từng phiếu; bấm số phiếu để tới thẻ.
 - **Bỏ qua phiếu này:** chỉ bấm khi **đã so giấy** và đúng là tờ phiếu đã ghi rồi. Bấm ghi xong thì phiếu bỏ qua không ghi được từ tệp này nữa. Cần lấy lại thì nhập tay, hoặc bấm **Bỏ** tệp rồi tải ảnh lên lại: các dòng đã ghi vẫn còn trong sổ và lần duyệt sau sẽ báo trùng.
 - **Thứ tự duyệt:** với một NCC ở một công trình **chưa có kỳ đối chiếu nào**, duyệt ảnh có phiếu tháng trước rồi mới tới ảnh tháng sau. Các phiếu trong cùng một ảnh thì hệ thống tự ghi theo thứ tự ngày.
