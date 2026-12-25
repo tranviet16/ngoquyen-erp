@@ -128,7 +128,7 @@ export function buildDeliverySlipSet(
   return {
     slips: x.slips.map((slip, i) => slipDraft(slip, i + 1, items, today, x.legacy ? x.warnings : null)),
     slipsSeen: x.slipsSeen,
-    countWarning: slipCountWarning({ slipsSeen: x.slipsSeen, copied: x.slips.length, ...opts }),
+    countWarning: slipCountWarning({ slipsSeen: x.slipsSeen, copied: x.slips.length, legacy: x.legacy, ...opts }),
     warnings: x.legacy ? [] : x.warnings,
   };
 }
@@ -142,10 +142,12 @@ export function printedLinesOf(read: SlipDraft): ListedLine[] {
 
 /**
  * Số phiếu thấy trong ảnh khác số phiếu chép được, hoặc bước phân loại thấy nhiều chứng từ mà kết quả chỉ có một
- * phiếu. Lời khuyên tải lại chỉ đúng khi máy đọc đang chép mọi phiếu (`readerCopiesAll`).
+ * phiếu. Khuyên đọc lại chỉ khi máy đọc đang chép mọi phiếu (`readerCopiesAll`) và kết quả đang lưu còn thiếu theo chính
+ * nó: đọc từ thời một phiếu mỗi tệp (`legacy`), hoặc thấy nhiều hơn số đã chép. Máy đọc mới đã thấy đúng một phiếu thì
+ * đọc lại cũng vậy.
  */
 export function slipCountWarning(c: {
-  slipsSeen: number | null; copied: number; severalDocuments: boolean; readerCopiesAll: boolean;
+  slipsSeen: number | null; copied: number; legacy: boolean; severalDocuments: boolean; readerCopiesAll: boolean;
 }): string | null {
   const differs = c.slipsSeen !== null && c.slipsSeen !== c.copied;
   if (!differs && !(c.severalDocuments && c.copied === 1)) return null;
@@ -153,8 +155,8 @@ export function slipCountWarning(c: {
     ? `AI thấy ${c.slipsSeen} phiếu, chép được ${c.copied}`
     : "Bước phân loại thấy tệp có nhiều chứng từ, nhưng AI chỉ chép được 1 phiếu";
   if (c.copied > 1) return `${found} — so lại với ảnh, phiếu nào thiếu thì nhập tay.`;
-  return c.readerCopiesAll
-    ? `${found} — nếu ảnh có thêm phiếu, bỏ tệp rồi tải lại để đọc đủ.`
+  return c.readerCopiesAll && (c.legacy || (c.slipsSeen ?? 0) > c.copied)
+    ? `${found} — nếu ảnh có thêm phiếu, bấm «Đọc lại» để AI chép đủ.`
     : `${found} — nếu ảnh có thêm phiếu, nhập tay các phiếu còn lại.`;
 }
 

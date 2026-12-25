@@ -79,7 +79,7 @@ export async function assertConfirmations(
   { target, severalDocuments, labelled }: { target: DeliveryTarget; severalDocuments: boolean; labelled: SlipLabeler },
 ): Promise<void> {
   const countWarning = slipCountWarning({
-    slipsSeen: stored.slipsSeen, copied: stored.slips.length, severalDocuments, readerCopiesAll: deliveryReaderCopiesAll(),
+    slipsSeen: stored.slipsSeen, copied: stored.slips.length, legacy: stored.legacy, severalDocuments, readerCopiesAll: deliveryReaderCopiesAll(),
   });
   if (countWarning !== null && !payload.countConfirmed) throw new Error(`Chưa xác nhận số phiếu của tệp: ${countWarning}`);
 

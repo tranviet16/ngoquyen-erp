@@ -41,7 +41,7 @@ import { HANDOFF_STALE } from "@/lib/hop-tep-ai/handoff-tx";
 import type { AcceptanceExtraction } from "@/lib/hop-tep-ai/extract/acceptance-extract-schema";
 import { ACCEPTANCE_PROMPT_VERSION } from "@/lib/hop-tep-ai/extract/acceptance-extract-prompt";
 import {
-  OK_STDOUT, OWNER, STAFF, as, classification, fileOf, inboxRow, jobOf, makeProposed, pdfBytes, seedInboxWorld, upload, workerPublishes,
+  OK_STDOUT, OWNER, STAFF, as, classification, fileOf, inboxRow, jobOf, makeProposed, pdfBytes, readTokenFor, seedInboxWorld, upload, workerPublishes,
   type InboxWorld, waitForAdvisoryWaiter,
 } from "@/test/helpers/hop-tep-ai-world";
 
@@ -259,11 +259,11 @@ describe("Hộp tệp AI — biên bản nghiệm thu (integration)", () => {
 
   it("không ghi dòng nào — chỉ giữ tóm tắt, rồi lưu vào hồ sơ dự án", async () => {
     const id = await extractedAcceptance(w);
-    expect(await keepAsSummary(id)).toEqual({ ok: true });
+    expect(await keepAsSummary(id, await readTokenFor(id))).toEqual({ ok: true });
     expect(await inboxRow(id)).toMatchObject({ status: "handed_off", handoffKind: "summary_only" });
     expect(await saveToProjectRecords(id)).toMatchObject({ ok: true, projectId: w.p1 });
     expect(await prisma.projectContract.findFirst()).toMatchObject({ docType: "other" });
     expect(await acceptances(w.p1)).toHaveLength(0);
-    expect(await keepAsSummary(id)).toEqual({ ok: false, message: HANDOFF_STALE });
+    expect(await keepAsSummary(id, await readTokenFor(id))).toEqual({ ok: false, message: HANDOFF_STALE });
   });
 });

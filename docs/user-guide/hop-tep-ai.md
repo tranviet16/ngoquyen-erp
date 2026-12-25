@@ -120,6 +120,8 @@ Không có nút "xác nhận nhanh": mỗi tệp xác nhận riêng, mọi câu 
 
 Tệp **Chỉ tóm tắt** đã gắn dự án có nút **Lưu vào hồ sơ dự án**: hệ thống tạo một tài liệu loại "Khác" ở tab **Hợp Đồng** của dự án và gắn tệp làm bản scan. Nếu gắn tệp lỗi, bấm lại: hệ thống dùng lại tài liệu đã tạo, không tạo bản thứ hai.
 
+**Mở lại.** Xác nhận nhầm loại (ví dụ ảnh phiếu giao hàng hay biên nhận ca máy bị để là **Văn bản khác**) thì mở trang của tệp **Chỉ tóm tắt** và bấm **Mở lại**: tệp về thẻ xác nhận, chọn lại loại, dự án, đối tác rồi xác nhận như lần đầu. Bấm Mở lại không tốn lượt đọc của AI. Nút không hiện khi tệp đã **Lưu vào hồ sơ dự án** (hồ sơ còn ở dự án), hoặc đã được đọc chi tiết rồi mới bấm **Không ghi dòng — chỉ giữ tóm tắt**; các tệp đó cần làm lại thì bấm **Bỏ** rồi tải lên lại.
+
 ## 4b. Chủ Doanh Nghiệp: Duyệt Phiếu Giao Hàng
 
 Khi máy đọc xong, trang của tệp hiện **trang duyệt phiếu**. NCC và dự án chọn lúc xác nhận là lựa chọn mặc định, bấm **Đổi** để chọn lại. Trang này dùng cho phiếu giao hàng một ngày, **ảnh chụp nhiều phiếu**, và **bảng kê / biên bản đối chiếu công nợ** liệt kê hàng giao trong nhiều ngày (ví dụ "Biên bản đối chiếu công nợ từ 15/11 đến 23/11/2026").
@@ -129,14 +131,14 @@ Khi máy đọc xong, trang của tệp hiện **trang duyệt phiếu**. NCC v�
 Mỗi phiếu là một thẻ riêng, ghi rõ chỗ của nó trong ảnh (ví dụ "Phiếu 2/5 · hàng trên, bên phải · số 0072"). Đầu trang có dải tóm tắt; bấm một phiếu để tới thẻ của nó. Cả tệp được ghi bằng **một nút**, mỗi phiếu vào đúng NCC, công trình và ngày của nó.
 
 - **Chụp ảnh:** tối đa khoảng 6 phiếu mỗi ảnh, không chồng lên nhau, thấy trọn từng phiếu.
-- **Đếm phiếu:** AI thấy số phiếu khác số phiếu chép được thì trang báo, ví dụ "AI thấy 7 phiếu, chép được 6". Đếm lại trên ảnh rồi mới tick; phiếu nào thiếu thì nhập tay ở trang phiếu ngày của NCC.
+- **Đếm phiếu:** AI thấy số phiếu khác số phiếu chép được thì trang báo, ví dụ "AI thấy 7 phiếu, chép được 6". Đếm lại trên ảnh rồi mới tick. Thiếu phiếu thì bấm **Đọc lại** (xem dưới); đọc lại vẫn thiếu thì nhập tay phiếu đó ở trang phiếu ngày của NCC.
 - **NCC và dự án của từng phiếu:** mỗi thẻ có ô chọn riêng, bên dưới là bên giao và công trình in trên phiếu đó. Đổi NCC thì vật tư và giá điền sẵn được tra lại theo báo giá của NCC mới; vật tư bạn tự chọn giữ nguyên. Các phiếu in tên NCC hoặc công trình khác nhau mà để chung một lựa chọn thì phải tick đã kiểm.
 - **Phiếu in tên một NCC khác có trong danh mục:** trang báo và đưa nút đổi một lần, ví dụ **Đổi phiếu 1, 2, 3 sang «…»**. Đúng là NCC đó thì bấm nút; vẫn giữ NCC đang chọn thì phải tick đã kiểm. Tệp một phiếu cũng được kiểm như vậy. Tên thương hiệu hoặc tên bãi không có trong danh mục NCC thì trang không báo được.
 - **Phiếu có thể đã ghi ở tệp khác:** trang báo ngay khi mở, ở dải tóm tắt và trên thẻ của phiếu, kèm link mở tệp kia. Câu này chỉ để biết sớm; lúc bấm ghi hệ thống kiểm lại và khi đó mới phải tick.
 - **Việc còn thiếu:** cạnh nút ghi là danh sách đủ mọi việc của từng phiếu; bấm số phiếu để tới thẻ.
 - **Bỏ qua phiếu này:** chỉ bấm khi **đã so giấy** và đúng là tờ phiếu đã ghi rồi. Bấm ghi xong thì phiếu bỏ qua không ghi được từ tệp này nữa. Cần lấy lại thì nhập tay, hoặc bấm **Bỏ** tệp rồi tải ảnh lên lại: các dòng đã ghi vẫn còn trong sổ và lần duyệt sau sẽ báo trùng.
 - **Thứ tự duyệt:** với một NCC ở một công trình **chưa có kỳ đối chiếu nào**, duyệt ảnh có phiếu tháng trước rồi mới tới ảnh tháng sau. Các phiếu trong cùng một ảnh thì hệ thống tự ghi theo thứ tự ngày.
-- Tệp đọc trước bản cập nhật này chỉ chép được một phiếu: bấm **Bỏ**, tải ảnh lên lại và xác nhận lại để có đủ các phiếu.
+- **Đọc lại:** nút ở đầu trang, dùng khi ảnh còn phiếu chưa có trên trang (tệp đọc từ thời AI chỉ chép một phiếu mỗi ảnh) hoặc AI chép sai nhiều. AI chép lại cả ảnh; kết quả cũ và những chỗ đang sửa dở **mất ngay khi bấm**, kể cả khi lần đọc mới không được; NCC và dự án đã xác nhận cho tệp giữ nguyên. Kết quả mới được nhận ở trang danh sách, thường sau vài phút. Lần đọc mới không được, hoặc kẹt quá 10 phút, thì trang có nút **Cho AI đọc chi tiết lại**. Tab nào còn mở kết quả cũ sẽ không ghi được, phải tải lại trang. Tệp **đã ghi vào sổ** không có nút này: phiếu còn thiếu thì nhập tay.
 
 ### Kiểm từng phiếu
 
@@ -391,8 +393,8 @@ UNC của lô đã hoàn tác quay lại **Chưa ghi nhận**.
 
 **Vì sao dự án luôn phải chọn?** Tài liệu có thể chứa câu cố ý dẫn AI chọn sai dự án. Bắt chủ chọn dự án là cách chắc chắn nhất để tệp không vào nhầm sổ.
 
-**AI đọc sai loại tài liệu thì sao?** Chọn lại loại đúng trên thẻ. Nếu tệp không xử lý được, bấm **Bỏ** và nhập tay ở module tương ứng.
+**AI đọc sai loại tài liệu thì sao?** Chọn lại loại đúng trên thẻ. Đã xác nhận nhầm và tệp thành **Chỉ tóm tắt** thì bấm **Mở lại** ở trang của tệp (§4). Nếu tệp không xử lý được, bấm **Bỏ** và nhập tay ở module tương ứng.
 
 **Nhân viên có thấy AI đề xuất gì không?** Không. Nhân viên chỉ thấy trạng thái tệp của mình.
 
-**Báo giá đã xác nhận trước đây chỉ thành "Chỉ tóm tắt", giá không vào đâu cả?** Trước khi có loại Báo giá nhà cung cấp, báo giá được giữ như văn bản khác. Bấm **Bỏ** tệp đó rồi tải lên lại (tải lại được sau khi bỏ), cho AI đọc và xác nhận là **Báo giá nhà cung cấp**.
+**Báo giá đã xác nhận trước đây chỉ thành "Chỉ tóm tắt", giá không vào đâu cả?** Trước khi có loại Báo giá nhà cung cấp, báo giá được giữ như văn bản khác. Mở trang của tệp, bấm **Mở lại** và xác nhận là **Báo giá nhà cung cấp**. Tệp đã lưu vào hồ sơ dự án thì không có nút này: bấm **Bỏ** rồi tải lên lại.

@@ -6,7 +6,7 @@
  * mọi thao tác dính tới AI kiểm thêm `requireAiOwner` — quyền `read` / `create` của module không đủ.
  *
  *   - tải lên: `create` (mọi chế độ AI, kể cả `off`); danh sách: nhân viên thấy tệp của mình, chủ thấy tất cả;
- *   - cho AI đọc (≤ 20 tệp), xác nhận, đọc chi tiết, ghi phiếu giao hàng / nghiệm thu / dự toán / báo giá NCC, lưu vào hồ sơ dự án,
+ *   - cho AI đọc (≤ 20 tệp), xác nhận, đọc chi tiết, đọc lại, mở lại, ghi phiếu giao hàng / nghiệm thu / dự toán / báo giá NCC, lưu vào hồ sơ dự án,
  *     nhận kết quả: chỉ chủ;
  *   - bỏ: chủ (mọi trạng thái), người tải (khi tệp chưa được xử lý).
  *
@@ -24,10 +24,11 @@ import { detailReaderFor, queueDetailRead } from "./detail-read";
 import { saveItemToProjectRecords, type RecordHandoffResult } from "./handoff-record";
 import { confirmItem, confirmPayloadSchema, keepExtractedAsSummary, type ConfirmOutcome } from "./inbox-confirm";
 import { ingestInboxResults } from "./inbox-ingest";
+import { reopenSummary } from "./inbox-reopen";
 import { inboxReadDisabledReason, itemErrorMessage, payloadErrorMessage, runInboxAction, toItemId, type ActionResult } from "./inbox-action-support";
 import { notifyOwnerOfUpload } from "./inbox-notify";
 import { listOwnerItems, listUploaderItems, type OwnerItemView, type UploaderItemView } from "./inbox-queries";
-import { discardInboxItem as discardItem } from "./inbox-store";
+import { discardInboxItem as discardItem, READ_REPLACED } from "./inbox-store";
 import { detectExcelTemplate } from "./excel-detect";
 import { contractChoices } from "./handoff-contract";
 import type { ContractLite } from "./contract-rank";
@@ -38,6 +39,7 @@ import { MAX_READ_BATCH } from "./inbox-types";
 import { saveInboxFile } from "./inbox-upload";
 import { commitDeliveryItem, type DeliveryCommitResult } from "./delivery-commit";
 import { deliveryCommitSchema, deliveryPayloadErrorMessage } from "./delivery-commit-schema";
+import { queueDeliveryReread } from "./delivery-reread";
 import { getDeliveryReview, type DeliveryReviewModel } from "./delivery-review-data";
 import { revalidateDeliveryViews } from "@/lib/vat-tu-ncc/delivery-lines-tx";
 import { acceptanceCommitSchema, commitAcceptanceItem, type AcceptanceCommitResult } from "./acceptance-commit";
@@ -223,17 +225,32 @@ export async function requestDetailRead(itemId: number): Promise<ActionResult> {
   });
 }
 
+/** Cho AI đọc lại cả tệp phiếu giao hàng chưa ghi sổ; kết quả người duyệt đang nhìn (`readToken`) bị thay. Chỉ chủ. */
+export async function rereadDelivery(itemId: number, readToken: string): Promise<ActionResult> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    assertCanRead();
+    await queueDeliveryReread(id, userId, readToken);
+    revalidateInbox(id);
+    return {};
+  });
+}
+
 /**
  * Dữ liệu mới của trang duyệt phiếu giao hàng (danh mục, báo giá, dòng sổ để so sánh) cho nút "Tải lại danh mục": trang tự
- * nhận kết quả, nên mất kết nối thì bản đang sửa vẫn còn (tải lại cả trang thì mất). Chỉ chủ.
+ * nhận kết quả, nên mất kết nối thì bản đang sửa vẫn còn (tải lại cả trang thì mất). Tệp đã đọc lại thì từ chối: bản đang
+ * sửa là của kết quả cũ. Chỉ chủ.
  */
-export async function reloadDeliveryReview(itemId: number): Promise<ActionResult<{ model: DeliveryReviewModel }>> {
+export async function reloadDeliveryReview(itemId: number, readToken: string): Promise<ActionResult<{ model: DeliveryReviewModel }>> {
   return runInboxAction(LOG_TAG, async () => {
     const id = toItemId(itemId);
     const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
     await requireAiOwner(userId);
     const model = await getDeliveryReview(id);
     if (!model) throw new Error("Tệp này không còn chờ duyệt phiếu — tải lại trang");
+    if (model.readToken !== readToken) throw new Error(READ_REPLACED);
     return { model };
   });
 }
@@ -331,12 +348,24 @@ export async function commitPriceQuote(itemId: number, payload: unknown): Promis
 }
 
 /** Tệp đã đọc chi tiết mà không ghi dòng nào: giữ dạng "chỉ tóm tắt" (sau đó lưu vào hồ sơ dự án được). Chỉ chủ. */
-export async function keepAsSummary(itemId: number): Promise<ActionResult> {
+export async function keepAsSummary(itemId: number, readToken: string): Promise<ActionResult> {
   return runInboxAction(LOG_TAG, async () => {
     const id = toItemId(itemId);
     const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
     await requireAiOwner(userId);
-    await keepExtractedAsSummary(id, userId);
+    await keepExtractedAsSummary(id, userId, readToken);
+    revalidateInbox(id);
+    return {};
+  });
+}
+
+/** Tệp chỉ giữ tóm tắt, chưa lưu vào hồ sơ dự án: đưa về bước xác nhận để chọn lại loại tài liệu. Chỉ chủ. */
+export async function reopenSummaryItem(itemId: number): Promise<ActionResult> {
+  return runInboxAction(LOG_TAG, async () => {
+    const id = toItemId(itemId);
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
+    await reopenSummary(id, userId);
     revalidateInbox(id);
     return {};
   });

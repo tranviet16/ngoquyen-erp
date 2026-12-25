@@ -105,7 +105,7 @@ export function DeliveryReview({ model: opened }: { model: DeliveryReviewModel }
   /** Nút nằm trong từng thẻ, xa câu báo cạnh nút ghi, nên kết quả hiện ở góc màn hình. */
   function reloadCatalog() {
     start(async () => {
-      const res = await orFailure(() => reloadDeliveryReview(model.itemId), isOutdatedPage, RELOAD_LOST);
+      const res = await orFailure(() => reloadDeliveryReview(model.itemId, model.readToken), isOutdatedPage, RELOAD_LOST);
       if (!res.ok) {
         toast.error(res.message);
         return;

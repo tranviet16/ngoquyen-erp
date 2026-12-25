@@ -5,10 +5,10 @@
 import { expect } from "vitest";
 import type { Classification } from "@/lib/hop-tep-ai/classify-schema";
 import type { StoredSlip } from "@/lib/hop-tep-ai/extract/delivery-extract-schema";
-import { confirmInboxItem, syncInboxJobs } from "@/lib/hop-tep-ai/inbox-service";
+import { commitDeliverySlip, confirmInboxItem, syncInboxJobs } from "@/lib/hop-tep-ai/inbox-service";
 import { prisma } from "@/lib/prisma";
 import {
-  OK_STDOUT, OWNER, STAFF, as, classification, fileOf, inboxRow, jobOf, makeProposed, pngBytes, upload, workerPublishes, type InboxWorld,
+  OK_STDOUT, OWNER, STAFF, as, classification, fileOf, inboxRow, jobOf, makeProposed, pngBytes, readTokenFor, upload, workerPublishes, type InboxWorld,
 } from "./hop-tep-ai-world";
 
 export interface Catalog { cement: number; sand: number; brick: number }
@@ -63,3 +63,6 @@ export const payloadSlip = (over: Pick<PayloadSlip, "no" | "supplierId" | "proje
   ({ slipNumber: null, receiverName: null, taxCodeConfirmed: false, vat: null, ...over });
 export const filePayload = (slips: PayloadSlip[], over: Record<string, unknown> = {}) =>
   ({ slips, skipped: [] as number[], countConfirmed: false, targetsConfirmed: false, acks: [] as string[], ...over });
+/** Ghi bằng payload dựng tay, như trang vừa mở: kèm dấu của lần đọc đang lưu. */
+export const commitReviewed = async (id: number, payload: ReturnType<typeof filePayload>) =>
+  commitDeliverySlip(id, { readToken: await readTokenFor(id), ...payload });

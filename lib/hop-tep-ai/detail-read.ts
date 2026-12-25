@@ -8,7 +8,8 @@
  * gửi bản CSV theo trần đọc chi tiết (`workbookBufferToDetailCsv`), bị cắt thì prompt nói rõ.
  *
  * Chuyển giai đoạn: lần đầu đổi `stage` sang `extract` và đặt lại số lượt (`readAttempts = 1`); các lần sau +1.
- * Kết quả ghi `extraction` theo compare-and-set (`finishRead`), chỉ khi còn NULL.
+ * Kết quả ghi `extraction` theo compare-and-set (`finishRead`), chỉ khi còn NULL. Tệp đã có kết quả chỉ được đọc lại
+ * qua `delivery-reread.ts` (xóa kết quả cũ ngay trong lệnh giành quyền), dùng chung `queueDetailJob`.
  *
  * Không phải file "use server"; quyền (chủ) do server action kiểm.
  */
@@ -17,13 +18,12 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import type { z } from "zod";
 import { bypassAudit } from "@/lib/async-context";
-import { writeAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { countPdfPages } from "@/lib/ai-spool/pdf-pages";
 import { queueSpoolJob } from "@/lib/ai-spool/queue-job";
 import { DOCUMENT_FILE, EXCEL_SUMMARY_FILE } from "./classify-queue";
 import { workbookBufferToDetailCsv } from "./excel-to-csv";
-import { INBOX_TABLE } from "./handoff-tx";
+import { INBOX_TABLE, type InboxTx } from "./handoff-tx";
 import { inboxJobName, readingState, READING_MESSAGE, refundRead, staleBefore } from "./inbox-store";
 import { MAX_READ_ATTEMPTS, XLSX_MIME, type DocType } from "./inbox-types";
 import { readInboxFile } from "./inbox-upload";
@@ -137,6 +137,64 @@ async function detailDocument(
   return { document, data, context: { excel: false, truncated: false } };
 }
 
+/** Client ghi lệnh giành quyền: `prisma`, hoặc transaction khi lệnh đó phải đi cùng dòng audit. */
+export type ClaimDb = Pick<InboxTx, "aiInboxFile">;
+
+/** Một lần đọc chi tiết sắp xếp vào hàng đợi. */
+export interface DetailJob {
+  itemId: number;
+  ownerId: string;
+  reader: DetailReader;
+  mimeType: string;
+  storedPath: string;
+  /** Mốc giành quyền: nằm trong tên việc và ở `readStartedAt` của dòng. */
+  now: Date;
+  attemptsBefore: number;
+  attemptsAfter: number;
+  claim: (db: ClaimDb) => Promise<boolean>;
+  /** Trả dòng về như trước khi giành quyền, khi audit hay lần xếp việc hỏng. */
+  refund: (job: string) => Promise<unknown>;
+  /**
+   * Kết quả đọc bị lần đọc này thay. Lệnh giành quyền xóa nó khỏi dòng và audit giữ bản còn lại duy nhất, nên hai lệnh
+   * đi trong một transaction: ứng dụng dừng ở bất kỳ lúc nào thì kết quả cũ vẫn ở dòng hoặc ở audit.
+   */
+  replaced?: Prisma.InputJsonObject;
+}
+
+/** Chuẩn bị tài liệu (mọi từ chối về tệp xảy ra ở đây, trước khi giành quyền) rồi xếp việc cho máy đọc. */
+export async function queueDetailJob(a: DetailJob): Promise<{ job: string }> {
+  const { document, data, context } = await detailDocument(a.reader, a.mimeType, a.storedPath);
+  const job = inboxJobName(a.itemId, a.now);
+  const jobJson = {
+    version: 1, kind: "inbox", job, model: "opus", promptVersion: a.reader.promptVersion,
+    prompt: a.reader.prompt(document, context), schema: a.reader.jsonSchema, document, maxBudgetUsd: DETAIL_BUDGET_USD,
+  };
+  const request = {
+    tableName: INBOX_TABLE, recordId: String(a.itemId), action: "ai_read_request", userId: a.ownerId,
+    ...(a.replaced ? { beforeJson: a.replaced } : {}),
+    afterJson: {
+      job, stage: "extract", docType: a.reader.docType, attemptsBefore: a.attemptsBefore, attemptsAfter: a.attemptsAfter,
+      ...(a.replaced ? { reread: true } : {}),
+      // Bản CSV của Excel gửi đi có bị cắt không — ghi một lần ở đây, trang duyệt đọc lại (`excelDetailTruncated`).
+      ...(context.excel ? { excelTruncated: context.truncated } : {}),
+    },
+  };
+  const claimWithAudit = () => prisma.$transaction(async (tx) => {
+    if (!(await a.claim(tx))) return false;
+    await tx.auditLog.create({ data: request });
+    return true;
+  });
+  await queueSpoolJob({
+    job, logTag: LOG_TAG,
+    files: [{ name: "job.json", data: JSON.stringify(jobJson) }, { name: document, data }],
+    claim: a.replaced ? claimWithAudit : () => a.claim(prisma),
+    changedMessage: "Tệp vừa đổi trạng thái — tải lại trang",
+    audit: async () => { if (!a.replaced) await prisma.auditLog.create({ data: request }); },
+    refund: () => a.refund(job),
+  });
+  return { job };
+}
+
 /** Xếp một lần đọc chi tiết cho tệp đã xác nhận. Ném Error tiếng Việt khi không xếp được. */
 export async function queueDetailRead(itemId: number, ownerId: string): Promise<{ job: string }> {
   const item = await prisma.aiInboxFile.findUnique({
@@ -156,30 +214,12 @@ export async function queueDetailRead(itemId: number, ownerId: string): Promise<
   } else if (item.status !== "proposed") {
     throw new Error("Tệp này đã được đọc chi tiết");
   }
-  const { document, data, context } = await detailDocument(reader, item.mimeType, item.storedPath);
-
-  const job = inboxJobName(item.id, now);
-  const jobJson = {
-    version: 1, kind: "inbox", job, model: "opus", promptVersion: reader.promptVersion,
-    prompt: reader.prompt(document, context), schema: reader.jsonSchema, document, maxBudgetUsd: DETAIL_BUDGET_USD,
-  };
   const attemptsBefore = firstRead ? 0 : item.readAttempts;
-  await queueSpoolJob({
-    job, logTag: LOG_TAG,
-    files: [{ name: "job.json", data: JSON.stringify(jobJson) }, { name: document, data }],
-    claim: () => claimDetailRead(item.id, now, confirmed),
-    changedMessage: "Tệp vừa đổi trạng thái — tải lại trang",
-    audit: () => writeAuditLog({
-      tableName: INBOX_TABLE, recordId: String(item.id), action: "ai_read_request", userId: ownerId,
-      after: {
-        job, stage: "extract", docType: reader.docType, attemptsBefore, attemptsAfter: attemptsBefore + 1,
-        // Bản CSV của Excel gửi đi có bị cắt không — ghi một lần ở đây, trang duyệt đọc lại (`excelDetailTruncated`).
-        ...(context.excel ? { excelTruncated: context.truncated } : {}),
-      },
-    }),
-    refund: () => refundRead(item.id, "extract", now, { userId: ownerId, job, reason: "queue_failed" }),
+  return queueDetailJob({
+    itemId, ownerId, reader, mimeType: item.mimeType, storedPath: item.storedPath, now, attemptsBefore, attemptsAfter: attemptsBefore + 1,
+    claim: () => claimDetailRead(itemId, now, confirmed),
+    refund: (job) => refundRead(itemId, "extract", now, { userId: ownerId, job, reason: "queue_failed" }),
   });
-  return { job };
 }
 
 /**

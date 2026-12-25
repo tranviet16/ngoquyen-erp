@@ -4,7 +4,8 @@
  * NCC, công trình và ngày của nó; NCC và dự án chủ xác nhận lúc phân loại chỉ là mặc định.
  *
  * Trước transaction, server đối chiếu payload với **kết quả đọc đã lưu** (`delivery-commit-checks.ts`): mọi phiếu AI chép
- * được phải được ghi hoặc được bỏ qua, và mọi câu phải xác nhận được tính lại ở server. Trong transaction, theo thứ tự:
+ * được phải được ghi hoặc được bỏ qua, và mọi câu phải xác nhận được tính lại ở server. Payload phải mang dấu của đúng lần
+ * đọc đang lưu (kiểm lại dưới khóa dòng). Trong transaction, theo thứ tự:
  *   1. khóa mọi NCC (`lockSuppliers`, tự sắp theo id nên hai tệp chồng NCC không khóa chết nhau);
  *   2. mọi kiểm tra của đường nhập tay cho từng phiếu: NCC, công trình, Chủ thể khi ghi thuế, kỳ chưa ký, vật tư;
  *   3. tính lại cảnh báo trùng dưới khóa và so với các khóa đã tick;
@@ -25,6 +26,7 @@ import { lockSuppliers } from "@/lib/vat-tu-ncc/period-lock";
 import { createDeliveryLineInTx } from "@/lib/vat-tu-ncc/delivery-lines-tx";
 import { isModuleReleased } from "@/lib/acl/module-availability";
 import { HANDOFF_STALE, ITEM_GONE, withInboxHandoff, type InboxTx } from "./handoff-tx";
+import { READ_REPLACED, readTokenOf } from "./inbox-store";
 import { isoToDmy, parseSlipDate } from "./delivery-draft";
 import {
   assertConfirmations, assertEverySlipHandled, assertSlipsWritable, deliveryTargetOf, proposalHasSeveralDocuments, slipLabeler,
@@ -128,10 +130,11 @@ async function writeSlips(tx: InboxTx, ctx: WriteContext, slips: readonly Delive
 
 export async function commitDeliveryItem(itemId: number, ownerId: string, payload: DeliveryCommitPayload): Promise<DeliveryCommitResult> {
   const item = await prisma.aiInboxFile.findUnique({
-    where: { id: itemId }, select: { status: true, handoff: true, confirmed: true, extraction: true, proposal: true },
+    where: { id: itemId }, select: { status: true, handoff: true, confirmed: true, extraction: true, proposal: true, readStartedAt: true },
   });
   if (!item || item.status === "discarded") throw new Error(ITEM_GONE);
   if (item.status !== "extracted" || item.handoff !== null) throw new Error(HANDOFF_STALE);
+  if (readTokenOf(item.readStartedAt) !== payload.readToken) throw new Error(READ_REPLACED);
   const target = deliveryTargetOf(item.confirmed);
   if (!target) throw new Error("Phiếu chưa được xác nhận với một NCC và một dự án — bỏ tệp rồi tải lại");
   const stored = readStoredDelivery(item.extraction);
@@ -159,6 +162,8 @@ export async function commitDeliveryItem(itemId: number, ownerId: string, payloa
   const { slips, skipped } = await withInboxHandoff(
     { itemId, ownerId, expect: ["extracted"], kind: "deliveries", confirmed: item.confirmed as Prisma.InputJsonValue },
     async (tx, row) => {
+      // Đọc lại chen vào sau bước kiểm trước: `stored` ở trên là của lần đọc cũ.
+      if (readTokenOf(row.readStartedAt) !== payload.readToken) throw new Error(READ_REPLACED);
       // Mặc định đọc trước khung phải khớp lựa chọn trên dòng đã khóa (lựa chọn không đổi sau khi đọc chi tiết).
       const locked = deliveryTargetOf(row.confirmed);
       if (locked?.supplierId !== target.supplierId || locked.projectId !== target.projectId) throw new Error(HANDOFF_STALE);

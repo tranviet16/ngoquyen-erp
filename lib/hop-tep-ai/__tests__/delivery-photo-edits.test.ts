@@ -34,7 +34,7 @@ function open(slips: Partial<StoredSlip>[], over: Partial<DeliveryReviewModel> =
     })),
   }, ITEMS, { severalDocuments: false, readerCopiesAll: true, today: "2026-12-22" });
   const model: DeliveryReviewModel = {
-    itemId: 5, set, items: ITEMS,
+    itemId: 5, readToken: "read-1", set, items: ITEMS,
     suppliers: [{ id: S1, name: "Vật liệu An Bình", taxCode: null }, { id: S2, name: "Cơ giới Đại Phát", taxCode: null }],
     projects: [{ id: 20, code: "HT-1", name: "Trường mầm non" }], defaults: { supplierId: S1, projectId: 20 },
     quotesBySupplier: { [S1]: [quote(1, GRADED.id, "250000")], [S2]: [quote(2, PLAIN.id, "300000")] }, comparisonRows: [], ...over,

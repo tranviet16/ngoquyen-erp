@@ -20,6 +20,8 @@ export interface ReviewProject { id: number; code: string; name: string }
 
 export interface DeliveryReviewModel {
   itemId: number;
+  /** Dấu của lần đọc đã cho ra các phiếu này; gửi kèm khi ghi, tải lại danh mục và đọc lại. */
+  readToken: string;
   set: DeliverySlipSet;
   items: CatalogItem[];
   suppliers: ReviewSupplier[];
