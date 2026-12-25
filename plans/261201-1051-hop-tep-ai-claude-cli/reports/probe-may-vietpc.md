@@ -38,7 +38,7 @@ Bốn fixture đã che (chỉ trường có cấu trúc) nằm ở `C:\nq-ai-set
 
 ## Sự cố trong lúc cài
 
-1. **Token bị cụt, probe lần đầu 401 ở mọi lệnh.** Token dài hơn một dòng console. Khi bôi đen để copy, console chèn dấu xuống dòng, nên token lưu vào bị hỏng. Script cài đặt lần hai đọc token từ clipboard, bỏ mọi khoảng trắng, kiểm định dạng `sk-ant-oat01-…` và độ dài, rồi mới lưu DPAPI. Lần probe thứ hai đạt. `run-ai-worker.ps1 -SetToken` dùng `Read-Host` nên cũng gặp lỗi này nếu dán token có xuống dòng (runbook đã ghi cảnh báo).
+1. **Token bị cụt, probe lần đầu 401 ở mọi lệnh.** Token dài hơn một dòng console. Khi bôi đen để copy, console chèn dấu xuống dòng, nên token lưu vào bị hỏng. Script cài đặt lần hai đọc token từ clipboard, bỏ mọi khoảng trắng, kiểm định dạng `sk-ant-oat01-…` và độ dài, rồi mới lưu DPAPI. Lần probe thứ hai đạt. `run-ai-worker.ps1 -SetToken` khi đó dùng `Read-Host` nên cũng gặp lỗi này nếu dán token có xuống dòng. Sau đó `-SetToken` được sửa để đọc clipboard theo cùng cách, và runbook mô tả cách copy mới.
 2. **Task không chạy lần nào (`0x41303`).** Task được đăng ký lúc 11:31, nhưng Task Scheduler không đăng nhập được `nq-ai-worker`:
    - Security 4625, logon type 4, status `0xC000015B`: tài khoản chưa có quyền "Log on as a batch job";
    - TaskScheduler/Operational báo 101/104, `LogonUserExEx`, `2147943785`.
