@@ -560,26 +560,64 @@ Kiểm sau triển khai:
 | Log app | Không có lỗi từ lúc khởi động |
 
 Chưa kiểm: phiên đã đăng nhập, và một lần duyệt rồi ghi trên production. Tính năng đã được xem trên CSDL thử với dữ liệu tự đặt; 13 tệp đang chờ đã được chạy thử quy tắc trong bộ nhớ, chỉ đọc.
+## Đợt 16 — 25/12/2026 09:14, `e9d1a58`
+
+Từ 09:14 ngày 25/12, production chạy `ngoquyen-erp-vietpc:e9d1a58` (image `2d083f64269f`). Đợt này có #94. Kế hoạch ở `plans/261225-0220-hop-tep-ai-doc-lai-mo-lai-tep/`, hướng dẫn ở §4 và §4b của `docs/user-guide/hop-tep-ai.md`.
+
+#94 thêm cách sửa tệp đã đọc từ trước hoặc bị xếp nhầm loại:
+- **Đọc lại:** tệp phiếu giao hàng chưa ghi sổ được gửi cho AI đọc lại. Kết quả cũ chuyển vào audit.
+- **Mở lại:** tệp chỉ tóm tắt, chưa lưu hồ sơ và chưa đọc chi tiết, về lại bước xác nhận.
+- **Trang mở với kết quả cũ** không ghi, đọc lại hay đóng được tệp đã đọc lại.
+- **Việc đọc kẹt quá 10 phút** có nút đọc lại trên trang của tệp.
+
+Không có migration, không đổi env, không đổi lời nhắc hay JSON schema của máy đọc. So với `fbe3856`, schema, package và tệp Docker không đổi, nên không chạy lại `npm ci`.
+
+Các bước:
+
+1. **Kiểm trước** (chỉ đọc). CI của #94 xanh. Chủ cho gộp và phát hành khi CI xanh. CI trên `main` ở `e9d1a58` xanh. Nội dung `e9d1a58` trùng với commit cuối của #94.
+2. **Lần gọi đầu bị ngắt** lúc 08:40 vì ứng dụng điều khiển tắt. Kiểm lại lúc 09:09: chưa có image mới, chưa có bản sao lưu mới, container vẫn là `fbe3856`. Chạy lại từ đầu với một lần duyệt mới của chủ.
+3. **Build** từ worktree build, detached ở `e9d1a58`, từ 09:10:19 đến 09:13:43.
+4. **Backup:** `erp-prod-20261225-0913.dump`, 7,2 MB, SHA-256 bắt đầu bằng `1D018AD25F91F72F`. Bản ngoài máy đã chép và kiểm. Uploads 45 tệp, `UPLOADS OK`.
+5. **Migrate:** `migrate status` báo "Database schema is up to date".
+6. **Thay container** lúc 09:14:11. `/api/health` ok lúc 09:14:23.
+
+Script như đợt 15, tự quay về `fbe3856` nếu thay container hay kiểm health hỏng.
+
+Kiểm sau triển khai:
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Container | `e9d1a58`, đang chạy, 0 lần khởi động lại; đủ hai mount; chỉ mở `127.0.0.1:3001` |
+| Mã mới | Có trong mã server và mã trang của image; image `fbe3856` không có |
+| Worker AI | `status.json` ghi nhịp lúc 09:14:46, sau lần thay container; trạng thái `idle`, hàng đợi trống |
+| CSDL | 70/70 migration, 0 lỗi (kiểm chỉ đọc) |
+| Bốn tệp vướng | #45 còn ở `extracted`; #27, #28, #30 đủ điều kiện mở lại (kiểm chỉ đọc) |
+| HTTP | `/api/health` ok; `/login` 200 trên loopback và qua `vietpc:3001`; `/hop-tep-ai`, trang hai tệp và `/vat-tu-ncc` trả 307 khi chưa đăng nhập |
+| Log app | Không có lỗi từ lúc khởi động |
+
+Chưa kiểm: phiên đã đăng nhập, và một lần Đọc lại bằng máy đọc thật.
+
 ## Rollback (chưa cần dùng)
 
 - **App:** chạy lệnh sau từ worktree build: `docker compose -p ngoquyen-prod -f docker/docker-compose.erp-vietpc.yml --env-file <prod env> up -d --no-build`. Chọn `RELEASE_TAG` tùy muốn quay về đâu:
-  - `2776bbf` bỏ đợt 15;
-  - `fff275d` bỏ đợt 14 và 15 (đọc mục "Quay về trước đợt 14" trước khi làm);
-  - `cce3a6b` bỏ đợt 13 đến 15;
-  - `0c54268` bỏ đợt 12 đến 15;
-  - `07dcb59` bỏ đợt 11 đến 15;
-  - `2e63e66` bỏ đợt 10 đến 15;
-  - `04da819` bỏ đợt 9 đến 15;
-  - `d29ca1c` bỏ đợt 8 đến 15;
-  - `883329c` bỏ đợt 7 đến 15;
-  - `bf36964` bỏ đợt 6 đến 15;
-  - `993500c` bỏ đợt 5 đến 15;
-  - `8260606` bỏ đợt 4 đến 15;
-  - `9f2efd2` bỏ đợt 3 đến 15;
-  - `c954258` bỏ đợt 2 đến 15;
-  - `ff3faa4` bỏ cả mười lăm đợt.
+  - `fbe3856` bỏ đợt 16;
+  - `2776bbf` bỏ đợt 15 và 16;
+  - `fff275d` bỏ đợt 14 đến 16 (đọc mục "Quay về trước đợt 14" trước khi làm);
+  - `cce3a6b` bỏ đợt 13 đến 16;
+  - `0c54268` bỏ đợt 12 đến 16;
+  - `07dcb59` bỏ đợt 11 đến 16;
+  - `2e63e66` bỏ đợt 10 đến 16;
+  - `04da819` bỏ đợt 9 đến 16;
+  - `d29ca1c` bỏ đợt 8 đến 16;
+  - `883329c` bỏ đợt 7 đến 16;
+  - `bf36964` bỏ đợt 6 đến 16;
+  - `993500c` bỏ đợt 5 đến 16;
+  - `8260606` bỏ đợt 4 đến 16;
+  - `9f2efd2` bỏ đợt 3 đến 16;
+  - `c954258` bỏ đợt 2 đến 16;
+  - `ff3faa4` bỏ cả mười sáu đợt.
 
-  Cả mười lăm image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
+  Cả mười sáu image vẫn được giữ. Dòng `AI_SPOOL_HOST_DIR` giữ nguyên; image cũ chỉ thấy thêm một mount không dùng.
 - **Quay về trước đợt 3:** bản cũ đọc kết quả phiếu giao bằng schema `.strict()`. Vì vậy, tệp đã đọc bằng lời nhắc v2 (có thêm `date`, `subtotal`, `vatRate`, `vatAmount`) sẽ không mở được trang duyệt cho tới khi lên lại `8260606`. Các dòng phiếu và bút toán `thue_hd` đã ghi vẫn là dòng bình thường với bản cũ.
 - **Quay về trước đợt 4:** đây là kết quả đọc code của `8260606`, chưa chạy thử.
   - Bản cũ không biết loại `price_quote`. Tệp đã ở dạng báo giá sẽ hiện nhãn loại trống và không duyệt hay ghi được.
@@ -610,6 +648,7 @@ Chưa kiểm: phiên đã đăng nhập, và một lần duyệt rồi ghi trên
   - Trên bản cũ, tệp nhiều phiếu chưa ghi báo không dựng được trang duyệt nhưng kết quả còn nguyên. Trong lúc đó không xác nhận phiếu mới, không bấm Đọc lại, Bỏ hay "chỉ giữ tóm tắt" trên các tệp đó.
   - Dòng đã ghi là dòng sổ bình thường, giữ nguyên.
 - **Quay về trước đợt 15:** đợt 15 không đổi schema hay dữ liệu, nên chỉ cần quay container về `2776bbf`. Bản cũ không kiểm tên NCC in trên phiếu và không cảnh báo dòng chưa có giá. Dòng đã ghi giữ nguyên.
+- **Quay về trước đợt 16:** đợt 16 không đổi schema hay dữ liệu, nên chỉ cần quay container về `fbe3856`. Đây là kết quả đọc code, chưa chạy thử. Tệp đã mở lại là tệp chờ xác nhận bình thường, tệp đang đọc lại nhận kết quả như một lần đọc thường. Bản cũ mất hai nút và không chặn tab còn mở kết quả cũ.
 - **CSDL:** giữ schema.
   - Code cũ bỏ qua hai bảng và cột mới của đợt 1, hai bảng của đợt 5, hai bảng quy tắc của đợt 6 và bốn bảng của đợt 7.
   - Ràng buộc mới của đợt 4 và đợt 6 mỗi đợt chỉ thêm một giá trị. Chỉ dựng lại ràng buộc cũ khi chưa có dòng nào mang giá trị mới (`price_quotes`, `bank_reconciliation`); cách làm ghi ở đầu migration.
@@ -648,12 +687,16 @@ Chưa kiểm: phiên đã đăng nhập, và một lần duyệt rồi ghi trên
 - **Nghiệm thu đợt 14** (các bước chi tiết ở phase 5 của kế hoạch):
   - Tải lại mọi tab trang duyệt mở từ trước 22:05 ngày 23/12.
   - Chủ đọc, duyệt và ghi một ảnh hai phiếu đã đếm tay, rồi so từng dòng trong sổ với giấy. Đạt mới làm các ảnh còn lại.
-  - Bỏ tệp #45, tải lại và xác nhận lại.
+  - ~~Bỏ tệp #45, tải lại và xác nhận lại~~: từ đợt 16 dùng nút **Đọc lại**.
   - Sau khi ghi xong loạt ảnh, chạy lượt kiểm trùng chỉ đọc.
 - **Nghiệm thu đợt 15:**
   - Tải lại mọi tab trang duyệt mở từ trước 14:27 ngày 24/12.
   - Chủ duyệt và ghi một tệp phiếu đang chờ, rồi so từng dòng trong sổ với giấy trước khi làm các tệp còn lại.
   - Sau khi ghi xong loạt ảnh, chạy lượt kiểm trùng chỉ đọc.
+- **Nghiệm thu đợt 16:**
+  - Tải lại mọi tab trang duyệt mở từ trước 09:14 ngày 25/12.
+  - Chủ bấm **Đọc lại** ở tệp #45, so kết quả với ảnh, rồi duyệt và ghi.
+  - Chủ bấm **Mở lại** ở #27, #28, #30 và xác nhận là Phiếu giao hàng. Ghi xong một tệp rồi mới mở tệp kế tiếp.
 - **Docker Desktop / WSL trên máy production:**
   - Mọi thay đổi `.wslconfig`, cài đặt Docker Desktop hay tắt WSL đều làm production ngừng, nên làm ngoài giờ làm việc.
   - Cân nhắc tắt Resource Saver.
