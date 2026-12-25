@@ -23,11 +23,6 @@ const LOG_TAG = "hop-tep-ai-ra-soat-trung";
 /** Số ảnh đánh dấu một lần. */
 const MAX_MARKED = 1000;
 
-async function requireOwner(): Promise<string> {
-  const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
-  await requireAiOwner(userId);
-  return userId;
-}
 
 /** Trang danh sách, trang rà soát và mọi trang tệp đều nêu tình trạng của phiếu ở tệp khác. */
 const revalidateAll = () => {
@@ -45,7 +40,8 @@ export type VerdictResult = Omit<VerdictOutcome, "supplierIds"> & {
 
 export async function decideDuplicateGroup(input: unknown): Promise<ActionResult<VerdictResult>> {
   return runInboxAction(LOG_TAG, async () => {
-    const userId = await requireOwner();
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
     const parsed = duplicateVerdictSchema.safeParse(input);
     if (!parsed.success) throw new Error(CHOICE_INVALID);
     const { supplierIds, ...outcome } = await applyDuplicateVerdict(userId, parsed.data, reasonOf);
@@ -62,7 +58,8 @@ export async function decideDuplicateGroup(input: unknown): Promise<ActionResult
 /** Mỗi nhóm một transaction: nhóm vừa thay đổi thì bị bỏ ra, các nhóm khác vẫn được xác nhận. */
 export async function confirmCertainGroups(input: unknown): Promise<ActionResult<{ confirmed: number; failed: string[]; closed: number[] }>> {
   return runInboxAction(LOG_TAG, async () => {
-    const userId = await requireOwner();
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
     const parsed = certainGroupsSchema.safeParse(input);
     if (!parsed.success) throw new Error(CHOICE_INVALID);
     const failed: string[] = [];
@@ -81,7 +78,8 @@ export async function confirmCertainGroups(input: unknown): Promise<ActionResult
 
 export async function reviewDecisionAgain(decisionId: number): Promise<ActionResult<{ reopened: number[] }>> {
   return runInboxAction(LOG_TAG, async () => {
-    const userId = await requireOwner();
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
     const { reopened } = await revokeDecision(userId, toItemId(decisionId));
     revalidateAll();
     return { reopened };
@@ -90,7 +88,8 @@ export async function reviewDecisionAgain(decisionId: number): Promise<ActionRes
 
 export async function markChecked(fileIds: number[], acknowledged: boolean): Promise<ActionResult<{ checked: number[]; refused: number[] }>> {
   return runInboxAction(LOG_TAG, async () => {
-    const userId = await requireOwner();
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
     if (!Array.isArray(fileIds) || fileIds.length === 0 || fileIds.length > MAX_MARKED) throw new Error("Chưa chọn ảnh");
     const result = await markPhotosChecked(userId, [...new Set(fileIds.map((id) => toItemId(id)))], { acknowledged: acknowledged === true });
     if (result.checked.length === 0) throw new Error(PHOTO_NOT_READY);
@@ -101,7 +100,8 @@ export async function markChecked(fileIds: number[], acknowledged: boolean): Pro
 
 export async function unmarkChecked(fileId: number): Promise<ActionResult> {
   return runInboxAction(LOG_TAG, async () => {
-    const userId = await requireOwner();
+    const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
+    await requireAiOwner(userId);
     await unmarkPhotoChecked(userId, toItemId(fileId));
     revalidateAll();
     return {};
