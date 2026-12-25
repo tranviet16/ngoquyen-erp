@@ -184,8 +184,9 @@ async function OwnerBody({ card }: { card: OwnerCardModel }) {
           Đã chuyển: <span className="font-medium">{card.handoffKind ? HANDOFF_KIND_LABELS[card.handoffKind] : "—"}</span>
           {card.targetHref && card.handoffKind !== "summary_only" && <> · <Link href={card.targetHref} className="hover:underline">Mở nơi đã chuyển</Link></>}
         </p>
+        {card.checkedAt && <p className="text-sm"><StatusBadge label="Đã kiểm tra và duyệt" tone="success" /> <span className="text-muted-foreground">{formatDateTime(card.checkedAt)}</span></p>}
         {card.recordedDelivery && <DeliveryRecordedSlips recorded={card.recordedDelivery} />}
-        {card.handoffKind === "deliveries" && (
+        {card.handoffKind === "deliveries" && card.recordedDelivery !== null && card.recordedDelivery.slips.length > 0 && (
           <p className="text-sm text-muted-foreground">Mỗi dòng đã ghi mang ghi chú “Hộp tệp AI #{card.id}”; sửa hay xóa dòng ở trang phiếu ngày của NCC.</p>
         )}
         {card.handoffKind === "price_quotes" && (

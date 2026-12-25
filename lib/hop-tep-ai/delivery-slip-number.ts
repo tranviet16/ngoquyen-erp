@@ -69,6 +69,12 @@ export function compareNumberParts(x: NumberParts, y: NumberParts): SlipNumberMa
 }
 
 /**
+ * Cùng số mà không phải suy đoán: đúng từng cụm số theo đúng thứ tự, không bên nào thiếu quyển hay năm. Dùng khi kết luận
+ * "same" sai cũng gây hại, không chỉ tốn một lần tick.
+ */
+export const identicalNumberParts = (a: NumberParts, b: NumberParts): boolean => compareNumberParts(a, b) === "same" && equalRuns(a.digits, b.digits);
+
+/**
  * AI nghi ngờ số phiếu và người duyệt để nguyên cách đọc đó. Sửa số (hoặc xóa trống) nghĩa là đã xem giấy, nên không
  * còn nghi ngờ.
  */

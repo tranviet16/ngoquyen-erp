@@ -14,7 +14,8 @@ import { monthsToCreate } from "@/lib/vat-tu-ncc/auto-monthly-period";
 import { getMaterialCutoverDate } from "@/lib/vat-tu-ncc/pair-scope";
 import { standardPeriodContaining, type PeriodBoundsContext, type PeriodMarker } from "@/lib/vat-tu-ncc/period-bounds";
 import { loadPeriodBoundsContext } from "@/lib/vat-tu-ncc/period-lock";
-import { recordedSlipsOf, type SkippedSlip } from "./delivery-recorded-slips";
+import { recordedSlipsOf } from "./delivery-recorded-slips";
+import type { PoolSlip, SlipRef } from "./delivery-duplicate-groups";
 
 /**
  * Vì sao dòng có đơn giá mà chưa vào công nợ:
@@ -52,9 +53,22 @@ export interface RecordedSlipState {
   vat: { amount: string; invoiceNo: string | null } | "removed" | null;
 }
 
+/** Phiếu của tệp không có trong sổ: được giữ lại chờ rà soát trùng, hoặc đã bỏ qua. */
+export interface AbsentSlip {
+  no: number;
+  position: string | null;
+  slipNumber: string | null;
+  /** Ngày ISO, hoặc như in khi hệ thống không hiểu được. */
+  date: string | null;
+  /** Chủ đã xác nhận nó là bản thừa của phiếu này. */
+  keptFor: SlipRef | null;
+}
+
 export interface RecordedDelivery {
   slips: RecordedSlipState[];
-  skipped: SkippedSlip[];
+  /** `copyOf`: phiếu đã ghi mà nó trùng lúc được giữ lại. */
+  held: (AbsentSlip & { copyOf: SlipRef })[];
+  skipped: AbsentSlip[];
 }
 
 /**
@@ -91,10 +105,19 @@ async function reasonFinder(rows: readonly WaitingRow[], hasEntity: (projectId: 
   };
 }
 
-/** Tình trạng các phiếu đã ghi của một bàn giao phiếu giao hàng; null khi bàn giao không đọc được phiếu nào. */
-export async function loadRecordedDelivery(handoff: Prisma.JsonValue | null): Promise<RecordedDelivery | null> {
-  const { slips, skipped } = recordedSlipsOf(handoff);
-  if (slips.length === 0) return null;
+/**
+ * Tình trạng các phiếu của một bàn giao phiếu giao hàng; null khi bàn giao không đọc được phiếu nào. `keptFor`: phiếu của tệp
+ * đã xác nhận là bản thừa → phiếu được giữ.
+ */
+export async function loadRecordedDelivery(
+  handoff: Prisma.JsonValue | null, keptFor: ReadonlyMap<number, PoolSlip> = new Map(),
+): Promise<RecordedDelivery | null> {
+  const { slips, held, skipped } = recordedSlipsOf(handoff);
+  if (slips.length + held.length + skipped.length === 0) return null;
+  const keptRef = (no: number): SlipRef | null => {
+    const kept = keptFor.get(no);
+    return kept ? { fileId: kept.fileId, no: kept.no } : null;
+  };
   const taxIds = slips.flatMap((s) => s.vatTransactionId ?? []);
   const [rows, taxes, suppliers] = await Promise.all([
     prisma.supplierDeliveryDaily.findMany({
@@ -128,7 +151,10 @@ export async function loadRecordedDelivery(handoff: Prisma.JsonValue | null): Pr
   const reasonOf = await reasonFinder(waitingRows, (id) => id !== null && projectById.get(id)?.entityId != null);
 
   return {
-    skipped,
+    held: held.map((h) => ({
+      no: h.no, position: h.position, slipNumber: h.reviewed.slipNumber, date: h.reviewed.date, keptFor: keptRef(h.no), copyOf: h.copyOf,
+    })),
+    skipped: skipped.map((s) => ({ ...s, position: s.position || null, keptFor: keptRef(s.no) })),
     slips: slips.map((s) => {
       const live = s.deliveryIds.flatMap((id) => rowById.get(id) ?? []);
       const waiting: RecordedSlipState["waiting"] = [];

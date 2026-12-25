@@ -62,7 +62,7 @@ export const payloadLine = (date: string, itemId: number, qty: number, unitPrice
 export const payloadSlip = (over: Pick<PayloadSlip, "no" | "supplierId" | "projectId" | "date" | "lines"> & Partial<PayloadSlip>): PayloadSlip =>
   ({ slipNumber: null, receiverName: null, taxCodeConfirmed: false, vat: null, ...over });
 export const filePayload = (slips: PayloadSlip[], over: Record<string, unknown> = {}) =>
-  ({ slips, skipped: [] as number[], countConfirmed: false, targetsConfirmed: false, acks: [] as string[], ...over });
+  ({ slips, skipped: [] as number[], held: [] as number[], countConfirmed: false, targetsConfirmed: false, acks: [] as string[], ...over });
 /** Ghi bằng payload dựng tay, như trang vừa mở: kèm dấu của lần đọc đang lưu. */
 export const commitReviewed = async (id: number, payload: ReturnType<typeof filePayload>) =>
   commitDeliverySlip(id, { readToken: await readTokenFor(id), ...payload });

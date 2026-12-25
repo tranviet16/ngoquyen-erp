@@ -10,10 +10,12 @@
  * mất kết nối lúc bấm ghi thì bản sửa vẫn còn.
  *
  * Bấm ghi: server kiểm trùng ở mọi nguồn; có trường hợp chưa tick thì không ghi gì và trả danh sách để tick xác nhận
- * từng trường hợp, rồi ghi lại.
+ * từng trường hợp, rồi ghi lại. Phiếu chắc chắn là bản chụp lại của phiếu đã ghi thì không vào sổ và không phải tick: nó
+ * được giữ lại, xem lại ở «Rà soát trùng».
  */
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { unstable_isUnrecognizedActionError as isOutdatedPage, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,13 +23,14 @@ import { commitDeliverySlip, reloadDeliveryReview } from "@/lib/hop-tep-ai/inbox
 import { cn } from "@/lib/utils";
 import { todayInVietnam } from "@/lib/du-an/dt-hd-tt/invoice-pdf/parse-vn-number";
 import { needsTick } from "@/lib/hop-tep-ai/delivery-duplicate-match";
+import { DUPLICATE_REVIEW_PATH } from "@/lib/hop-tep-ai/inbox-types";
 import { followerCount, pickItem, switchSupplier } from "@/lib/hop-tep-ai/delivery-photo-edits";
 import {
-  commitPayloadOf, ledgerComparisons, ledgerMatchesOf, openTasks, orFailure, otherFileHints, recordedElsewhere, supplierMismatchesOf, targetsWarningOf, unpricedLineCount,
-  written, writtenLineCount,
+  commitPayloadOf, heldBack, ledgerComparisons, ledgerMatchesOf, onlyConfirmedCopies, openTasks, orFailure, otherFileHints, recordedElsewhere, supplierMismatchesOf, targetsWarningOf, unpricedLineCount,
+  withHolds, written, writtenLineCount,
 } from "@/lib/hop-tep-ai/delivery-review-submit";
 import {
-  editSlip, initialReview, receiveCatalog, receiveDuplicates, recordsVat, reviewCatalogOf, toggleAck, toggleSkip,
+  editSlip, initialReview, receiveCatalog, receiveConfirmedCopies, receiveDuplicates, recordsVat, reviewCatalogOf, toggleAck, toggleSkip,
   type DeliveryReviewModel, type ReviewState,
 } from "@/lib/hop-tep-ai/delivery-slip-state";
 import { DeliveryDuplicateList, LedgerComparisonList } from "./delivery-duplicate-list";
@@ -43,8 +46,9 @@ export function DeliveryReview({ model: opened }: { model: DeliveryReviewModel }
   const router = useRouter();
   const [pending, start] = useTransition();
   const [model, setModel] = useState(opened);
-  const [state, setState] = useState<ReviewState>(() => initialReview(model));
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [draft, setState] = useState<ReviewState>(() => initialReview(model));
+  const [result, setResult] = useState<{ ok: boolean; text: string; held?: boolean } | null>(null);
+  const state = useMemo(() => withHolds(draft, model), [draft, model]);
 
   const catalog = useMemo(() => reviewCatalogOf(model), [model]);
   const options = useMemo(() => ({
@@ -60,10 +64,10 @@ export function DeliveryReview({ model: opened }: { model: DeliveryReviewModel }
   const targetsWarning = targetsWarningOf(state, model);
   const unpriced = unpricedLineCount(state);
   // Báo sớm từ dữ liệu trang; server kiểm lại lúc ghi và khi đó mới phải tick.
-  const elsewhere = recordedElsewhere(state, model.comparisonRows);
+  const elsewhere = recordedElsewhere(state, model);
   const otherFiles = otherFileHints(state, model.crossFileHints, elsewhere);
   const mustTick = state.duplicates.filter(needsTick);
-  const comparisons = ledgerComparisons(state, ledgerMatchesOf(state, model.comparisonRows));
+  const comparisons = ledgerComparisons(state, ledgerMatchesOf(state, model));
   const duplicateLinesOf = (no: number) =>
     new Set(state.duplicates.flatMap((d) => d.at.filter((a) => a.no === no).flatMap((a) => a.lineIndexes)));
 
@@ -91,7 +95,9 @@ export function DeliveryReview({ model: opened }: { model: DeliveryReviewModel }
       const lineCount = res.slips.reduce((sum, s) => sum + s.deliveryIds.length, 0);
       const taxCount = res.slips.filter((s) => s.vatTransactionId !== null).length;
       const vatText = taxCount > 0 ? ` và ${taxCount === 1 ? "một" : taxCount} dòng Thuế HĐ vào công nợ NCC` : "";
-      setResult({ ok: true, text: `Đã ghi ${many ? `${res.slips.length} phiếu (${lineCount} dòng)` : `${lineCount} dòng`} vào sổ phiếu ngày${vatText}.` });
+      const writtenText = res.slips.length > 0 ? `Đã ghi ${many ? `${res.slips.length} phiếu (${lineCount} dòng)` : `${lineCount} dòng`} vào sổ phiếu ngày${vatText}.` : "Không ghi dòng nào vào sổ.";
+      const heldText = res.held.length > 0 ? ` Giữ lại ${many ? `${res.held.length} phiếu` : "phiếu này"} vì trùng phiếu đã ghi.` : "";
+      setResult({ ok: true, text: `${writtenText}${heldText}`, held: res.held.length > 0 });
       router.refresh();
     });
   }
@@ -111,7 +117,7 @@ export function DeliveryReview({ model: opened }: { model: DeliveryReviewModel }
         toast.error(res.message);
         return;
       }
-      setState((s) => receiveCatalog(s, catalog, reviewCatalogOf(res.model)));
+      setState((s) => receiveConfirmedCopies(receiveCatalog(s, catalog, reviewCatalogOf(res.model)), res.model.confirmedCopies));
       setModel(res.model);
       toast.success("Đã tải lại danh mục, bản sửa còn nguyên");
     });
@@ -173,16 +179,26 @@ export function DeliveryReview({ model: opened }: { model: DeliveryReviewModel }
         </Button>
         <RemainingTasks tasks={tasks} manySlips={many} />
       </div>
-      {result && <p role="status" className={result.ok ? "text-sm text-emerald-700 dark:text-emerald-300" : "text-sm text-destructive"}>{result.text}</p>}
+      {result && (
+        <p role="status" className={result.ok ? "text-sm text-emerald-700 dark:text-emerald-300" : "text-sm text-destructive"}>
+          {result.text}{result.held && <> <Link href={DUPLICATE_REVIEW_PATH} className="underline">Mở «Rà soát trùng»</Link></>}
+        </p>
+      )}
     </fieldset>
   );
 }
 
 function commitLabel(state: ReviewState): string {
   const slips = written(state);
+  if (onlyConfirmedCopies(state)) return "Đóng tệp, không ghi gì vào sổ";
+  const held = heldBack(state).length;
   const lines = `${writtenLineCount(state)} dòng`;
   const vat = slips.some(recordsVat) ? " và thuế GTGT" : "";
-  if (state.slips.length === 1) return `Ghi ${lines} vào sổ phiếu ngày${vat}`;
-  const skipped = state.slips.length - slips.length;
-  return `Ghi ${slips.length} phiếu (${lines}) vào sổ phiếu ngày${vat}${skipped > 0 ? ` · bỏ qua ${skipped}` : ""}`;
+  if (state.slips.length === 1) return held > 0 ? "Giữ lại phiếu này chờ rà soát trùng" : `Ghi ${lines} vào sổ phiếu ngày${vat}`;
+  const skipped = state.slips.length - slips.length - held;
+  const parts = [
+    ...(slips.length > 0 || held === 0 ? [`Ghi ${slips.length} phiếu (${lines}) vào sổ phiếu ngày${vat}`] : []),
+    ...(held > 0 ? [`giữ lại ${held} phiếu trùng`] : []), ...(skipped > 0 ? [`bỏ qua ${skipped}`] : []),
+  ].join(" · ");
+  return parts[0].toUpperCase() + parts.slice(1);
 }

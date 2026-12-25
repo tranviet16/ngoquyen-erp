@@ -48,7 +48,7 @@ const vatSchema = z.object({
 /** Số thứ tự phiếu (từ 1) trong kết quả đọc. */
 const slipNo = z.number().int().min(1).max(MAX_DELIVERY_SLIPS);
 
-const slipSchema = z.object({
+export const deliveryCommitSlipSchema = z.object({
   no: slipNo,
   supplierId: recordId("Chọn NCC"),
   projectId: recordId("Chọn công trình"),
@@ -67,9 +67,19 @@ const slipSchema = z.object({
 export const deliveryCommitSchema = z.object({
   /** Dấu của lần đọc mà trang đang duyệt (`readTokenOf`): tệp đã đọc lại thì không ghi số liệu của lần đọc cũ. */
   readToken: z.string().max(40),
-  slips: z.array(slipSchema).max(MAX_DELIVERY_SLIPS),
+  slips: z.array(deliveryCommitSlipSchema).max(MAX_DELIVERY_SLIPS),
   /** Phiếu người duyệt bỏ qua. */
   skipped: z.array(slipNo).max(MAX_DELIVERY_SLIPS),
+  /**
+   * Trong `slips`, những phiếu trang đã báo sẽ được giữ lại vì chắc chắn trùng phiếu đã ghi. Server tự quyết định; danh sách
+   * này để không ghi vào sổ một phiếu mà người duyệt nghĩ là được giữ lại.
+   */
+  held: z.array(slipNo).max(MAX_DELIVERY_SLIPS).default([]),
+  /**
+   * Trong `skipped`, những phiếu trang tự bỏ qua vì đã xác nhận là bản chụp lại của phiếu trong sổ. Quyết định đó vừa bị thu
+   * hồi hay phiếu kia vừa bị xóa thì server từ chối, để không bỏ mất một lần giao.
+   */
+  copies: z.array(slipNo).max(MAX_DELIVERY_SLIPS).default([]),
   /** Đã xác nhận câu báo số phiếu thấy khác số phiếu chép. */
   countConfirmed: z.boolean(),
   /** Đã xác nhận câu báo nhiều NCC / công trình in khác nhau dùng chung một lựa chọn. */
@@ -78,7 +88,6 @@ export const deliveryCommitSchema = z.object({
   acks: z.array(z.string().max(60)).max(MAX_ACKS),
 }).strict().superRefine((payload, ctx) => {
   const refuse = (message: string) => ctx.addIssue({ code: "custom", path: [], message });
-  if (payload.slips.length === 0) refuse("Cần ít nhất một phiếu để ghi — bỏ qua hết thì chọn chỉ giữ tóm tắt");
   const seen = new Set<number>();
   for (const no of [...payload.slips.map((s) => s.no), ...payload.skipped]) {
     if (seen.has(no)) refuse(`Phiếu ${no} được nêu hai lần — tải lại trang`);
@@ -88,7 +97,7 @@ export const deliveryCommitSchema = z.object({
   if (lineCount > MAX_DELIVERY_LINES) refuse(`Cả tệp có ${lineCount} dòng, tối đa ${MAX_DELIVERY_LINES} — bỏ qua bớt phiếu rồi nhập tay phần còn lại`);
 });
 export type DeliveryCommitPayload = z.infer<typeof deliveryCommitSchema>;
-export type DeliveryCommitSlip = DeliveryCommitPayload["slips"][number];
+export type DeliveryCommitSlip = z.infer<typeof deliveryCommitSlipSchema>;
 
 interface PayloadIssue {
   code?: string;

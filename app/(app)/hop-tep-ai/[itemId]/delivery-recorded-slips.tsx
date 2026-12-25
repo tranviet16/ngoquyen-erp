@@ -1,13 +1,15 @@
 /**
  * Các phiếu một tệp đã ghi vào sổ phiếu ngày, trên trang của tệp đã chuyển: mỗi phiếu vào NCC, công trình, ngày nào, còn
- * bao nhiêu dòng trong sổ, dòng nào chưa vào công nợ và vì sao; rồi tới các phiếu người duyệt đã bỏ qua, để không phiếu
- * nào bị quên.
+ * bao nhiêu dòng trong sổ, dòng nào chưa vào công nợ và vì sao; rồi tới các phiếu không có trong sổ (giữ lại vì trùng, hoặc
+ * người duyệt đã bỏ qua), để không phiếu nào bị quên.
  */
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { formatPlain, isIsoDate, isoToDmy } from "@/lib/hop-tep-ai/delivery-draft";
-import type { RecordedDelivery, RecordedSlipState, WaitingReason } from "@/lib/hop-tep-ai/delivery-ledger-state";
+import type { AbsentSlip, RecordedDelivery, RecordedSlipState, WaitingReason } from "@/lib/hop-tep-ai/delivery-ledger-state";
 import { slipNumberText } from "@/lib/hop-tep-ai/delivery-slip-number";
+import { DUPLICATE_REVIEW_PATH } from "@/lib/hop-tep-ai/inbox-types";
 
 const WAITING_TEXT: Record<WaitingReason, string> = {
   no_entity: "công trình chưa gán Chủ thể",
@@ -40,10 +42,14 @@ function lineFacts(slip: RecordedSlipState): { text: string; warn: boolean }[] {
 }
 
 export function DeliveryRecordedSlips({ recorded }: { recorded: RecordedDelivery }) {
-  const many = recorded.slips.length + recorded.skipped.length > 1;
+  const many = recorded.slips.length + recorded.held.length + recorded.skipped.length > 1;
+  const confirmed = [...recorded.held, ...recorded.skipped].filter((s) => s.keptFor !== null);
+  const held = recorded.held.filter((s) => s.keptFor === null);
+  const skipped = recorded.skipped.filter((s) => s.keptFor === null);
   return (
     <div className="space-y-3 text-sm">
-      <ul className="divide-y rounded-lg border" aria-label="Phiếu đã ghi">
+      {recorded.slips.length === 0 && <p className="text-muted-foreground">Không có phiếu nào của tệp này trong sổ.</p>}
+      {recorded.slips.length > 0 && <ul className="divide-y rounded-lg border" aria-label="Phiếu đã ghi">
         {recorded.slips.map((slip) => (
           <li key={slip.no} className="space-y-1 px-3 py-2">
             <p>
@@ -64,25 +70,40 @@ export function DeliveryRecordedSlips({ recorded }: { recorded: RecordedDelivery
             {slip.vat && <VatFact slip={slip} vat={slip.vat} />}
           </li>
         ))}
-      </ul>
-      {recorded.skipped.length > 0 && (
-        <div className="space-y-1">
-          <p className="font-medium">Phiếu đã bỏ qua — không có trong sổ</p>
-          <ul className="list-disc pl-5">
-            {recorded.skipped.map((s) => (
-              <li key={s.no}>{[`Phiếu ${s.no}`, s.position, slipNumberText(s.slipNumber), dateText(s.date)].filter(Boolean).join(" · ")}</li>
-            ))}
-          </ul>
-          <p className="text-muted-foreground">
-            Phiếu nào chưa từng được ghi thì nhập tay ở trang phiếu ngày của NCC, hoặc bấm Bỏ tệp này ở danh sách rồi tải ảnh lên
-            lại (dòng đã ghi vẫn còn trong sổ).
-          </p>
-        </div>
+      </ul>}
+      {confirmed.length > 0 && (
+        <AbsentSlips title="Bản chụp lại của phiếu khác — không ghi" slips={confirmed} suffix={(s) => ` — trùng với phiếu ${s.keptFor!.no} của tệp #${s.keptFor!.fileId}`} />
+      )}
+      {held.length > 0 && (
+        <AbsentSlips title="Phiếu giữ lại vì trùng — chưa có trong sổ" slips={held} suffix={(s) => ` — trùng với phiếu ${s.copyOf.no} của tệp #${s.copyOf.fileId}`}>
+          Xác nhận hoặc ghi các phiếu này ở <Link href={DUPLICATE_REVIEW_PATH} className="underline">Rà soát trùng</Link>.
+        </AbsentSlips>
+      )}
+      {skipped.length > 0 && (
+        <AbsentSlips title="Phiếu đã bỏ qua — không có trong sổ" slips={skipped}>
+          Phiếu nào chưa từng được ghi thì nhập tay ở trang phiếu ngày của NCC, hoặc bấm Bỏ tệp này ở danh sách rồi tải ảnh lên
+          lại (dòng đã ghi vẫn còn trong sổ).
+        </AbsentSlips>
       )}
     </div>
   );
 }
 
+function AbsentSlips<T extends AbsentSlip>({ title, slips, suffix, children }: {
+  title: string; slips: readonly T[]; suffix?: (slip: T) => string; children?: ReactNode;
+}) {
+  return (
+    <div className="space-y-1">
+      <p className="font-medium">{title}</p>
+      <ul className="list-disc pl-5">
+        {slips.map((s) => (
+          <li key={s.no}>{[`Phiếu ${s.no}`, s.position, slipNumberText(s.slipNumber), dateText(s.date)].filter(Boolean).join(" · ")}{suffix?.(s)}</li>
+        ))}
+      </ul>
+      {children && <p className="text-muted-foreground">{children}</p>}
+    </div>
+  );
+}
 function VatFact({ slip, vat }: { slip: RecordedSlipState; vat: NonNullable<RecordedSlipState["vat"]> }) {
   if (vat === "removed") return <p className="text-amber-800 dark:text-amber-300">Dòng Thuế HĐ ghi cùng phiếu đã bị xóa khỏi công nợ.</p>;
   return (

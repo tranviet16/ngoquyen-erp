@@ -102,6 +102,7 @@ export function OwnerInboxTable({ items, selectable }: OwnerTableProps) {
             <td>{it.docType ? DOC_TYPE_LABELS[it.docType] : "—"}</td>
             <td>
               <StatusBadge label={ownerStatusLabel(it)} tone={STATUS_TONE[it.status]} />
+              {it.checked && <div className="mt-1"><StatusBadge label="Đã kiểm tra và duyệt" tone="success" /></div>}
               {it.targetHref && <div><Link href={it.targetHref} className="text-xs hover:underline">Mở nơi đã chuyển</Link></div>}
             </td>
             <td className="text-right"><DiscardButton itemId={it.id} handedOff={it.status === "handed_off"} liveBankBatches={it.liveBankBatches} /></td>

@@ -2,15 +2,17 @@
 
 /**
  * Các tab của chủ: "Chờ cho AI đọc" (chọn tối đa 20 tệp rồi bấm "Cho AI đọc"), "Chờ xác nhận", "Đã chuyển",
- * "Chưa rõ" (AI không đọc được, hoặc hết lượt). Xác nhận làm ở trang từng tệp — không có xác nhận hàng loạt.
+ * "Chưa rõ" (AI không đọc được, hoặc hết lượt). Xác nhận làm ở trang từng tệp — không có xác nhận hàng loạt. Cuối hàng tab là
+ * link sang trang "Rà soát trùng".
  */
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import type { OwnerItemView, OwnerTab } from "@/lib/hop-tep-ai/inbox-queries";
 import { detectExcelTemplates, requestInboxRead, type DetectOutcome } from "@/lib/hop-tep-ai/inbox-service";
-import { MAX_READ_ATTEMPTS, MAX_READ_BATCH } from "@/lib/hop-tep-ai/inbox-types";
+import { DUPLICATE_REVIEW_PATH, MAX_READ_ATTEMPTS, MAX_READ_BATCH } from "@/lib/hop-tep-ai/inbox-types";
 import { OwnerInboxTable } from "./inbox-list";
 
 const TABS: { key: OwnerTab; label: string }[] = [
@@ -27,7 +29,9 @@ const TABS: { key: OwnerTab; label: string }[] = [
 const canSelect = (it: OwnerItemView) =>
   (it.status === "uploaded" || (it.status === "reading" && it.stale)) && it.readAttempts < MAX_READ_ATTEMPTS;
 
-export function InboxTabs({ items, readDisabledReason }: { items: OwnerItemView[]; readDisabledReason: string | null }) {
+export function InboxTabs({ items, openDuplicateGroups, readDisabledReason }: {
+  items: OwnerItemView[]; openDuplicateGroups: number; readDisabledReason: string | null;
+}) {
   const router = useRouter();
   const [tab, setTab] = useState<OwnerTab>("to_read");
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -105,6 +109,12 @@ export function InboxTabs({ items, readDisabledReason }: { items: OwnerItemView[
             {t.label} ({byTab[t.key].length})
           </button>
         ))}
+        <Link
+          href={DUPLICATE_REVIEW_PATH}
+          className={`-mb-px border-b-2 border-transparent px-3 py-2 text-sm hover:underline ${openDuplicateGroups > 0 ? "font-medium text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}
+        >
+          Rà soát trùng ({openDuplicateGroups}) →
+        </Link>
       </div>
       {tab === "to_read" && (
         <div className="flex flex-wrap items-center gap-3">

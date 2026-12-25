@@ -27,7 +27,7 @@ import { ingestInboxResults } from "./inbox-ingest";
 import { reopenSummary } from "./inbox-reopen";
 import { inboxReadDisabledReason, itemErrorMessage, payloadErrorMessage, runInboxAction, toItemId, type ActionResult } from "./inbox-action-support";
 import { notifyOwnerOfUpload } from "./inbox-notify";
-import { listOwnerItems, listUploaderItems, type OwnerItemView, type UploaderItemView } from "./inbox-queries";
+import { listOwnerItems, listUploaderItems, type OwnerListing, type UploaderItemView } from "./inbox-queries";
 import { discardInboxItem as discardItem, READ_REPLACED } from "./inbox-store";
 import { detectExcelTemplate } from "./excel-detect";
 import { contractChoices } from "./handoff-contract";
@@ -35,7 +35,8 @@ import type { ContractLite } from "./contract-rank";
 import { attachInboxScan, type AttachResult } from "./inbox-scan-attach";
 import type { Proposal } from "./proposal-resolve";
 import { prisma } from "@/lib/prisma";
-import { MAX_READ_BATCH } from "./inbox-types";
+import { closeCopiedFiles } from "./duplicate-review-close";
+import { DUPLICATE_REVIEW_PATH, MAX_READ_BATCH } from "./inbox-types";
 import { saveInboxFile } from "./inbox-upload";
 import { commitDeliveryItem, type DeliveryCommitResult } from "./delivery-commit";
 import { deliveryCommitSchema, deliveryPayloadErrorMessage } from "./delivery-commit-schema";
@@ -91,11 +92,11 @@ export async function uploadInboxFiles(formData: FormData): Promise<ActionResult
   });
 }
 
-export type InboxListing = { view: "owner"; items: OwnerItemView[] } | { view: "uploader"; items: UploaderItemView[] };
+export type InboxListing = ({ view: "owner" } & OwnerListing) | { view: "uploader"; items: UploaderItemView[] };
 
 export async function listInboxItems(): Promise<InboxListing> {
   const { userId } = await requireReleasedModuleRequest("hop-tep-ai", { minLevel: "read", scope: "module" });
-  return (await isAiOwner(userId)) ? { view: "owner", items: await listOwnerItems() } : { view: "uploader", items: await listUploaderItems(userId) };
+  return (await isAiOwner(userId)) ? { view: "owner", ...(await listOwnerItems()) } : { view: "uploader", items: await listUploaderItems(userId) };
 }
 
 export interface ReadRequestOutcome {
@@ -269,7 +270,10 @@ export async function commitDeliverySlip(itemId: number, payload: unknown): Prom
     if (!parsed.success) throw new Error(deliveryPayloadErrorMessage(parsed.error, payload));
     const result = await commitDeliveryItem(id, userId, parsed.data);
     if (result.committed) {
+      // Phiếu vừa vào sổ có thể là bản được giữ của mọi phiếu ở một tệp khác: tệp đó không còn gì để duyệt.
+      for (const closed of await closeCopiedFiles(userId)) revalidateInbox(closed);
       revalidateInbox(id);
+      revalidatePath(DUPLICATE_REVIEW_PATH);
       for (const supplierId of new Set(result.slips.map((s) => s.supplierId))) revalidateDeliveryViews(supplierId);
       // Dòng Thuế HĐ: tab Thanh toán và đối chiếu của NCC (như đường nhập tay của Công nợ vật tư).
       const taxed = result.slips.filter((s) => s.vatTransactionId !== null);

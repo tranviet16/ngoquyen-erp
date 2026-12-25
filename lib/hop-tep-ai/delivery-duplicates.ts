@@ -11,6 +11,7 @@
 import {
   matchDeliveryDuplicates, NO_TARGET, statementNos, type DeliveryDuplicate, type LedgerRowForMatch, type RecordedSlipRef, type ReviewedSlip,
 } from "./delivery-duplicate-match";
+import { certainRecordedCopies } from "./delivery-certain-copy";
 import { recordedSlipsOf } from "./delivery-recorded-slips";
 import { compareSlipNumbers } from "./delivery-slip-number";
 import type { InboxTx } from "./handoff-tx";
@@ -129,15 +130,28 @@ function vatPairs(slips: readonly DuplicateSlipQuery[]): DeliveryDuplicate[] {
   }));
 }
 
-/** Cảnh báo trùng của các phiếu sẽ ghi, và số thứ tự những phiếu là bảng kê (lưu vào bàn giao cho các lần so sau). */
+export interface DeliveryDuplicateCheck {
+  /** Phiếu chắc chắn là bản chụp lại → phiếu đã ghi của nó: được giữ lại, không ghi và không báo trùng. */
+  copies: ReadonlyMap<number, RecordedSlipRef>;
+  /** Cảnh báo trùng của các phiếu còn lại. */
+  duplicates: DeliveryDuplicate[];
+  /** Số thứ tự những phiếu là bảng kê (lưu vào bàn giao cho các lần so sau). */
+  statements: ReadonlySet<number>;
+}
+
+/** `separate`: các cặp chủ đã xác nhận là hai phiếu khác nhau. */
 export async function findDeliveryDuplicates(
-  client: DuplicateClient, q: { fileId: number; slips: readonly DuplicateSlipQuery[] },
-): Promise<{ duplicates: DeliveryDuplicate[]; statements: ReadonlySet<number> }> {
+  client: DuplicateClient, q: { fileId: number; slips: readonly DuplicateSlipQuery[]; separate: ReadonlySet<string> },
+): Promise<DeliveryDuplicateCheck> {
   const lines = q.slips.flatMap((s) => s.lines);
   const rows = await loadLedgerRows(client, {
     fileId: q.fileId, supplierIds: q.slips.map((s) => s.supplierId), dates: lines.map((l) => l.date), itemIds: lines.map((l) => l.itemId),
   });
+  const copies = certainRecordedCopies(q.slips, rows, q.separate);
+  const toWrite = q.slips.filter((s) => !copies.has(s.no));
   const vat: DeliveryDuplicate[] = [];
-  for (const slip of q.slips) if (slip.vat !== null) vat.push(...(await vatDuplicates(client, slip, slip.vat.date)));
-  return { duplicates: [...matchDeliveryDuplicates(q.slips, rows), ...vatPairs(q.slips), ...vat], statements: statementNos(q.slips, rows) };
+  for (const slip of toWrite) if (slip.vat !== null) vat.push(...(await vatDuplicates(client, slip, slip.vat.date)));
+  return {
+    copies, duplicates: [...matchDeliveryDuplicates(toWrite, rows, q.separate), ...vatPairs(toWrite), ...vat], statements: statementNos(q.slips, rows),
+  };
 }

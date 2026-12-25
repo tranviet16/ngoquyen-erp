@@ -14,8 +14,9 @@ import { SPOOL_ROOT } from "@/lib/ai-spool/spool-paths";
 import { hasPendingJobs } from "@/lib/ai-spool/spool-store";
 import { canReopenItem } from "./inbox-reopen";
 import { readingState, readTokenOf } from "./inbox-store";
-import { loadCrossFileHints } from "./delivery-cross-file";
+import { loadCrossFileNotices } from "./delivery-cross-file";
 import { crossFileSummary } from "./delivery-cross-file-match";
+import { loadFileDecisions } from "./delivery-duplicate-decisions";
 import { loadRecordedDelivery, type RecordedDelivery } from "./delivery-ledger-state";
 import { detailReadDocTypes } from "./detail-read";
 import { MAX_READ_ATTEMPTS, XLSX_MIME, type DocType, type HandoffKind, type InboxStatus } from "./inbox-types";
@@ -56,6 +57,14 @@ export interface OwnerItemView extends UploaderItemView {
   repeatedSlips: string | null;
   /** Số lô ghi từ sổ ngân hàng chưa hoàn tác của tệp — nhắc khi bỏ tệp. */
   liveBankBatches: number;
+  /** Ảnh phiếu giao hàng chủ đã đánh dấu "Đã kiểm tra và duyệt". */
+  checked: boolean;
+}
+
+export interface OwnerListing {
+  items: OwnerItemView[];
+  /** Số nhóm phiếu giao hàng đang chờ rà soát trùng. */
+  openDuplicateGroups: number;
 }
 
 type JsonObject = Record<string, Prisma.JsonValue>;
@@ -106,7 +115,7 @@ function ownerTab(status: InboxStatus, docType: DocType | null, readAttempts: nu
 
 const OWNER_SELECT = {
   id: true, filename: true, createdAt: true, status: true, mimeType: true, note: true, readAttempts: true, readError: true,
-  readStartedAt: true, proposal: true, handoff: true, handoffKind: true, fileSha256: true, uploaderId: true,
+  readStartedAt: true, proposal: true, handoff: true, handoffKind: true, fileSha256: true, uploaderId: true, checkedAt: true,
   uploader: { select: { name: true } }, hintProject: { select: { code: true, name: true } },
 } as const;
 const ORDER = [{ createdAt: "desc" as const }, { id: "desc" as const }];
@@ -115,11 +124,11 @@ const ORDER = [{ createdAt: "desc" as const }, { id: "desc" as const }];
  * Mọi tệp chưa xong (không giới hạn — không tệp chờ nào được rơi khỏi danh sách) cùng lịch sử đã chuyển gần
  * nhất (`HISTORY_LIMIT`). Ghi chú trùng nội dung tra trên mọi tệp chưa bỏ, không chỉ các dòng đang hiện.
  */
-export async function listOwnerItems(now = new Date()): Promise<OwnerItemView[]> {
+export async function listOwnerItems(now = new Date()): Promise<OwnerListing> {
   const [pending, history, crossFile] = await Promise.all([
     prisma.aiInboxFile.findMany({ where: { status: { notIn: ["discarded", "handed_off"] } }, select: OWNER_SELECT, orderBy: ORDER }),
     prisma.aiInboxFile.findMany({ where: { status: "handed_off" }, select: OWNER_SELECT, orderBy: ORDER, take: HISTORY_LIMIT }),
-    loadCrossFileHints(),
+    loadCrossFileNotices(),
   ]);
   const rows = [...pending, ...history];
   const shas = [...new Set(rows.map((r) => r.fileSha256))];
@@ -134,11 +143,11 @@ export async function listOwnerItems(now = new Date()): Promise<OwnerItemView[]>
   const batchCount = new Map<number, number>();
   for (const b of batches) batchCount.set(b.inboxFileId, (batchCount.get(b.inboxFileId) ?? 0) + 1);
 
-  return Promise.all(rows.map(async (r) => {
+  const items = await Promise.all(rows.map(async (r): Promise<OwnerItemView> => {
     const status = r.status as InboxStatus;
     const docType = (asObject(r.proposal).docType as DocType | undefined) ?? null;
     const state = status === "reading" || status === "extracting" ? await readingState(r.id, r.readStartedAt, now) : null;
-    const repeated = crossFile.get(r.id);
+    const repeated = crossFile.hintsByFile.get(r.id);
     return {
       id: r.id, filename: r.filename, createdAt: r.createdAt.toISOString(), status,
       tab: ownerTab(status, docType, r.readAttempts),
@@ -156,8 +165,10 @@ export async function listOwnerItems(now = new Date()): Promise<OwnerItemView[]>
       duplicateOf: (bySha.get(r.fileSha256) ?? []).filter((o) => o.id !== r.id && o.uploaderId !== r.uploaderId).map((o) => o.id),
       repeatedSlips: repeated ? crossFileSummary(repeated.hints, repeated.slipCount) : null,
       liveBankBatches: batchCount.get(r.id) ?? 0,
+      checked: r.checkedAt !== null,
     };
   }));
+  return { items, openDuplicateGroups: crossFile.openGroups };
 }
 
 /**
@@ -210,6 +221,8 @@ export interface OwnerCardModel {
   canReopen: boolean;
   /** Các phiếu giao hàng tệp đã ghi và tình trạng của chúng trong sổ; null với tệp khác. */
   recordedDelivery: RecordedDelivery | null;
+  /** Lúc chủ đánh dấu ảnh phiếu giao hàng "Đã kiểm tra và duyệt"; null khi chưa. */
+  checkedAt: string | null;
   /** Dự án đang hoạt động (cho "Khác…" và tên của lựa chọn), kèm chủ thể. */
   projects: { id: number; code: string; name: string; entityName: string | null; entityId: number | null }[];
   /** NCC và đội đang hoạt động (chủ sửa được vai trò đối tác AI đọc). */
@@ -225,7 +238,7 @@ export async function getOwnerCard(itemId: number): Promise<OwnerCardModel | nul
     where: { id: itemId, status: { not: "discarded" } },
     select: {
       id: true, filename: true, mimeType: true, createdAt: true, note: true, status: true, stage: true, readAttempts: true, readError: true,
-      readStartedAt: true, proposal: true, confirmed: true, handoff: true, handoffKind: true,
+      readStartedAt: true, proposal: true, confirmed: true, handoff: true, handoffKind: true, checkedAt: true,
       uploader: { select: { name: true } }, hintProject: { select: { code: true, name: true } },
     },
   });
@@ -240,7 +253,8 @@ export async function getOwnerCard(itemId: number): Promise<OwnerCardModel | nul
     prisma.entity.findMany({ where: { deletedAt: null }, select: { id: true, name: true } }),
     prisma.supplier.findMany({ where: { deletedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.contractor.findMany({ where: { deletedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    r.status === "handed_off" && r.handoffKind === "deliveries" ? loadRecordedDelivery(r.handoff) : null,
+    r.status === "handed_off" && r.handoffKind === "deliveries"
+      ? loadFileDecisions(prisma, itemId).then(({ keptFor }) => loadRecordedDelivery(r.handoff, keptFor)) : null,
     r.handoffKind === "summary_only" ? canReopenItem(itemId) : false,
     r.status === "extracting" ? readingState(itemId, r.readStartedAt, new Date()).then((state) => state === "stale") : false,
   ]);
@@ -254,6 +268,7 @@ export async function getOwnerCard(itemId: number): Promise<OwnerCardModel | nul
     scanMissing: r.status === "handed_off" && num(asObject(r.handoff).contractId) !== null && num(asObject(r.handoff).scanId) === null,
     recordHref: r.status === "handed_off" ? savedRecordHref(r.handoffKind, r.handoff) : null,
     recordedDelivery,
+    checkedAt: r.checkedAt?.toISOString() ?? null,
     canReopen,
     projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name, entityId: p.entityId, entityName: p.entity?.name ?? null })),
     suppliers,

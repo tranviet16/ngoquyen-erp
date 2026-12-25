@@ -7,10 +7,11 @@
  * Module thuần, dùng được ở client và server.
  */
 
-import type { DeliveryCommitPayload } from "./delivery-commit-schema";
+import { certainRecordedCopies } from "./delivery-certain-copy";
+import type { DeliveryCommitPayload, DeliveryCommitSlip } from "./delivery-commit-schema";
 import type { CrossFileHint } from "./delivery-cross-file-match";
 import { isIsoDate, lacksPrice, lineProblems, MISSING_LINE_DATE, parseLine, parseMoney, taxCodeMismatch, totalWarning, vatProblems } from "./delivery-draft";
-import { matchDeliveryDuplicates, needsTick, type DeliveryDuplicate, type LedgerRowForMatch, type ReviewedSlip } from "./delivery-duplicate-match";
+import { matchDeliveryDuplicates, needsTick, type DeliveryDuplicate, type LedgerRowForMatch, type RecordedSlipRef, type ReviewedSlip } from "./delivery-duplicate-match";
 import { isNumberDoubted } from "./delivery-slip-number";
 import { printedLinesOf, printedSupplierMismatches, targetsWarning, type PrintedSupplierMismatch, type SlipTarget } from "./delivery-slip-set";
 import { recordsVat, type DeliveryReviewModel, type ReviewCatalog, type ReviewState, type ReviewSupplier, type SlipState } from "./delivery-slip-state";
@@ -26,9 +27,9 @@ export const slipTotalWarning = (slip: SlipState): string | null =>
 
 export const slipVatProblems = (slip: SlipState): string[] => (recordsVat(slip) ? vatProblems(slip.vat.amountText, slip.vat.invoiceNo) : []);
 
-/** Lý do phiếu chưa ghi được; rỗng với phiếu bị bỏ qua. */
+/** Lý do phiếu chưa ghi được; rỗng với phiếu bị bỏ qua và phiếu sẽ được giữ lại (không vào sổ nên không cần điền nốt). */
 export function slipProblems(slip: SlipState, catalog: ReviewCatalog): string[] {
-  if (slip.skipped) return [];
+  if (slip.skipped || slip.heldFor !== null) return [];
   const problems: string[] = [];
   if (slip.supplierId === null || !catalog.suppliers.has(slip.supplierId)) problems.push("chọn NCC");
   if (slip.projectId === null || !catalog.projects.has(slip.projectId)) problems.push("chọn công trình");
@@ -52,20 +53,24 @@ export function slipProblems(slip: SlipState, catalog: ReviewCatalog): string[] 
 }
 
 /** Tình trạng một phiếu cho dải tóm tắt. */
-export function slipStatus(slip: SlipState, catalog: ReviewCatalog): "Bỏ qua" | "Thiếu ngày" | "Còn thiếu" | "Có chỗ chưa chắc" | "Đủ" {
+export function slipStatus(slip: SlipState, catalog: ReviewCatalog): "Bỏ qua" | "Giữ lại" | "Thiếu ngày" | "Còn thiếu" | "Có chỗ chưa chắc" | "Đủ" {
   if (slip.skipped) return "Bỏ qua";
+  if (slip.heldFor !== null) return "Giữ lại";
   if (!isIsoDate(slip.date) || slip.lines.some((l) => !isIsoDate(l.date))) return "Thiếu ngày";
   if (slipProblems(slip, catalog).length > 0) return "Còn thiếu";
   return slip.read.doubts.length > 0 ? "Có chỗ chưa chắc" : "Đủ";
 }
 
+/** Phiếu sẽ vào sổ: không bị bỏ qua, không được giữ lại. */
+const isWritten = (slip: SlipState): boolean => !slip.skipped && slip.heldFor === null;
+
 /** Phần của trang mà câu về NCC và công trình cần tới. */
 type TargetFacts = Pick<DeliveryReviewModel, "defaults" | "suppliers">;
 
-/** NCC, công trình đang chọn của mọi phiếu; phiếu bỏ qua mang lựa chọn mặc định. */
+/** NCC, công trình đang chọn của mọi phiếu; phiếu không vào sổ mang lựa chọn mặc định. */
 const slipTargets = (state: ReviewState, defaults: DeliveryReviewModel["defaults"]): SlipTarget[] => state.slips.map((s) => ({
-  no: s.read.no, skipped: s.skipped, printedSupplierName: s.read.printedSupplierName, printedProjectText: s.read.printedProjectText,
-  ...(s.skipped ? defaults : { supplierId: s.supplierId, projectId: s.projectId }),
+  no: s.read.no, skipped: !isWritten(s), printedSupplierName: s.read.printedSupplierName, printedProjectText: s.read.printedProjectText,
+  ...(isWritten(s) ? { supplierId: s.supplierId, projectId: s.projectId } : defaults),
 }));
 
 /** Câu về NCC và công trình của các phiếu mà người duyệt phải tick (`targetsWarning`). */
@@ -76,8 +81,11 @@ export const targetsWarningOf = (state: ReviewState, model: TargetFacts): string
 export const supplierMismatchesOf = (state: ReviewState, model: TargetFacts): PrintedSupplierMismatch<ReviewSupplier>[] =>
   printedSupplierMismatches(slipTargets(state, model.defaults), model.suppliers);
 
-/** Các phiếu sẽ ghi. */
-export const written = (state: ReviewState): SlipState[] => state.slips.filter((s) => !s.skipped);
+/** Các phiếu sẽ ghi, và các phiếu sẽ được giữ lại vì chắc chắn trùng phiếu đã ghi. */
+export const written = (state: ReviewState): SlipState[] => state.slips.filter(isWritten);
+export const heldBack = (state: ReviewState): SlipState[] => state.slips.filter((s) => !s.skipped && s.heldFor !== null);
+/** Mọi phiếu đã xác nhận là bản chụp lại: tệp đóng được mà không ghi gì. */
+export const onlyConfirmedCopies = (state: ReviewState): boolean => state.slips.every((s) => s.confirmedCopy !== null);
 export const writtenLineCount = (state: ReviewState): number => written(state).reduce((sum, s) => sum + s.lines.length, 0);
 /** Số dòng sẽ ghi mà chưa có đơn giá: vào sổ phiếu ngày nhưng chưa vào công nợ. */
 export const unpricedLineCount = (state: ReviewState): number => written(state).reduce((sum, s) => sum + s.lines.filter(lacksPrice).length, 0);
@@ -88,8 +96,8 @@ export function fileProblems(state: ReviewState, model: Pick<DeliveryReviewModel
   if (model.set.countWarning !== null && !state.countConfirmed) problems.push("tick xác nhận số phiếu của tệp");
   const targets = targetsWarningOf(state, model);
   if (targets !== null && state.targetsAck !== targets) problems.push("tick xác nhận NCC và công trình của các phiếu");
-  if (written(state).length === 0) problems.push("ghi ít nhất một phiếu (bỏ qua hết thì chọn chỉ giữ tóm tắt)");
-  const lineCount = writtenLineCount(state);
+  if (state.slips.every((s) => s.skipped) && !onlyConfirmedCopies(state)) problems.push("ghi ít nhất một phiếu (bỏ qua hết thì chọn chỉ giữ tóm tắt)");
+  const lineCount = [...written(state), ...heldBack(state)].reduce((sum, s) => sum + s.lines.length, 0);
   if (lineCount > MAX_DELIVERY_LINES) problems.push(`bỏ qua bớt phiếu: cả tệp có ${lineCount} dòng, mỗi lần ghi tối đa ${MAX_DELIVERY_LINES}`);
   if (state.duplicates.some((d) => needsTick(d) && !state.acks.has(d.key))) problems.push("tick xác nhận từng trường hợp trùng");
   return problems;
@@ -128,9 +136,9 @@ export async function orFailure<T>(call: () => Promise<T>, isOutdatedPage: (erro
   }
 }
 
-/** Phiếu sẽ ghi, ở dạng hàm so trùng cần. Ô chưa điền không khớp với dòng sổ nào. */
-function reviewedSlips(state: ReviewState): ReviewedSlip[] {
-  return written(state).flatMap((s) => (s.supplierId === null ? [] : [{
+/** Phiếu ở dạng hàm so trùng cần. Ô chưa điền không khớp với dòng sổ nào. */
+function reviewedSlips(slips: readonly SlipState[]): ReviewedSlip[] {
+  return slips.flatMap((s) => (s.supplierId === null ? [] : [{
     no: s.read.no, supplierId: s.supplierId, projectId: s.projectId ?? 0, slipNumber: s.slipNumber.trim() || null,
     numberDoubted: isNumberDoubted(s.read.doubts, s.read.slipNumber, s.slipNumber),
     lines: s.lines.map((l) => ({ itemId: l.itemId ?? 0, qty: parseLine(l).qty ?? NaN, date: l.date })),
@@ -138,20 +146,36 @@ function reviewedSlips(state: ReviewState): ReviewedSlip[] {
   }]));
 }
 
+/** Phần của trang mà phép so với sổ cần tới. */
+type LedgerFacts = Pick<DeliveryReviewModel, "comparisonRows" | "separate">;
+
+/**
+ * Bản đang sửa kèm phiếu nào sẽ được giữ lại (`heldFor`): chắc chắn là bản chụp lại của một phiếu đã ghi, theo cùng hàm với
+ * server. Trang vẽ và gửi từ bản này; sửa số, ngày hay số lượng thì tính lại.
+ */
+export function withHolds(state: ReviewState, model: LedgerFacts): ReviewState {
+  const copies = certainRecordedCopies(reviewedSlips(state.slips.filter((s) => !s.skipped)), model.comparisonRows, new Set(model.separate));
+  return copies.size === 0 ? state : { ...state, slips: state.slips.map((s) => ({ ...s, heldFor: copies.get(s.read.no) ?? null })) };
+}
+
+/** Cảnh báo trùng của các phiếu sẽ ghi, tính từ dữ liệu trang bằng cùng hàm với server. */
+const pageDuplicates = (state: ReviewState, model: LedgerFacts): DeliveryDuplicate[] =>
+  matchDeliveryDuplicates(reviewedSlips(written(state)), model.comparisonRows, new Set(model.separate));
+
 /** Dòng sổ cùng NCC, ngày, vật tư với ảnh này: từ dữ liệu trang, cộng những dòng server vừa trả mà trang chưa có. */
-export function ledgerMatchesOf(state: ReviewState, comparisonRows: readonly LedgerRowForMatch[]): DeliveryDuplicate[] {
-  const found = [...matchDeliveryDuplicates(reviewedSlips(state), comparisonRows), ...state.duplicates].filter((d) => d.kind === "near" || d.kind === "row");
+export function ledgerMatchesOf(state: ReviewState, model: LedgerFacts): DeliveryDuplicate[] {
+  const found = [...pageDuplicates(state, model), ...state.duplicates].filter((d) => d.kind === "near" || d.kind === "row");
   return [...new Map(found.map((d) => [d.key, d])).values()];
 }
 
 /** Phiếu của ảnh có thể đã được ghi ở tệp khác, trừ trường hợp server đã trả về để tick. Chỉ để báo sớm: server vẫn kiểm lại lúc ghi. */
-export function recordedElsewhere(state: ReviewState, comparisonRows: readonly LedgerRowForMatch[]): DeliveryDuplicate[] {
+export function recordedElsewhere(state: ReviewState, model: LedgerFacts): DeliveryDuplicate[] {
   const listed = new Set(state.duplicates.map((d) => d.key));
-  return matchDeliveryDuplicates(reviewedSlips(state), comparisonRows).filter((d) => d.kind === "slip" && !listed.has(d.key));
+  return pageDuplicates(state, model).filter((d) => d.kind === "slip" && !listed.has(d.key));
 }
 
 /**
- * Phiếu của ảnh có thể có cả ở tệp khác theo kết quả đọc, trừ phiếu đang bỏ qua và những phiếu trang đã báo bằng phép so
+ * Phiếu của ảnh có thể có cả ở tệp khác theo kết quả đọc, trừ phiếu không vào sổ và những phiếu trang đã báo bằng phép so
  * với sổ (`elsewhere`, hoặc danh sách server trả về để tick).
  */
 export function otherFileHints(state: ReviewState, hints: readonly CrossFileHint[], elsewhere: readonly DeliveryDuplicate[]): CrossFileHint[] {
@@ -161,8 +185,8 @@ export function otherFileHints(state: ReviewState, hints: readonly CrossFileHint
 }
 
 /** Khóa của các dòng "để so sánh" đang hiện; dòng trùng hệt phải tick nên không nằm ở đây. */
-export const nearKeysOf = (state: ReviewState, comparisonRows: readonly LedgerRowForMatch[]): string[] =>
-  ledgerMatchesOf(state, comparisonRows).filter((d) => d.kind === "near").map((d) => d.key);
+export const nearKeysOf = (state: ReviewState, model: LedgerFacts): string[] =>
+  ledgerMatchesOf(state, model).filter((d) => d.kind === "near").map((d) => d.key);
 
 /** Các dòng sổ và các dòng của ảnh này vào cùng NCC, ngày, vật tư. */
 export interface LedgerComparison {
@@ -180,7 +204,7 @@ export interface LedgerComparison {
  * cộng vào, để tổng của sổ là tổng thật.
  */
 export function ledgerComparisons(state: ReviewState, matches: readonly DeliveryDuplicate[]): LedgerComparison[] {
-  const slips = reviewedSlips(state);
+  const slips = reviewedSlips(written(state));
   const groups = new Map<string, LedgerComparison>();
   for (const d of [...matches.filter((m) => m.kind === "near"), ...matches.filter((m) => m.kind === "row")]) {
     const supplierId = slips.find((s) => s.no === d.at[0].no)?.supplierId;
@@ -199,23 +223,68 @@ export function ledgerComparisons(state: ReviewState, matches: readonly Delivery
   return [...groups.values()];
 }
 
-/** Dữ liệu gửi ghi. Chỉ gọi khi `reviewProblems` rỗng. */
-export function commitPayloadOf(state: ReviewState, model: Pick<DeliveryReviewModel, "readToken" | "comparisonRows"> & TargetFacts): DeliveryCommitPayload {
+/** Số tiền gửi lên được; ô không đọc được, âm hay quá hai chữ số thập phân thì bỏ trống. */
+const moneyOrNull = (n: number | null): number | null => (n !== null && n >= 0 && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6 ? n : null);
+
+/**
+ * Vật tư cho từng dòng của phiếu sẽ được giữ lại: ô còn trống thì lấy của dòng cùng ngày, cùng số lượng ở phiếu đã ghi, để
+ * người duyệt không phải gán lại vật tư cho một phiếu không vào sổ.
+ */
+function heldItemIds(slip: SlipState, rows: readonly LedgerRowForMatch[]): (number | null)[] {
+  const left = [...rows];
+  const take = (l: SlipState["lines"][number], itemId: number | null): number | null => {
+    const at = left.findIndex((r) => r.date === l.date && Number(r.qty) === parseLine(l).qty && (itemId === null || r.itemId === itemId));
+    return at < 0 ? null : left.splice(at, 1)[0].itemId;
+  };
+  // Dòng đã có vật tư nhận dòng sổ của đúng vật tư đó trước; phần còn lại mới chia cho các dòng trống.
+  for (const l of slip.lines) if (l.itemId !== null) take(l, l.itemId);
+  return slip.lines.map((l) => l.itemId ?? take(l, null));
+}
+
+/** Phiếu sẽ được giữ lại: chỗ chưa điền lấy từ phiếu đã ghi mà nó trùng; giá và thuế không dùng được thì để trống. */
+function heldPayload(slip: SlipState, recorded: RecordedSlipRef, comparisonRows: readonly LedgerRowForMatch[]): DeliveryCommitSlip {
+  const rows = comparisonRows.filter((r) => r.recorded?.fileId === recorded.fileId && r.recorded.no === recorded.no);
+  const itemIds = heldItemIds(slip, rows);
+  return {
+    ...reviewedFields(slip), projectId: slip.projectId ?? recorded.projectId, date: isIsoDate(slip.date) ? slip.date : recorded.date,
+    lines: slip.lines.map((l, i) => {
+      const p = parseLine(l);
+      const unitPrice = moneyOrNull(p.unitPrice);
+      return { date: l.date, itemId: itemIds[i]!, qty: p.qty!, unitPrice, totalAmount: unitPrice === null ? null : moneyOrNull(p.amount), note: l.note.trim() || null };
+    }),
+    vat: slipVatProblems(slip).length > 0 ? null : vatPayload(slip),
+  };
+}
+
+const reviewedFields = (s: SlipState) => ({
+  no: s.read.no, supplierId: s.supplierId!, slipNumber: s.slipNumber.trim() || null, receiverName: s.receiverName.trim() || null,
+  taxCodeConfirmed: s.taxCodeConfirmed,
+});
+
+const vatPayload = (s: SlipState): DeliveryCommitSlip["vat"] =>
+  (recordsVat(s) ? { amount: parseMoney(s.vat.amountText)!, invoiceNo: s.vat.invoiceNo.trim() } : null);
+
+const writtenPayload = (s: SlipState): DeliveryCommitSlip => ({
+  ...reviewedFields(s), projectId: s.projectId!, date: s.date,
+  lines: s.lines.map((l) => {
+    const p = parseLine(l);
+    return { date: l.date, itemId: l.itemId!, qty: p.qty!, unitPrice: p.unitPrice, totalAmount: p.amount, note: l.note.trim() || null };
+  }),
+  vat: vatPayload(s),
+});
+
+/** Dữ liệu gửi ghi. Chỉ gọi khi `reviewProblems` rỗng, với bản đã qua `withHolds`. */
+export function commitPayloadOf(state: ReviewState, model: Pick<DeliveryReviewModel, "readToken"> & LedgerFacts & TargetFacts): DeliveryCommitPayload {
   const targets = targetsWarningOf(state, model);
   return {
     readToken: model.readToken,
-    slips: written(state).map((s) => ({
-      no: s.read.no, supplierId: s.supplierId!, projectId: s.projectId!, date: s.date,
-      slipNumber: s.slipNumber.trim() || null, receiverName: s.receiverName.trim() || null, taxCodeConfirmed: s.taxCodeConfirmed,
-      lines: s.lines.map((l) => {
-        const p = parseLine(l);
-        return { date: l.date, itemId: l.itemId!, qty: p.qty!, unitPrice: p.unitPrice, totalAmount: p.amount, note: l.note.trim() || null };
-      }),
-      vat: recordsVat(s) ? { amount: parseMoney(s.vat.amountText)!, invoiceNo: s.vat.invoiceNo.trim() } : null,
-    })),
+    slips: state.slips.filter((s) => !s.skipped)
+      .map((s) => (s.heldFor === null ? writtenPayload(s) : heldPayload(s, s.heldFor, model.comparisonRows))),
+    held: heldBack(state).map((s) => s.read.no),
     skipped: state.slips.filter((s) => s.skipped).map((s) => s.read.no),
+    copies: state.slips.filter((s) => s.skipped && s.confirmedCopy !== null).map((s) => s.read.no),
     countConfirmed: state.countConfirmed,
     targetsConfirmed: targets !== null && state.targetsAck === targets,
-    acks: [...new Set([...state.acks, ...nearKeysOf(state, model.comparisonRows)])],
+    acks: [...new Set([...state.acks, ...nearKeysOf(state, model)])],
   };
 }

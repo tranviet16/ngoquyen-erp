@@ -64,11 +64,11 @@ describe("deliveryCommitSchema", () => {
     expect(messageOf(untagged)).toBe(DELIVERY_PAYLOAD_INVALID);
   });
 
-  it("mỗi phiếu nêu đúng một lần; bỏ qua hết thì không ghi được", () => {
+  it("mỗi phiếu nêu đúng một lần; bỏ qua hết thì phần ghi mới xét, vì có thể mọi phiếu đều là bản thừa đã xác nhận", () => {
     expect(messageOf(file([slip(), slip({ no: 3 })], { skipped: [2] }))).toBeNull();
     expect(messageOf(file([slip(), slip()]))).toBe("Phiếu 1 được nêu hai lần — tải lại trang");
     expect(messageOf(file([slip()], { skipped: [1] }))).toBe("Phiếu 1 được nêu hai lần — tải lại trang");
-    expect(messageOf(file([], { skipped: [1, 2] }))).toMatch(/^Cần ít nhất một phiếu để ghi/);
+    expect(messageOf(file([], { skipped: [1, 2] }))).toBeNull();
   });
 
   it("tổng số dòng của cả tệp tối đa 100", () => {
