@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   matchDeliveryDuplicates, needsTick, statementNos, type LedgerRowForMatch, type RecordedSlipRef, type ReviewedSlip,
 } from "../delivery-duplicate-match";
+import type { OtherShare } from "../delivery-summed-rows";
 
 const SAND = 1, STONE = 2;
 const line = (qty = 4, itemId = SAND, date = "2026-12-03") => ({ itemId, qty, date });
@@ -159,5 +160,59 @@ describe("dòng nhập tay hoặc import (row:, near:)", () => {
 
   it("hai dòng giống nhau của một phiếu gộp vào một khóa", () => {
     expect(matchDeliveryDuplicates([slip({ lines: [line(), line()] })], [row()])).toMatchObject([{ key: "row:1:100", at: [{ no: 1, lineIndexes: [0, 1] }] }]);
+  });
+});
+
+describe("dòng nhập tay gộp nhiều phiếu (sum:)", () => {
+  const other = (over: Partial<OtherShare> = {}): OtherShare => ({ fileId: 9, no: 3, slipNumber: "0099", state: "waiting", qty: 4, ownNos: [], ...over });
+  const summed = (slips: ReviewedSlip[], rows: LedgerRowForMatch[]) => matchDeliveryDuplicates(slips, rows).filter((d) => d.kind === "sum");
+  const two = [slip(), slip({ no: 2, slipNumber: "0072" })];
+
+  it("hai phiếu của ảnh cộng lại đúng bằng dòng sổ: một cảnh báo phải tick, nêu cả hai phiếu; dòng vẫn ở mục để so sánh", () => {
+    const [d, ...rest] = summed(two, [row({ qty: "8" })]);
+    expect(rest).toEqual([]);
+    expect(d).toMatchObject({
+      key: "sum:100:1.2", kind: "sum", at: [{ no: 1, lineIndexes: [0] }, { no: 2, lineIndexes: [0] }], targetId: 100, qty: "8", source: "nhập tay",
+      ways: [[{ fileId: null, no: 1, state: null, qty: 4 }, { fileId: null, no: 2, state: null, qty: 4 }]],
+    });
+    expect(needsTick(d)).toBe(true);
+    expect(keys(two, [row({ qty: "8" })])).toEqual(["sum:100:1.2", "near:1:100", "near:2:100"]);
+  });
+
+  it("một phiếu nhiều dòng được nhập thành một dòng tổng", () => {
+    const [d] = summed([slip({ lines: [line(4), line(9, STONE), line(4)] })], [row({ qty: "8" })]);
+    expect(d).toMatchObject({ key: "sum:100:1", at: [{ no: 1, lineIndexes: [0, 2] }], ways: [[{ no: 1, qty: 8 }]] });
+  });
+
+  it("một dòng bằng đúng dòng sổ thì chỉ có cảnh báo của dòng đó", () => {
+    expect(keys([slip()], [row()])).toEqual(["row:1:100"]);
+  });
+
+  it("tổng không khớp, khác công trình, khác ngày, khác vật tư, hoặc dòng của phiếu đã ghi: không báo", () => {
+    for (const over of [{ qty: "9" }, { projectId: 99 }, { date: "2026-12-04" }, { itemId: STONE }, { recorded: recorded({ slipNumber: "0088" }) }]) {
+      expect(summed(two, [row({ qty: "8", ...over })])).toEqual([]);
+    }
+  });
+
+  it("cộng với phiếu ở ảnh khác, kể cả phiếu đã bỏ qua; phiếu đó chính là phiếu đang ghi thì không cộng hai lần", () => {
+    const [d] = summed([slip()], [row({ qty: "8", others: [other({ state: "skipped" })] })]);
+    expect(d).toMatchObject({ key: "sum:100:1", at: [{ no: 1 }], ways: [[{ fileId: null, no: 1 }, { fileId: 9, no: 3, state: "skipped" }]] });
+    expect(summed([slip()], [row({ qty: "8", others: [other({ ownNos: [1] })] })])).toEqual([]);
+  });
+
+  it("phiếu cùng ảnh vừa được bỏ qua vẫn được tính: phiếu còn lại không lọt qua", () => {
+    const rows = [row({ qty: "8", others: [other({ fileId: null, no: 1, ownNos: [1] }), other({ fileId: null, no: 2, ownNos: [2] })] })];
+    expect(summed(two, rows).map((d) => d.key)).toEqual(["sum:100:1.2"]);
+    expect(summed([two[1]], rows)).toMatchObject([{ key: "sum:100:2", ways: [[{ no: 2, state: null }, { no: 1, state: "waiting" }]] }]);
+  });
+
+  it("chỉ các phiếu ở ảnh khác cộng lại đúng bằng dòng sổ thì không liên quan phiếu này", () => {
+    expect(summed([slip()], [row({ qty: "10", others: [other({ qty: 5 }), other({ no: 4, qty: 5 })] })])).toEqual([]);
+  });
+
+  it("khóa của ảnh nhiều phiếu nhất vẫn gửi lên được", () => {
+    const slips = Array.from({ length: 20 }, (_, i) => slip({ no: i + 1, slipNumber: `00${i + 1}`, lines: [line(1)] }));
+    const [d] = summed(slips, [row({ id: 2_000_000_000, qty: "2" })]);
+    expect(d.key.length).toBeLessThanOrEqual(60);
   });
 });

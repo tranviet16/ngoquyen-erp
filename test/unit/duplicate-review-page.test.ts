@@ -15,14 +15,15 @@ import type { DuplicateReviewModel, GroupView, SlipView } from "@/lib/hop-tep-ai
 const DAY = "2026-12-03";
 const slip = (fileId: number, state: SlipView["state"], over: Partial<SlipView> = {}): SlipView => ({
   key: `${fileId}:1`, fileId, no: 1, filename: `anh-${fileId}.jpg`, slipCount: 3, position: "hàng trên, bên trái", state, openable: true, image: true,
-  supplier: "Bãi cát Sông Lam", project: "Trường mầm non", projectId: 20, slipNumber: "0071", numberDoubted: false, date: DAY,
+  supplier: "Bãi cát Sông Lam", supplierId: 10, printedSupplier: "Bãi cát Sông Lam", project: "Trường mầm non", projectId: 20,
+  slipNumber: "0071", numberDoubted: false, date: DAY,
   lines: [{ date: DAY, name: "Cát vàng", qty: 4 }], pricedLines: 0, withVat: false, ...over,
 });
 const group = (open: SlipView[], over: Partial<GroupView> = {}): GroupView => ({
   key: open.map((s) => s.key).join("|"), fingerprint: "f", kind: "paper", certain: false, mergeable: true, by: "number", open, settled: [], apart: [], listedCopy: null, asksNext: false,
   keepable: open.filter((s) => s.state === open[0].state).map((s) => s.key), ...over,
 });
-const modelOf = (over: Partial<DuplicateReviewModel> = {}): DuplicateReviewModel => ({ groups: [], decisions: [], photos: [], waitingFiles: 0, ...over });
+const modelOf = (over: Partial<DuplicateReviewModel> = {}): DuplicateReviewModel => ({ groups: [], handRows: [], decisions: [], photos: [], waitingFiles: 0, ...over });
 const page = (model: DuplicateReviewModel) => renderToStaticMarkup(createElement(DuplicateReview, { model }));
 const card = (g: GroupView, warnings: { key: string; text: string }[] = []) =>
   renderToStaticMarkup(createElement(DuplicateGroupCard, { group: g, pending: false, warnings, onDecide: vi.fn() }));
@@ -67,6 +68,22 @@ describe("trang rà soát trùng", () => {
     expect(textOf(html)).toContain("là hai phiếu khác nhau");
     expect(buttons(html)).toEqual(["Xét lại"]);
   });
+
+  it("dòng nhập tay bằng tổng các phiếu chưa duyệt: nêu cách cộng, link tới dòng và các tệp, không có nút", () => {
+    const part = { slipNumber: "0071", qty: 4 };
+    const html = page(modelOf({ handRows: [{
+      id: 100, date: DAY, item: "Cát vàng", unit: "m3", qty: 8, source: "nhập tay", supplierId: 10, supplier: "Công ty Hòa Bình", projectId: 20, project: "Trường mầm non",
+      ways: [[{ ...part, fileId: 5, no: 1, state: "waiting" }, { ...part, fileId: 9, no: 2, slipNumber: null, state: "skipped" }]], files: [5, 9],
+    }] }));
+    const text = textOf(html);
+    expect(text).toContain("Có thể đã nhập tay vào sổ (1)");
+    expect(text).toMatch(/03\/12\/2026 · Cát vàng · 8 m3 · Công ty Hòa Bình · Trường mầm non · +dòng #100 \(nhập tay\)/);
+    expect(text).toContain("Đúng bằng phiếu 1 số 0071 của tệp #5, đang chờ duyệt (4) + phiếu 2 của tệp #9, đã bỏ qua (4).");
+    expect(html).toContain('href="/vat-tu-ncc/10/ngay?projectId=20"');
+    expect(html).toContain('href="/hop-tep-ai/9"');
+    expect(buttons(html)).toEqual([]);
+    expect(textOf(page(modelOf()))).not.toContain("nhập tay vào sổ");
+  });
 });
 
 describe("thẻ của một nhóm", () => {
@@ -79,6 +96,12 @@ describe("thẻ của một nhóm", () => {
     expect(text).not.toContain("0071 (khác bản được giữ)");
     expect(buttons(html)).toEqual(["So ảnh", "Cùng một phiếu", "Không phải trùng"]);
     expect(html).not.toContain("<img"); // mỗi lần mở ảnh ghi một dòng nhật ký, nên chỉ nạp khi bấm
+  });
+
+  it("bản trong sổ hiện NCC đã duyệt kèm tên in; tên in giống nhau thì không tô là khác", () => {
+    const text = textOf(card(group([slip(5, "recorded", { supplier: "Công ty Hòa Bình" }), slip(9, "waiting")])));
+    expect(text).toMatch(/Công ty Hòa Bình +\(in trên phiếu: Bãi cát Sông Lam\)/);
+    expect(text).not.toContain("(khác bản được giữ)");
   });
 
   it("hai bản cùng trong sổ: chọn bản giữ, nói trước sẽ gỡ gì và mất gì", () => {

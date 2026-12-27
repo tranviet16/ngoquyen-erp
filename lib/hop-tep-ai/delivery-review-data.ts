@@ -12,7 +12,7 @@ import { prisma } from "@/lib/prisma";
 import { deliveryTargetOf, liveDefaults, proposalHasSeveralDocuments } from "./delivery-commit-checks";
 import { loadCrossFileNotices } from "./delivery-cross-file";
 import { loadFileDecisions } from "./delivery-duplicate-decisions";
-import { loadLedgerRows } from "./delivery-duplicates";
+import { loadLedgerRows, withOtherShares } from "./delivery-duplicates";
 import type { LedgerRowForMatch } from "./delivery-duplicate-match";
 import { indexItems, prefillForSupplier } from "./delivery-item-suggest";
 import type { SlipQuote } from "./delivery-quote-prefill";
@@ -95,7 +95,8 @@ export async function getDeliveryReview(itemId: number): Promise<DeliveryReviewM
     loadFileDecisions(prisma, itemId),
   ]);
   return {
-    itemId, readToken: readTokenOf(row.readStartedAt), set, items, suppliers, projects, defaults, quotesBySupplier, comparisonRows,
+    itemId, readToken: readTokenOf(row.readStartedAt), set, items, suppliers, projects, defaults, quotesBySupplier,
+    comparisonRows: await withOtherShares(prisma, comparisonRows, crossFile.pool, itemId),
     crossFileHints: crossFile.hintsByFile.get(itemId)?.hints ?? [],
     confirmedCopies: [...decisions.copies].map(([no, kept]) =>
       ({ no, fileId: kept.fileId, filename: kept.filename, otherNo: kept.slipCount > 1 ? kept.no : null })),

@@ -18,18 +18,21 @@ const ELSEWHERE_TEXT: Record<OtherSlipState, string> = {
 };
 
 /** Dải tóm tắt của tệp nhiều phiếu: mỗi phiếu một dòng, bấm thì nhảy tới thẻ. */
-export function SlipSummary({ state, catalog, recordedNos, otherFiles }: {
+export function SlipSummary({ state, catalog, recordedNos, otherFiles, summedNos }: {
   state: ReviewState; catalog: ReviewCatalog;
   /** Các phiếu có thể đã được ghi ở tệp khác. */
   recordedNos: ReadonlySet<number>;
   /** Báo theo kết quả đọc cho các phiếu còn lại; phiếu đã ghi đứng trước. */
   otherFiles: readonly CrossFileHint[];
+  /** Các phiếu có thể đã nhập gộp vào một dòng nhập tay. */
+  summedNos: ReadonlySet<number>;
 }) {
   return (
     <ol className="divide-y rounded-lg border text-sm" aria-label="Các phiếu trong tệp">
       {state.slips.map((slip) => {
         const status = slipStatus(slip, catalog);
-        const elsewhere = recordedNos.has(slip.read.no) ? "recorded" : otherFiles.find((h) => h.no === slip.read.no)?.state;
+        const state = recordedNos.has(slip.read.no) ? "recorded" : otherFiles.find((h) => h.no === slip.read.no)?.state;
+        const elsewhere = state ? ELSEWHERE_TEXT[state] : summedNos.has(slip.read.no) ? "Có thể đã nhập gộp vào sổ" : null;
         const facts = [
           slip.read.position, slipNumberText(slip.slipNumber.trim()),
           slip.date ? isoToDmy(slip.date) : "chưa có ngày",
@@ -41,7 +44,7 @@ export function SlipSummary({ state, catalog, recordedNos, otherFiles }: {
           <li key={slip.read.no}>
             <a href={`#phieu-${slip.read.no}`} className="flex flex-wrap items-baseline justify-between gap-x-4 px-3 py-1.5 hover:bg-muted/50">
               <span><span className="font-medium">Phiếu {slip.read.no}</span> · {facts.join(" · ")}</span>
-              <span className={tone}>{status === "Giữ lại" ? "Trùng phiếu đã ghi · Giữ lại" : elsewhere ? `${ELSEWHERE_TEXT[elsewhere]} · ${status}` : status}</span>
+              <span className={tone}>{status === "Giữ lại" ? "Trùng phiếu đã ghi · Giữ lại" : elsewhere ? `${elsewhere} · ${status}` : status}</span>
             </a>
           </li>
         );

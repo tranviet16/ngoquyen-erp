@@ -1,13 +1,14 @@
 /** Lựa chọn trên thẻ nhóm phiếu trùng: lệnh gửi server, câu nói trước phần mềm sẽ làm gì, chỗ khác nhau (số liệu tổng hợp). */
 import { describe, expect, it } from "vitest";
-import { allDifferentVerdict, choiceKeeping, differencesFrom, effectsOf, matchedLines, outcomeText, samePaperVerdict, splitsKept, suggestedChoice } from "../duplicate-review-choice";
+import { allDifferentVerdict, choiceKeeping, differencesFrom, effectsOf, matchedLines, outcomeText, printedNameBeside, samePaperVerdict, splitsKept, suggestedChoice } from "../duplicate-review-choice";
 import { duplicateVerdictSchema } from "../duplicate-review-schema";
 import type { GroupView, SlipView } from "../duplicate-review-data";
 
 const DAY = "2026-12-03";
 const slip = (fileId: number, state: SlipView["state"], over: Partial<SlipView> = {}): SlipView => ({
   key: `${fileId}:1`, fileId, no: 1, filename: `anh-${fileId}.jpg`, slipCount: 1, position: "", state, openable: true, image: true,
-  supplier: "Bãi cát Sông Lam", project: "Trường mầm non", projectId: state === "waiting" ? null : 20, slipNumber: "0071", numberDoubted: false, date: DAY,
+  supplier: "Bãi cát Sông Lam", supplierId: 10, printedSupplier: "Bãi cát Sông Lam", project: "Trường mầm non", projectId: state === "waiting" ? null : 20,
+  slipNumber: "0071", numberDoubted: false, date: DAY,
   lines: [{ date: DAY, name: "Cát vàng", qty: 4 }], pricedLines: 0, withVat: false, ...over,
 });
 const group = (open: SlipView[], over: Partial<GroupView> = {}): GroupView => ({
@@ -123,17 +124,50 @@ describe("chỗ khác nhau giữa hai bản", () => {
     expect(matchedLines(twice, slip(5, "recorded"))).toEqual([true, false]);
   });
 
+  it("bản không đọc được ngày: dòng so theo số lượng, không nói là dòng chỉ bản đó có", () => {
+    const kept = slip(5, "recorded", { lines: [4, 6].map((qty) => ({ date: DAY, name: "Cát vàng", qty })) });
+    const undated = (qtys: number[], date = "") => slip(9, "waiting", { date: null, lines: qtys.map((qty) => ({ date, name: "Cát vàng", qty })) });
+    expect(matchedLines(undated([6, 4]), kept)).toEqual([true, true]);
+    expect(matchedLines(kept, undated([6, 4], "31/13"))).toEqual([true, true]);
+    expect(matchedLines(undated([4, 4]), kept)).toEqual([true, false]);
+    // Dòng có ngày được khớp trước, dòng thiếu ngày không giành mất chỗ của nó.
+    const mixed = slip(9, "waiting", { lines: [{ date: "", name: "Cát vàng", qty: 4 }, { date: DAY, name: "Cát vàng", qty: 4 }] });
+    expect(matchedLines(mixed, slip(5, "recorded"))).toEqual([false, true]);
+    // Cả hai bên đều đọc được ngày mà khác nhau thì vẫn là khác.
+    expect(matchedLines(undated([4], "2026-12-04"), kept)).toEqual([false]);
+    expect(differencesFrom(kept, undated([6, 4]))).toMatchObject({ date: true, lines: [false, false] });
+  });
+
   it("chỉ tô chỗ thật sự khác: cách viết số và tên NCC gần giống thì không", () => {
     const kept = slip(5, "recorded");
-    expect(differencesFrom(kept, slip(9, "waiting", { slipNumber: "Số 71", supplier: "Bãi cát Sông Lam — cơ sở 2" })))
+    expect(differencesFrom(kept, slip(9, "waiting", { slipNumber: "Số 71", printedSupplier: "Bãi cát Sông Lam — cơ sở 2" })))
       .toEqual({ number: false, date: false, supplier: false, project: false, lines: [false] });
-    expect(differencesFrom(kept, slip(9, "held", { slipNumber: "0077", date: "2026-12-04", supplier: "Gạch Đồng Tâm Việt", projectId: 21, lines: [{ date: DAY, name: "Cát", qty: 9 }] })))
+    expect(differencesFrom(kept, slip(9, "held", { slipNumber: "0077", date: "2026-12-04", supplierId: 11, projectId: 21, lines: [{ date: DAY, name: "Cát", qty: 9 }] })))
       .toEqual({ number: true, date: true, supplier: true, project: true, lines: [true] });
     expect(differencesFrom(kept, kept)).toMatchObject({ number: false, lines: [false] });
     // Hai phiếu đều không có số thì số không phải chỗ khác nhau; chỉ một bên có số thì có.
     const unnumbered = slip(9, "waiting", { slipNumber: null });
     expect(differencesFrom(slip(5, "recorded", { slipNumber: null }), unnumbered).number).toBe(false);
     expect(differencesFrom(kept, unnumbered).number).toBe(true);
+  });
+
+  it("NCC: so tên in với tên in, không so tên danh mục với tên thương hiệu; hai bản đã duyệt thì so NCC đã chọn", () => {
+    const supplierDiffers = (a: SlipView, b: SlipView) => differencesFrom(a, b).supplier;
+    const kept = slip(5, "recorded", { supplier: "Công ty Hòa Bình", printedSupplier: "BÃI CÁT SÔNG LAM" });
+    expect(supplierDiffers(kept, slip(9, "waiting"))).toBe(false);
+    expect(supplierDiffers(kept, slip(9, "waiting", { supplier: "Gạch Đồng Tâm Việt", printedSupplier: "Gạch Đồng Tâm Việt" }))).toBe(true);
+    // Hai lần đọc cùng một tên không giống nhau, nhưng người duyệt đã chọn cùng NCC.
+    expect(supplierDiffers(kept, slip(9, "held", { printedSupplier: "BÃI CÁT SÔNG LAN" }))).toBe(false);
+    expect(supplierDiffers(kept, slip(9, "held", { supplierId: 11 }))).toBe(true);
+    // Có bản không in tên thì so NCC của tệp.
+    expect(supplierDiffers(kept, slip(9, "waiting", { supplier: "Công ty Hòa Bình", printedSupplier: null }))).toBe(false);
+    expect(supplierDiffers(kept, slip(9, "waiting", { supplierId: 11, printedSupplier: null }))).toBe(true);
+  });
+
+  it("tên in chỉ được nêu thêm khi khác tên đang hiện", () => {
+    expect(printedNameBeside(slip(5, "recorded", { supplier: "Công ty Hòa Bình" }))).toBe("Bãi cát Sông Lam");
+    expect(printedNameBeside(slip(5, "recorded", { printedSupplier: "BÃI CÁT, SÔNG LAM" }))).toBeNull();
+    expect(printedNameBeside(slip(5, "recorded", { printedSupplier: null }))).toBeNull();
   });
 });
 

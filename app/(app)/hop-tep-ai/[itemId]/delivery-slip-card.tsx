@@ -22,7 +22,7 @@ import {
 } from "@/lib/hop-tep-ai/delivery-slip-state";
 import { CrossFileNotes } from "./delivery-cross-file-notes";
 import { ConfirmedCopyNote, HeldNote } from "./delivery-copy-notes";
-import { RecordedElsewhere } from "./delivery-duplicate-list";
+import { RecordedElsewhere, SummedRowNotes } from "./delivery-duplicate-list";
 import { DeliveryLinesHelp, DeliveryLinesTable, DoubtNotes, doubtText, SuggestedDate } from "./delivery-lines-table";
 import { DeliveryVatSection } from "./delivery-vat-section";
 
@@ -54,6 +54,8 @@ interface DeliverySlipCardProps {
   duplicateLines: ReadonlySet<number>;
   /** Các phiếu đã ghi ở tệp khác có thể là chính phiếu này. */
   elsewhere: readonly DeliveryDuplicate[];
+  /** Các dòng nhập tay đúng bằng tổng của phiếu này và các phiếu khác. */
+  summed: readonly DeliveryDuplicate[];
   /** Các phiếu ở tệp khác có thể là chính phiếu này mà `elsewhere` không nêu. */
   otherFiles: readonly CrossFileHint[];
   onEdit: (edit: (slip: SlipState) => SlipState) => void;
@@ -89,7 +91,7 @@ export function DeliverySlipCard(props: DeliverySlipCardProps) {
 }
 
 function SlipBody({
-  slip, slipCount, defaults, catalog, itemOptions, supplierOptions, projectOptions, today, duplicateLines, elsewhere, otherFiles,
+  slip, slipCount, defaults, catalog, itemOptions, supplierOptions, projectOptions, today, duplicateLines, elsewhere, summed, otherFiles,
   onEdit, onSupplier, onItem, onReloadCatalog,
 }: DeliverySlipCardProps) {
   const { read } = slip;
@@ -107,6 +109,7 @@ function SlipBody({
       {slip.heldFor && <HeldNote recorded={slip.heldFor} />}
       <RecordedElsewhere duplicates={elsewhere} manySlips={many} catalog={catalog} />
       <CrossFileNotes hints={otherFiles} />
+      <SummedRowNotes no={read.no} duplicates={summed} manySlips={many} catalog={catalog} />
       <div className="grid gap-3 text-sm sm:grid-cols-2">
         <div>
           <TargetField

@@ -135,7 +135,7 @@ export function sameSupplier(a: Comparable, b: Comparable): boolean {
 const wordsOf = (name: string): Set<string> => new Set(normalizeRecordName(name).match(/[a-z0-9]{2,}/g) ?? []);
 
 /** Cùng tên hàng, tính cả chữ viết tay bị đọc hơi khác ("Gạch ống B2 (TN)" và "Gạch ống B7 (1N)"): chung ít nhất nửa số từ. */
-function similarNames(a: string, b: string): boolean {
+export function similarNames(a: string, b: string): boolean {
   if (normalizeRecordName(a) === normalizeRecordName(b)) return true;
   const [x, y] = [wordsOf(a), wordsOf(b)];
   const shared = [...x].filter((w) => y.has(w)).length;

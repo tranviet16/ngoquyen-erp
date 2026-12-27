@@ -174,6 +174,12 @@ export function recordedElsewhere(state: ReviewState, model: LedgerFacts): Deliv
   return pageDuplicates(state, model).filter((d) => d.kind === "slip" && !listed.has(d.key));
 }
 
+/** Dòng nhập tay hoặc import đúng bằng tổng của các phiếu, trừ trường hợp server đã trả về để tick. Báo sớm như `recordedElsewhere`. */
+export function summedRows(state: ReviewState, model: LedgerFacts): DeliveryDuplicate[] {
+  const listed = new Set(state.duplicates.map((d) => d.key));
+  return pageDuplicates(state, model).filter((d) => d.kind === "sum" && !listed.has(d.key));
+}
+
 /**
  * Phiếu của ảnh có thể có cả ở tệp khác theo kết quả đọc, trừ phiếu không vào sổ và những phiếu trang đã báo bằng phép so
  * với sổ (`elsewhere`, hoặc danh sách server trả về để tick).

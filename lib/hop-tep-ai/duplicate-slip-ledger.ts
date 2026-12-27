@@ -15,6 +15,7 @@ import { isModuleReleased } from "@/lib/acl/module-availability";
 import { DELIVERY_MODULE_CLOSED, VAT_MODULE_CLOSED } from "./delivery-commit";
 import { assertSlipsWritable, deliveryTargetOf, slipLabeler } from "./delivery-commit-checks";
 import { deliveryCommitSlipSchema, type DeliveryCommitSlip } from "./delivery-commit-schema";
+import { loadSharePool } from "./delivery-cross-file";
 import { formatPlain, isoToDmy, taxCodeMismatch } from "./delivery-draft";
 import { needsTick, type DeliveryDuplicate } from "./delivery-duplicate-match";
 import type { SlipRef } from "./delivery-duplicate-groups";
@@ -23,6 +24,7 @@ import type { HeldSlip, RecordedSlip } from "./delivery-recorded-slips";
 import { slipNumberText } from "./delivery-slip-number";
 import { printedSupplierMismatches } from "./delivery-slip-set";
 import { duplicateQueriesOf, lineNoteOf, writeSlips } from "./delivery-slip-writer";
+import { waysText } from "./delivery-summed-rows";
 import { readStoredDelivery, type StoredSlip } from "./extract/delivery-extract-schema";
 import type { InboxTx } from "./handoff-tx";
 
@@ -86,7 +88,8 @@ function warningText(slip: DeliveryCommitSlip, d: DeliveryDuplicate): string {
   const name = `Phiếu ${slipNumberText(slip.slipNumber)}`;
   if (d.kind === "slip") return `${name}: tệp #${d.targetId} đã ghi phiếu ${slipNumberText(d.recorded!.slipNumber)}${on} có thể là cùng tờ.`;
   if (d.kind === "vat") return `${name}: công nợ NCC đã có dòng Thuế HĐ #${d.targetId}${on} trong cùng tháng (số hóa đơn «${d.source || "—"}»).`;
-  return `${name}: sổ đã có dòng #${d.targetId} (${d.source}) cùng vật tư, SL ${formatPlain(Number(d.qty))}${on}.`;
+  const row = `sổ đã có dòng #${d.targetId} (${d.source}) cùng vật tư, SL ${formatPlain(Number(d.qty))}${on}`;
+  return d.kind === "sum" ? `${name}: ${row}, đúng bằng ${waysText(d.ways!, false)}. Có thể phiếu đã được nhập gộp vào dòng đó.` : `${name}: ${row}.`;
 }
 
 async function supplierWarnings(tx: InboxTx, fileId: number, slip: DeliveryCommitSlip, printed: StoredSlip): Promise<RecordWarning[]> {
@@ -121,7 +124,7 @@ export async function prepareHeldSlip(tx: InboxTx, file: ReviewedFile, held: Hel
 
   const facts = await assertSlipsWritable(tx, [reviewed], { confirmedProjectId: deliveryTargetOf(row.confirmed)?.projectId ?? 0, labelled });
   const queries = duplicateQueriesOf([reviewed], stored);
-  const { copies, duplicates, statements } = await findDeliveryDuplicates(tx, { fileId: file.id, slips: queries, separate });
+  const { copies, duplicates, statements } = await findDeliveryDuplicates(tx, { fileId: file.id, slips: queries, separate, loadPool: () => loadSharePool(tx, [file.id]) });
   const copy = copies.get(reviewed.no);
   if (copy) await labelled(reviewed.no, () => { throw new Error(`còn trùng phiếu đã ghi ở tệp #${copy.fileId} — tải lại trang`); });
   const printed = stored.slips[reviewed.no - 1];

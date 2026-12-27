@@ -32,9 +32,11 @@ import {
 } from "./delivery-commit-checks";
 import type { DeliveryCommitPayload } from "./delivery-commit-schema";
 import { assertCopiesUnrecorded, assertDecisionsUnchanged, DECISIONS_CHANGED, loadFileDecisions } from "./delivery-duplicate-decisions";
+import { loadSharePool } from "./delivery-cross-file";
 import type { DeliveryDuplicate } from "./delivery-duplicate-match";
 import { findDeliveryDuplicates } from "./delivery-duplicates";
 import { deliveryHandoffOf, type HandedOffSlips, type HeldSlip } from "./delivery-recorded-slips";
+import type { SharePool } from "./delivery-summed-rows";
 import { duplicateQueriesOf, positionOf, skippedSlipOf, writeSlips } from "./delivery-slip-writer";
 import { readStoredDelivery } from "./extract/delivery-extract-schema";
 
@@ -72,7 +74,10 @@ export async function commitDeliveryItem(itemId: number, ownerId: string, payloa
   }
 
   const queries = duplicateQueriesOf(payload.slips, stored);
-  const findDuplicates = (client: typeof prisma | InboxTx) => findDeliveryDuplicates(client, { fileId: itemId, slips: queries, separate: decisions.separate });
+  // Nạp một lần và ngoài transaction: trong đó tệp này đã rời danh sách chờ, phiếu của nó không còn nối được với bản chụp ở ảnh khác.
+  let pool: Promise<SharePool> | null = null;
+  const loadPool = () => (pool ??= loadSharePool(prisma));
+  const findDuplicates = (client: typeof prisma | InboxTx) => findDeliveryDuplicates(client, { fileId: itemId, slips: queries, separate: decisions.separate, loadPool });
   const acks = new Set(payload.acks);
   const unacked = (list: DeliveryDuplicate[]) => list.some((d) => !acks.has(d.key));
   // Kiểm trước (ngoài transaction) để biết phiếu nào được giữ lại và để người duyệt thấy danh sách trùng mà không mở khung bàn giao.

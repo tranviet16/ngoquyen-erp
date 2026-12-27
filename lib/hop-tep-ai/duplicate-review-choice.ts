@@ -5,6 +5,7 @@
  * Module thuần, dùng được ở client và server.
  */
 
+import { isIsoDate } from "./delivery-draft";
 import { printedTextKey } from "./delivery-slip-set";
 import { identicalNumberParts, slipNumberParts } from "./delivery-slip-number";
 import { pairKey, type SlipRef } from "./delivery-duplicate-groups";
@@ -53,16 +54,21 @@ export function samePaperVerdict(group: GroupView, choice: GroupChoice, acks: re
 export const allDifferentVerdict = (group: GroupView, acks: readonly string[]): DecideVerdict =>
   ({ ...baseOf(group), keep: null, same: [], different: group.open.map(refOf), acks: [...acks] });
 
-const lineKey = (l: SlipView["lines"][number]) => `${l.date}|${l.qty}`;
+type ViewLine = SlipView["lines"][number];
 
-/** Với mỗi dòng của `slip`: bản kia có dòng cùng ngày cùng số lượng không (mỗi dòng khớp một lần). */
+/**
+ * Với mỗi dòng của `slip`: bản kia có dòng cùng ngày cùng số lượng không (mỗi dòng khớp một lần). Dòng mà một bên không đọc
+ * được ngày thì so theo số lượng: thiếu ngày là chỗ chưa đọc được, không phải một dòng chỉ bản này có.
+ */
 export function matchedLines(slip: SlipView, other: SlipView): boolean[] {
-  const left = other.lines.map(lineKey);
-  return slip.lines.map((l) => {
-    const at = left.indexOf(lineKey(l));
+  const left = [...other.lines];
+  const take = (l: ViewLine, sameDay: (o: ViewLine) => boolean): boolean => {
+    const at = left.findIndex((o) => Object.is(o.qty, l.qty) && sameDay(o));
     if (at >= 0) left.splice(at, 1);
     return at >= 0;
-  });
+  };
+  const exact = slip.lines.map((l) => take(l, (o) => o.date === l.date));
+  return slip.lines.map((l, i) => exact[i] || take(l, (o) => !isIsoDate(o.date) || !isIsoDate(l.date)));
 }
 
 export interface SlipDifferences {
@@ -74,14 +80,29 @@ export interface SlipDifferences {
   lines: boolean[];
 }
 
-/** Chỗ `slip` khác bản được giữ. NCC in và tên trong danh mục viết hơi khác nhau thì không tính là khác. */
+const isReviewed = (s: SlipView): boolean => s.state === "recorded" || s.state === "held";
+
+/**
+ * Hai bản đã duyệt thì so NCC đã chọn. Còn lại so tên in trên hai phiếu (viết dài ngắn khác nhau không tính là khác): tên trong
+ * sổ là tên danh mục, thường khác hẳn tên thương hiệu in trên phiếu. Có bản không in tên thì so NCC của tệp.
+ */
+function supplierDiffers(kept: SlipView, slip: SlipView): boolean {
+  const [a, b] = [printedTextKey(kept.printedSupplier ?? ""), printedTextKey(slip.printedSupplier ?? "")];
+  if (a !== "" && b !== "" && !(isReviewed(kept) && isReviewed(slip))) return !a.includes(b) && !b.includes(a);
+  return kept.supplierId !== null && slip.supplierId !== null && kept.supplierId !== slip.supplierId;
+}
+
+/** Tên NCC in trên phiếu đã duyệt, khi nó khác tên trong danh mục; null khi không có gì để nói thêm. */
+export const printedNameBeside = (s: SlipView): string | null =>
+  (s.printedSupplier !== null && printedTextKey(s.printedSupplier) !== printedTextKey(s.supplier ?? "") ? s.printedSupplier : null);
+
+/** Chỗ `slip` khác bản được giữ. */
 export function differencesFrom(kept: SlipView, slip: SlipView): SlipDifferences {
   if (kept.key === slip.key) return { number: false, date: false, supplier: false, project: false, lines: slip.lines.map(() => false) };
-  const [a, b] = [printedTextKey(kept.supplier ?? ""), printedTextKey(slip.supplier ?? "")];
   return {
     number: (kept.slipNumber !== null || slip.slipNumber !== null) && !identicalNumberParts(slipNumberParts(kept.slipNumber), slipNumberParts(slip.slipNumber)),
     date: kept.date !== slip.date,
-    supplier: a !== "" && b !== "" && !a.includes(b) && !b.includes(a),
+    supplier: supplierDiffers(kept, slip),
     project: kept.projectId !== null && slip.projectId !== null && kept.projectId !== slip.projectId,
     lines: matchedLines(slip, kept).map((m) => !m),
   };

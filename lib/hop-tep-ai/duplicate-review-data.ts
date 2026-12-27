@@ -14,6 +14,7 @@ import {
   reviewDuplicates, slipKey, type DuplicateDecision, type DuplicateGroup, type DuplicateReview, type PoolSlip, type SlipId, type SlipRef,
 } from "./delivery-duplicate-groups";
 import { loadSlipPool } from "./delivery-slip-pool";
+import { findHandRows, type HandRowView } from "./duplicate-hand-rows";
 import { groupFingerprint } from "./duplicate-review-apply";
 import { isEmptyHandoff } from "./duplicate-review-close";
 import { INBOX_TABLE } from "./handoff-tx";
@@ -29,6 +30,9 @@ export interface SlipView extends SlipRef {
   openable: boolean;
   image: boolean;
   supplier: string | null;
+  /** NCC đã duyệt, hoặc NCC mặc định của tệp khi phiếu chưa duyệt. */
+  supplierId: number | null;
+  printedSupplier: string | null;
   project: string | null;
   /** Công trình đã duyệt; null khi phiếu chưa duyệt. */
   projectId: number | null;
@@ -81,6 +85,8 @@ export interface DecisionSlip extends SlipRef {
 
 export interface DuplicateReviewModel {
   groups: GroupView[];
+  /** Dòng nhập tay hoặc import đúng bằng một phiếu, hoặc bằng tổng vài phiếu, còn chưa quyết định. */
+  handRows: HandRowView[];
   /** Mới nhất trước. */
   decisions: DecisionView[];
   /** Tệp đã ghi, mới nhất trước. */
@@ -148,6 +154,7 @@ export async function getDuplicateReview(): Promise<DuplicateReviewModel> {
     openable: s.openable, image: s.image,
     // Phiếu chưa duyệt chỉ có NCC và dự án mặc định của tệp: chữ in trên phiếu nói đúng hơn.
     supplier: (s.recorded ? null : s.printedSupplierName) ?? names.supplier.get(s.supplierId ?? 0) ?? s.printedSupplierName,
+    supplierId: s.supplierId, printedSupplier: s.printedSupplierName,
     project: (s.recorded ? null : s.printedProjectText) ?? names.project.get(s.projectId ?? 0) ?? s.printedProjectText,
     projectId: s.recorded ? s.projectId : null,
     slipNumber: numberOf(s), numberDoubted: s.recorded ? s.recorded.numberDoubted : s.numberDoubted, date: dateOf(s),
@@ -167,6 +174,7 @@ export async function getDuplicateReview(): Promise<DuplicateReviewModel> {
     return { fileId: s.fileId, no: s.no, state: s.state, slipNumber: numberOf(s), date: dateOf(s) };
   };
   return {
+    handRows: await findHandRows({ slips: pool.slips, review }),
     waitingFiles: new Set(pool.slips.filter((s) => s.state === "waiting").map((s) => s.fileId)).size,
     groups: review.groups.map((g) => ({
       key: g.key, fingerprint: groupFingerprint(g), kind: g.kind, certain: g.certain, mergeable: g.mergeable, by: g.by,

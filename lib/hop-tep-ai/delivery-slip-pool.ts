@@ -148,7 +148,8 @@ const RECENT_RECORDED_FILES = 300;
  * Lấy các tệp nào:
  *   - `all`: mọi tệp chờ duyệt và mọi tệp đã ghi (trang rà soát);
  *   - `recent`: chỉ các tệp đã ghi gần nhất, cho câu báo sớm chạy mỗi lần mở danh sách;
- *   - `decided`: chỉ các tệp có mặt trong một quyết định còn hiệu lực, cộng các tệp nêu ở `fileIds`.
+ *   - `decided`: chỉ các tệp có mặt trong một quyết định còn hiệu lực.
+ * Hai phạm vi sau lấy thêm các tệp nêu ở `fileIds`.
  * Tệp có mặt trong quyết định luôn được lấy, để quyết định đó không bị coi là hết hiệu lực.
  */
 export type PoolScope = "all" | "recent" | "decided";

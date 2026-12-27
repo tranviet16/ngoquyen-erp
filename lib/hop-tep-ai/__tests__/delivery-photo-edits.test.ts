@@ -95,7 +95,7 @@ describe("chọn vật tư một lần cho cả ảnh", () => {
   it("chỉ mất cảnh báo trùng của những phiếu thật sự đổi vật tư", () => {
     const { catalog, state } = open([{}, {}, { lines: [readLine("Đá 1x2")] }]);
     const about = (no: number): DeliveryDuplicate => ({
-      key: `row:${no}:9`, kind: "row", at: [{ no, lineIndexes: [0] }], targetId: 9, itemId: 1, qty: "4", date: DAY, projectId: 20, amount: null, source: "nhập tay", recorded: null,
+      key: `row:${no}:9`, kind: "row", at: [{ no, lineIndexes: [0] }], targetId: 9, itemId: 1, qty: "4", date: DAY, projectId: 20, amount: null, source: "nhập tay", recorded: null, ways: null,
     });
     const ticked = [1, 2, 3].map((no) => about(no).key).reduce(toggleAck, receiveDuplicates(state, [1, 2, 3].map(about)));
     expect([...pickItem(ticked, 1, 0, GRADED.id, catalog).acks]).toEqual(["row:3:9"]);
