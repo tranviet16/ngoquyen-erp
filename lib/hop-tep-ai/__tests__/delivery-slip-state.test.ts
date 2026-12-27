@@ -429,19 +429,64 @@ describe("phiếu trùng với phiếu đã ghi ở tệp khác", () => {
 
   it("dòng nhập tay gộp hai phiếu: báo sớm, thôi báo khi server đã đưa vào danh sách phải tick; bỏ qua một phiếu thì phiếu kia vẫn được báo", () => {
     const own = (no: number, slipNumber: string) => ({ fileId: null, no, slipNumber, state: "waiting" as const, qty: 4, ownNos: [no] });
-    const { model, state } = open([{}, { slipNumber: "0072" }], { comparisonRows: [ledgerRow({ qty: "8", others: [own(1, "0071"), own(2, "0072")] })] });
-    const [found, ...rest] = summedRows(state, model);
+    const { model, catalog, state } = open([{}, { slipNumber: "0072" }], { comparisonRows: [ledgerRow({ qty: "8", others: [own(1, "0071"), own(2, "0072")] })] });
+    const [found, ...rest] = summedRows(state, model, catalog);
     expect(rest).toEqual([]);
     expect(found).toMatchObject({ key: "sum:100:1.2", kind: "sum" });
     const listed = receiveDuplicates(state, [found]);
-    expect(summedRows(listed, model)).toEqual([]);
+    expect(summedRows(listed, model, catalog)).toEqual([]);
     expect(fileProblems(listed, model)).toContain("tick xác nhận từng trường hợp trùng");
     expect(fileProblems(toggleAck(listed, found.key), model)).toEqual([]);
 
     const skipped = toggleSkip(toggleAck(listed, found.key), 1);
     expect(skipped.duplicates).toEqual([]);
-    expect(summedRows(skipped, model)).toMatchObject([{ key: "sum:100:2", at: [{ no: 2 }], ways: [[{ no: 2, state: null }, { no: 1, state: "waiting" }]] }]);
-    expect(summedRows(toggleSkip(skipped, 2), model)).toEqual([]);
+    expect(summedRows(skipped, model, catalog)).toMatchObject([{ key: "sum:100:2", at: [{ no: 2 }], ways: [[{ no: 2, state: null }, { no: 1, state: "waiting" }]] }]);
+    expect(summedRows(toggleSkip(skipped, 2), model, catalog)).toEqual([]);
+  });
+
+  describe("báo sớm dòng nhập tay khi phiếu chưa điền xong", () => {
+    const trips = (name: string, date: string | null = null) => [readLine({ name, date }), readLine({ name })];
+    const keysOf = ({ state, model, catalog }: ReturnType<typeof open>) => summedRows(state, model, catalog).map((d) => d.key);
+    const row = ledgerRow({ qty: "8" });
+
+    it("chưa gán vật tư thì so theo tên in; gán vật tư khác thì thôi, gán đúng vật tư thì vẫn báo", () => {
+      const opened = open([{ lines: trips("Cát vàng hạt to") }], { comparisonRows: [row] });
+      const { state, model, catalog } = opened;
+      expect(state.slips[0].lines.map((l) => l.itemId)).toEqual([null, null]);
+      expect(summedRows(state, model, catalog)).toMatchObject([{ key: "sum:100:1", at: [{ no: 1, lineIndexes: [0, 1] }], ways: [[{ no: 1, state: null, qty: 8 }]] }]);
+      const picked = (itemId: number) => editSlip(state, 1, (s) => updateLine(updateLine(s, 0, { itemId }, catalog), 1, { itemId }, catalog));
+      expect(keysOf({ ...opened, state: picked(SAND.id) })).toEqual(["sum:100:1"]);
+      expect(keysOf({ ...opened, state: picked(BRICK.id) })).toEqual([]);
+      // Chỉ là câu báo: phép so với sổ và dữ liệu gửi đi không lấy vật tư đoán.
+      expect(ledgerMatchesOf(state, model)).toEqual([]);
+      expect(commitPayloadOf(state, model).acks).toEqual([]);
+    });
+
+    it("tên in không giống vật tư của dòng, NCC hay công trình khác: không báo", () => {
+      expect(keysOf(open([{ lines: trips("Thép cuộn") }], { comparisonRows: [row] }))).toEqual([]);
+      for (const over of [{ supplierId: S2 }, { projectId: P2 }]) {
+        expect(keysOf(open([{ lines: trips("Cát vàng hạt to") }], { comparisonRows: [{ ...row, ...over }] }))).toEqual([]);
+      }
+    });
+
+    it("ngày AI đọc chưa chắc, ở đầu phiếu hay ở dòng, vẫn được so; người duyệt chọn ngày khác thì theo ngày đó", () => {
+      const doubted = open([{ lines: trips("Cát vàng"), unsure: [{ field: "date", line: null, note: "số 3 hay 8" }] }], { comparisonRows: [row] });
+      expect(doubted.state.slips[0].date).toBe("");
+      expect(keysOf(doubted)).toEqual(["sum:100:1"]);
+      expect(keysOf({ ...doubted, state: editSlip(doubted.state, 1, (s) => changeDate(s, "2026-12-08", doubted.catalog)) })).toEqual([]);
+      const line = open([{ date: "05/12/2026", lines: trips("Cát vàng", "03/12"), unsure: [{ field: "date", line: 1, note: "số 3 hay 8" }] }], { comparisonRows: [row] });
+      expect(line.state.slips[0].lines.map((l) => l.date)).toEqual(["", ""]);
+      expect(keysOf(line)).toEqual(["sum:100:1"]);
+    });
+
+    it("phiếu một dòng bằng đúng dòng nhập tay cũng được báo, trước và sau khi gán vật tư, cho tới khi server đưa ra để tick", () => {
+      const single = [ledgerRow({ qty: "4" })];
+      expect(keysOf(open([{ lines: [readLine({ name: "Cát vàng hạt to" })] }], { comparisonRows: single }))).toEqual(["sum:100:1"]);
+      const filled = open([{}, { slipNumber: "0072" }], { comparisonRows: single });
+      expect(keysOf(filled)).toEqual(["sum:100:1.2"]);
+      const listed = receiveDuplicates(filled.state, [{ ...duplicate("row:1:100", "row", 1), targetId: 100 }]);
+      expect(summedRows(listed, filled.model, filled.catalog).flatMap((d) => d.at.map((a) => a.no))).toEqual([2]);
+    });
   });
 
   it("chủ đã xác nhận là bản thừa: phiếu bỏ sẵn và không bật lại được; mọi phiếu đều vậy thì chỉ còn việc đóng tệp", () => {

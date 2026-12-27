@@ -178,10 +178,11 @@ describe("trang duyệt phiếu giao hàng", () => {
     const row = { id: 100, supplierId: 10, projectId: 20, date: "2026-12-03", itemId: 1, qty: "8", source: "nhập tay", recorded: null };
     const html = render(modelOf([slip(), slip({ slipNumber: "0072" }), slip({ slipNumber: "0073", lines: [] })], { comparisonRows: [row] }));
     const text = textOf(html);
-    expect(text.match(/Phiếu này có thể đã nhập gộp vào sổ/g)).toHaveLength(2);
+    expect(text.match(/Phiếu này có thể đã nhập tay vào sổ/g)).toHaveLength(2);
+    expect(text).not.toContain("tạm so theo tên in");
     expect(text).toContain("Phiếu ngày #100 (nhập tay) ngày 03/12/2026: Cát vàng, HT-1, SL 8, đúng bằng phiếu 1 số 0071 (4) + phiếu 2 số 0072 (4).");
     expect(text).toContain("bấm «Bỏ qua phiếu này»");
-    expect(text.match(/Có thể đã nhập gộp vào sổ · Đủ/g)).toHaveLength(2);
+    expect(text.match(/Có thể đã nhập tay vào sổ · Đủ/g)).toHaveLength(2);
     expect(text).not.toContain("Có thể trùng — tick");
     // Hai phiếu 4 và một phiếu hai chuyến 4 đều có thể là dòng 8: thẻ nào chỉ nêu cách cộng có phiếu của thẻ đó.
     const several = textOf(render(modelOf([slip(), slip({ slipNumber: "0072" }), slip({ slipNumber: "0073", lines: [...slip().lines, ...slip().lines] })], { comparisonRows: [row] })));
@@ -191,6 +192,21 @@ describe("trang duyệt phiếu giao hàng", () => {
     const single = textOf(render(modelOf([slip({ lines: [...slip().lines, ...slip().lines] })], { comparisonRows: [row] })));
     expect(single).toContain("đúng bằng phiếu này (8).");
     expect(single).toContain("Nếu dòng đó đã gồm phiếu này, không ghi phiếu này;");
+  });
+
+  it("phiếu chưa gán vật tư, ngày còn nghi ngờ: thẻ vẫn báo dòng nhập tay và nói đang so theo chữ AI đọc", () => {
+    const row = { id: 100, supplierId: 10, projectId: 20, date: "2026-12-03", itemId: 1, qty: "8", source: "nhập tay", recorded: null };
+    const [line] = slip().lines;
+    const unfilled = slip({ lines: [{ ...line, name: "Cát vàng hạt to" }, { ...line, name: "Cát vàng hạt to" }], unsure: [{ field: "date", line: null, note: "số 3 hay 8" }] });
+    const skippedElsewhere: CrossFileHint = {
+      no: 1, state: "skipped", by: "number", fileId: 9, filename: "anh-kia.jpg", openable: true, otherNo: null, slipNumber: "0071", date: "2026-12-03", readDate: null, ledger: null,
+    };
+    const text = textOf(render(modelOf([unfilled, slip({ slipNumber: "0072", lines: [{ ...line, qty: "5" }] })], { comparisonRows: [row], crossFileHints: [skippedElsewhere] })));
+    expect(text).toContain("đúng bằng phiếu 1 số 0071 (8).");
+    expect(text).toContain("tạm so theo tên in và ngày AI đọc");
+    // Bản ở tệp kia đã bị bỏ qua: dải tóm tắt nêu dòng nhập tay, thẻ thì nêu cả hai.
+    expect(text).toContain("Có thể đã nhập tay vào sổ · Thiếu ngày");
+    expect(text).toContain("Phiếu này có thể có cả ở tệp khác");
   });
 
   it("NCC mặc định đã bị xóa: trang vẫn mở, ô NCC trống để chọn lại", () => {

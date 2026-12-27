@@ -60,16 +60,20 @@ export function RecordedElsewhere({ duplicates, manySlips, catalog }: {
   );
 }
 
-/** Báo ngay khi mở trang: sổ có dòng nhập tay đúng bằng tổng của phiếu `no` và các phiếu khác. Chỉ nêu các cách cộng có phiếu đó. */
-export function SummedRowNotes({ no, duplicates, manySlips, catalog }: {
-  no: number; duplicates: readonly DeliveryDuplicate[]; manySlips: boolean; catalog: ReviewCatalog;
+/**
+ * Báo ngay khi mở trang: sổ có dòng nhập tay đúng bằng phiếu `no`, hoặc bằng tổng của nó và các phiếu khác. Chỉ nêu các cách
+ * cộng có phiếu đó. `unfilled`: phiếu còn ô vật tư hoặc ngày để trống, nên phép so còn dựa vào chữ AI đọc.
+ */
+export function SummedRowNotes({ no, duplicates, manySlips, catalog, unfilled }: {
+  no: number; duplicates: readonly DeliveryDuplicate[]; manySlips: boolean; catalog: ReviewCatalog; unfilled: boolean;
 }) {
   if (duplicates.length === 0) return null;
   const withThis = (d: DeliveryDuplicate) => ({ ...d, ways: d.ways!.filter((way) => way.some((p) => p.state === null && p.no === no)) });
   return (
     <div role="note" className="space-y-1 rounded-md border border-amber-300 p-3 text-sm">
-      <p className="font-medium">Phiếu này có thể đã nhập gộp vào sổ</p>
+      <p className="font-medium">Phiếu này có thể đã nhập tay vào sổ</p>
       {duplicates.map((d) => <p key={d.key}>{summedText(withThis(d), manySlips, catalog)}</p>)}
+      {unfilled && <p className="text-xs text-muted-foreground">Phiếu còn ô vật tư hoặc ngày để trống nên tạm so theo tên in và ngày AI đọc; điền xong sẽ so lại theo ô đã điền.</p>}
       <p className="text-xs text-muted-foreground">
         Nếu dòng đó đã gồm phiếu này, {manySlips ? "bấm «Bỏ qua phiếu này»" : "không ghi phiếu này"}; nếu là lần giao khác thì cứ duyệt tiếp, lúc ghi sẽ phải tick xác nhận.
       </p>
