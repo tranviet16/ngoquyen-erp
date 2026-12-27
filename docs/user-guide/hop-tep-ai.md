@@ -182,11 +182,12 @@ Bấm **Ghi … dòng vào sổ phiếu ngày** (nhiều phiếu thì nút ghi r
 - **Bảng kê công nợ:** bảng kê mang số riêng của nó, nên được so với các phiếu đã ghi theo ngày, vật tư và số lượng. Hệ thống coi một tờ là bảng kê khi nó có dòng ở nhiều ngày, hoặc liệt kê trọn ít nhất hai phiếu khác. **Chỗ hệ thống không báo được:** bảng kê của một ngày được ghi trước, các phiếu lẻ của nó tới sau, mỗi phiếu ở một ảnh. Gặp bảng kê một ngày thì giữ lại, so tay với các phiếu lẻ tới sau.
 - **Hai phiếu trong cùng ảnh** có thể là một: cùng số, hoặc phiếu này nằm trọn trong phiếu kia (hai liên của một phiếu, bảng kê và phiếu lẻ của nó). Đúng vậy thì bỏ qua một phiếu.
 - **Dòng nhập tay hoặc import** cùng NCC, công trình, **ngày của dòng**, vật tư và số lượng. Nếu là cùng lần giao đã nhập, bấm **Bỏ** dòng đó; chỉ tick khi chắc chắn là lần giao khác.
+- **Dòng nhập tay hoặc import gộp nhiều phiếu:** dòng có số lượng **đúng bằng tổng** của một phiếu nhiều chuyến, hoặc của vài phiếu cùng NCC, công trình, ngày và vật tư. Phiếu góp vào tổng có thể nằm ở ảnh khác, kể cả ảnh chưa duyệt hay phiếu đã bỏ qua; câu báo nêu từng cách cộng. Thẻ phiếu báo ngay khi mở trang. Dòng đó đã gồm phiếu nào thì bỏ qua phiếu đó; chỉ tick khi chắc chắn là lần giao khác. Hai phiếu khác nhau cũng có thể tình cờ cộng đúng bằng một dòng, nên phần mềm chỉ báo, không tự bỏ phiếu.
 - **Thuế GTGT:** công nợ đã có dòng **Thuế HĐ** của cùng NCC, công trình, trong **cùng tháng** với ngày của chứng từ (có thể thuế này đã được nhập tay); hoặc hai phiếu trong ảnh cùng ghi thuế cho một NCC với cùng số hóa đơn, hay ở cùng công trình và cùng tháng. Nếu là cùng khoản thuế, bỏ tick ghi thuế.
 
 Có trường hợp trùng thì **không ghi gì** và hiện danh sách; tick xác nhận **từng** trường hợp rồi bấm ghi lại. Sửa một phiếu sau khi đã hiện danh sách thì chỉ phiếu đó phải kiểm lại, và chỉ khi sửa thứ dùng để so trùng (NCC, công trình, ngày, số phiếu, vật tư, số lượng, số hóa đơn); dấu tick của các phiếu khác giữ nguyên.
 
-**Sổ đã có — để so sánh:** dòng trong sổ cùng NCC, ngày và vật tư nhưng khác số lượng hoặc khác công trình được hiện để bạn nhìn, không phải tick. Ví dụ "sổ: 1 dòng, tổng 12 · ảnh này: 4 + 4 + 4 = 12" thường là đã có người nhập gộp cả ngày: khi đó bỏ các dòng của ảnh. Phiếu đã ghi mang số khác hẳn không được tính vào mục này.
+**Sổ đã có — để so sánh:** dòng trong sổ cùng NCC, ngày và vật tư nhưng khác số lượng hoặc khác công trình được hiện để bạn nhìn, không phải tick. Ví dụ "sổ: 1 dòng, tổng 12 · ảnh này: 4 + 4 = 8": có thể người nhập đã gộp cả ngày mà ảnh này mới có hai chuyến, nên xem lại trước khi ghi. Phiếu đã ghi mang số khác hẳn không được tính vào mục này.
 
 Mất mạng lúc bấm ghi thì trang báo **"Chưa nhận được kết quả, bản sửa còn nguyên — bấm ghi lại"**. Bấm lại là an toàn: tệp đã ghi rồi thì hệ thống không ghi lần thứ hai. Nếu trang báo **ứng dụng vừa được cập nhật** thì bấm lại không được: tải lại trang rồi duyệt lại tệp đó.
 
@@ -196,7 +197,7 @@ Cả tệp được ghi trong một lần: kỳ của cặp NCC × công trình 
 
 ### Rà soát trùng
 
-Nhập hết một đợt ảnh rồi mở **Rà soát trùng**. Mỗi thẻ là một tờ phiếu có thể đã chụp nhiều lần, ghi rõ: chụp mấy lần, ở những tệp nào, chỗ nào trong ảnh, mỗi bản đang ở đâu (đã ghi sổ, giữ lại, chờ duyệt) và vì sao nghi. Bấm **So ảnh** để xem các ảnh cạnh nhau; chỗ tô vàng là chỗ khác bản được giữ. Còn ảnh chưa duyệt thì đầu trang nhắc: ghi xong hết thì danh sách mới đủ.
+Nhập hết một đợt ảnh rồi mở **Rà soát trùng**. Mỗi thẻ là một tờ phiếu có thể đã chụp nhiều lần, ghi rõ: chụp mấy lần, ở những tệp nào, chỗ nào trong ảnh, mỗi bản đang ở đâu (đã ghi sổ, giữ lại, chờ duyệt) và vì sao nghi. Bấm **So ảnh** để xem các ảnh cạnh nhau; chỗ tô vàng là chỗ khác bản được giữ. Tên NCC trong sổ khác tên in trên phiếu thì thẻ ghi cả hai, và chỉ tô vàng khi tên in trên hai phiếu khác nhau. Còn ảnh chưa duyệt thì đầu trang nhắc: ghi xong hết thì danh sách mới đủ.
 
 - **Chắc chắn trùng:** cùng NCC, số phiếu, ngày và số lượng từng dòng, và không phải gỡ gì khỏi sổ. Các tờ được chọn sẵn; bấm **Xác nhận … tờ đã chọn** một lần cho tất cả. Bỏ dấu tờ nào muốn xem riêng.
 - **Cần xem:** số không rõ, có chỗ đọc khác nhau, bản giữ lại có thứ mà bản trong sổ không có (đơn giá, thuế, công trình khác), hoặc phiếu **đã vào sổ hai lần**. Xét từng thẻ: chọn **Giữ bản này**, đánh dấu **Là phiếu khác** nếu trong thẻ có bản không thuộc tờ đó, đọc phần mềm sẽ làm gì, rồi bấm:
@@ -208,7 +209,7 @@ Nhập hết một đợt ảnh rồi mở **Rà soát trùng**. Mỗi thẻ là
   - Mỗi dòng của bảng kê chỉ tính cho **một** phiếu lẻ. Hai chuyến cùng khối lượng trong một ngày thì bảng kê phải có đủ hai dòng trong sổ; chỉ có một dòng thì phiếu lẻ thứ hai vẫn phải được ghi.
   - Phiếu giống một phiếu lẻ đã tính vào bảng kê thì thẻ đặt nó cạnh phiếu lẻ đó và hỏi có phải bản chụp lại không.
   - Phiếu lẻ có đơn giá mà bảng kê còn dòng chưa có giá thì thẻ nhắc trước khi gỡ, vì gỡ phiếu lẻ có thể làm thiếu công nợ.
-- **Dòng nhập tay hoặc import** không bao giờ bị gỡ từ trang này; chúng được báo lúc ghi như ở mục trên.
+- **Có thể đã nhập tay vào sổ:** liệt kê các dòng nhập tay hoặc import đúng bằng một phiếu, hoặc bằng tổng vài phiếu, mà trong đó còn phiếu chờ duyệt hoặc đang giữ lại. Mỗi mục nêu từng cách cộng, kèm link tới trang phiếu ngày và các tệp. So với ảnh: cùng lần giao thì bỏ qua phiếu đó khi duyệt tệp; lần giao khác thì duyệt như thường. Mục này chỉ để xem và không tính vào số ở link **Rà soát trùng**. Dòng nhập tay hoặc import không bao giờ bị gỡ từ trang này.
 - **Đã xử lý:** cuối trang liệt kê mọi quyết định. Bấm nhầm thì bấm **Xét lại**, các phiếu quay về danh sách. Phiếu đã bỏ qua trong một tệp đã ghi hoặc đã bỏ thì không xét lại được: nếu là phiếu khác thì nhập tay ở trang phiếu ngày của NCC. Bản trong sổ bị xóa sau đó thì quyết định được nêu là "không còn bản nào trong sổ" để bạn xét lại. **Đọc lại** một tệp thì các quyết định về tệp đó hết hiệu lực.
 
 ### Đánh dấu ảnh đã kiểm tra và duyệt
