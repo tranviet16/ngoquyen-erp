@@ -71,7 +71,7 @@ export function PhotoChecklist({ photos }: { photos: readonly PhotoCheck[] }) {
 function PhotoRow({ photo, children }: { photo: PhotoCheck; children: React.ReactNode }) {
   return (
     <li className="flex flex-wrap items-start justify-between gap-3 p-3 text-sm">
-      <div className="min-w-0">
+      <div className="min-w-0 break-words">
         <p>
           <Link href={`/hop-tep-ai/${photo.fileId}`} className="font-medium hover:underline">{photo.filename}</Link>
           <span className="text-muted-foreground"> · #{photo.fileId} · {photo.recorded}/{photo.slipCount} phiếu trong sổ</span>

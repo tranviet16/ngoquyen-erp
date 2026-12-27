@@ -37,7 +37,7 @@ export function CrossFileNotes({ hints }: { hints: readonly CrossFileHint[] }) {
       <p className="font-medium">Phiếu này có thể có cả ở tệp khác</p>
       {hints.map((h) => (
         <p key={`${h.fileId}:${h.otherNo}`} className="flex flex-wrap items-baseline gap-x-3">
-          <span>{hintText(h)}</span>
+          <span className="min-w-0 break-words">{hintText(h)}</span>
           {h.openable && <OtherFileLink fileId={h.fileId} />}
         </p>
       ))}

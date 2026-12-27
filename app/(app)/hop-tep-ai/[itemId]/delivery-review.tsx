@@ -26,7 +26,7 @@ import { needsTick } from "@/lib/hop-tep-ai/delivery-duplicate-match";
 import { DUPLICATE_REVIEW_PATH } from "@/lib/hop-tep-ai/inbox-types";
 import { followerCount, pickItem, switchSupplier } from "@/lib/hop-tep-ai/delivery-photo-edits";
 import {
-  commitPayloadOf, heldBack, ledgerComparisons, ledgerMatchesOf, onlyConfirmedCopies, openTasks, orFailure, otherFileHints, recordedElsewhere, supplierMismatchesOf, targetsWarningOf, unpricedLineCount,
+  commitPayloadOf, heldBack, ledgerComparisons, ledgerMatchesOf, onlyConfirmedCopies, openTasks, orFailure, otherFileHints, recordedElsewhere, summedRows, supplierMismatchesOf, targetsWarningOf, unpricedLineCount,
   withHolds, written, writtenLineCount,
 } from "@/lib/hop-tep-ai/delivery-review-submit";
 import {
@@ -66,6 +66,7 @@ export function DeliveryReview({ model: opened }: { model: DeliveryReviewModel }
   // Báo sớm từ dữ liệu trang; server kiểm lại lúc ghi và khi đó mới phải tick.
   const elsewhere = recordedElsewhere(state, model);
   const otherFiles = otherFileHints(state, model.crossFileHints, elsewhere);
+  const summed = summedRows(state, model);
   const mustTick = state.duplicates.filter(needsTick);
   const comparisons = ledgerComparisons(state, ledgerMatchesOf(state, model));
   const duplicateLinesOf = (no: number) =>
@@ -133,7 +134,7 @@ export function DeliveryReview({ model: opened }: { model: DeliveryReviewModel }
       {model.set.warnings.length > 0 && (
         <ul className="list-disc space-y-0.5 pl-5 text-sm text-amber-800 dark:text-amber-300">{model.set.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
       )}
-      {many && <SlipSummary state={state} catalog={catalog} recordedNos={new Set(elsewhere.map((d) => d.at[0].no))} otherFiles={otherFiles} />}
+      {many && <SlipSummary state={state} catalog={catalog} recordedNos={new Set(elsewhere.map((d) => d.at[0].no))} otherFiles={otherFiles} summedNos={new Set(summed.flatMap((d) => d.at.map((a) => a.no)))} />}
       {targetsWarning && (
         <WarningCheckbox
           checked={state.targetsAck === targetsWarning}
@@ -155,7 +156,7 @@ export function DeliveryReview({ model: opened }: { model: DeliveryReviewModel }
           key={slip.read.no} itemId={model.itemId} slip={slip} slipCount={slipCount} defaults={model.defaults} catalog={catalog}
           itemOptions={options.items} supplierOptions={options.suppliers} projectOptions={options.projects} today={today}
           duplicateLines={duplicateLinesOf(slip.read.no)} elsewhere={elsewhere.filter((d) => d.at[0].no === slip.read.no)}
-          otherFiles={otherFiles.filter((h) => h.no === slip.read.no)}
+          otherFiles={otherFiles.filter((h) => h.no === slip.read.no)} summed={summed.filter((d) => d.at.some((a) => a.no === slip.read.no))}
           onEdit={(edit) => setState((s) => editSlip(s, slip.read.no, edit))}
           onSupplier={(id) => setState((s) => switchSupplier(s, [slip.read.no], id, catalog))}
           onItem={(index, id) => pick(slip.read.no, index, id)}

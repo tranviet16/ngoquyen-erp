@@ -195,6 +195,21 @@ describe("Hộp tệp AI — rà soát trùng (integration)", () => {
       expect(await groups()).toEqual([]);
     });
 
+    it("dòng nhập tay bằng phiếu giữ lại cộng một phiếu ở ảnh khác: nêu cách cộng để tick rồi mới ghi", async () => {
+      await recorded();
+      const b = await read({});
+      await commit(b, [slip(1)]);
+      const other = await read({ slipNumber: "0072", lines: [printedSand(5)] });
+      const row = await createDelivery({ supplierId: w.s1, projectId: w.p1, date: DAY, itemId: c.sand, qty: 9, unit: "m3" });
+      const res = await separate(await onlyGroup());
+      if (!res.ok) throw new Error(res.message);
+      expect(res.unrecorded[0].warnings).toEqual([{
+        key: `${b}|sum:${row.id}:1`,
+        text: `Phiếu số 0071: sổ đã có dòng #${row.id} (nhập tay) cùng vật tư, SL 9 ngày 03/12/2026, đúng bằng phiếu này (4) + phiếu 1 số 0072 của tệp #${other}, đang chờ duyệt (5). Có thể phiếu đã được nhập gộp vào dòng đó.`,
+      }]);
+      expect(await separate(await onlyGroup(), res.unrecorded[0].warnings.map((x) => x.key))).toMatchObject({ ok: true, recorded: [{ fileId: b, no: 1 }] });
+    });
+
     it("bản gốc bị xóa khỏi sổ sau khi đã xác nhận: phiếu giữ lại hiện lại để ghi, hoặc bỏ hẳn", async () => {
       const a = await recorded();
       const b = await read({});
@@ -209,6 +224,34 @@ describe("Hộp tệp AI — rà soát trùng (integration)", () => {
       expect(await decideDuplicateGroup(skip)).toMatchObject({ ok: true, recorded: [] });
       expect(await handoffOf(b)).toMatchObject({ slips: [], held: [], skipped: [{ no: 1, slipNumber: "0071" }] });
       expect(await groups()).toEqual([]);
+    });
+  });
+
+  describe("dòng nhập tay có thể đã gồm phiếu chưa duyệt", () => {
+    const hand = (qty: number, over: Record<string, unknown> = {}) => createDelivery({ supplierId: w.s1, projectId: w.p1, date: DAY, itemId: c.sand, qty, unit: "m3", ...over });
+    const handRows = async () => (await getDuplicateReview()).handRows;
+
+    it("nêu dòng bằng đúng một phiếu và dòng bằng tổng các phiếu ở hai ảnh; dòng của phiếu đã ghi hay ở công trình khác thì không", async () => {
+      const a = await read({ lines: [printedSand(4), printedSand(4)] });
+      const b = await read({ slipNumber: "0072", lines: [printedSand(5)] });
+      await recorded(8, { slipNumber: "0099" });
+      const [exact, sum] = [await hand(5), await hand(13)];
+      await hand(13, { projectId: w.p2 });
+      await hand(99);
+      const found = await handRows();
+      expect(found.map((r) => [r.id, r.qty, r.files])).toEqual([[exact.id, 5, [b]], [sum.id, 13, expect.arrayContaining([a, b])]]);
+      expect(found[0]).toMatchObject({ date: DAY, item: "Cát vàng", unit: "m3", source: "nhập tay", supplierId: w.s1, projectId: w.p1, ways: [[{ fileId: b, no: 1, state: "waiting", qty: 5 }]] });
+      expect(found[1].ways).toContainEqual([expect.objectContaining({ fileId: a, qty: 8 }), expect.objectContaining({ fileId: b, qty: 5 })]);
+    });
+
+    it("phiếu đã quyết định hết thì dòng không còn hiện; còn một phiếu chờ thì vẫn hiện, kể cả khi phiếu kia đã bỏ qua", async () => {
+      const row = await hand(8);
+      const a = await read({}, { slipNumber: "0098", lines: [printedSand(30)] });
+      const b = await read({ slipNumber: "0072" }, { slipNumber: "0099", lines: [printedSand(31)] });
+      await commit(a, [slip(2, { slipNumber: "0098", ...sand(30) })], { skipped: [1], acks: [`near:2:${row.id}`] });
+      expect((await handRows()).map((r) => r.ways)).toEqual([[[expect.objectContaining({ fileId: b, state: "waiting" }), expect.objectContaining({ fileId: a, state: "skipped" })]]]);
+      await commit(b, [slip(2, { slipNumber: "0099", ...sand(31) })], { skipped: [1], acks: [`near:2:${row.id}`] });
+      expect(await handRows()).toEqual([]);
     });
   });
 

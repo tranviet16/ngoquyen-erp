@@ -2,7 +2,8 @@
 
 /**
  * Hai danh sách của trang duyệt phiếu giao hàng khi sổ (hoặc chính ảnh này) có thể đã có phiếu:
- *   - "Có thể trùng": từng trường hợp phải tick trước khi ghi (câu báo sớm trên thẻ phiếu, `RecordedElsewhere`, thì không);
+ *   - "Có thể trùng": từng trường hợp phải tick trước khi ghi (câu báo sớm trên thẻ phiếu, `RecordedElsewhere` và
+ *     `SummedRowNotes`, thì không);
  *   - "Sổ đã có — để so sánh": sổ có dòng cùng NCC, ngày, vật tư nhưng khác số lượng hay công trình; chỉ để nhìn.
  */
 
@@ -10,6 +11,7 @@ import type { DeliveryDuplicate } from "@/lib/hop-tep-ai/delivery-duplicate-matc
 import { formatPlain, isoToDmy } from "@/lib/hop-tep-ai/delivery-draft";
 import type { LedgerComparison } from "@/lib/hop-tep-ai/delivery-review-submit";
 import type { ReviewCatalog } from "@/lib/hop-tep-ai/delivery-slip-state";
+import { waysText } from "@/lib/hop-tep-ai/delivery-summed-rows";
 
 const itemName = (id: number | null, catalog: ReviewCatalog) => (id !== null ? catalog.items.get(id)?.name ?? `vật tư #${id}` : "—");
 /** Công trình đã đóng không có trong danh sách chọn, nên có thể chỉ còn số. */
@@ -25,9 +27,9 @@ export function DeliveryDuplicateList({ duplicates, acks, manySlips, catalog, on
       <legend className="px-1 font-medium">Có thể trùng — tick xác nhận từng trường hợp</legend>
       {duplicates.map((d) => (
         <div key={d.key} className="flex items-start gap-3">
-          <label className="flex items-start gap-2">
+          <label className="flex min-w-0 items-start gap-2">
             <input type="checkbox" className="mt-0.5" checked={acks.has(d.key)} onChange={() => onToggle(d.key)} />
-            <span>{duplicateText(d, manySlips, catalog)}</span>
+            <span className="min-w-0 break-words">{duplicateText(d, manySlips, catalog)}</span>
           </label>
           {d.kind === "slip" && <OtherFileLink fileId={d.targetId} />}
         </div>
@@ -49,7 +51,7 @@ export function RecordedElsewhere({ duplicates, manySlips, catalog }: {
     <div role="note" className="space-y-1 rounded-md border border-amber-300 p-3 text-sm">
       <p className="font-medium">Phiếu này có thể đã ghi ở tệp khác</p>
       {duplicates.map((d) => (
-        <p key={d.key} className="flex flex-wrap items-baseline gap-x-3"><span>{recordedText(d, catalog)}</span><OtherFileLink fileId={d.targetId} /></p>
+        <p key={d.key} className="flex flex-wrap items-baseline gap-x-3"><span className="min-w-0 break-words">{recordedText(d, catalog)}</span><OtherFileLink fileId={d.targetId} /></p>
       ))}
       <p className="text-xs text-muted-foreground">
         Mở tệp kia để so. Nếu là cùng tờ phiếu, {manySlips ? "bấm «Bỏ qua phiếu này»" : "không ghi phiếu này"}; nếu là phiếu khác thì cứ duyệt tiếp, lúc ghi sẽ phải tick xác nhận.
@@ -57,6 +59,28 @@ export function RecordedElsewhere({ duplicates, manySlips, catalog }: {
     </div>
   );
 }
+
+/** Báo ngay khi mở trang: sổ có dòng nhập tay đúng bằng tổng của phiếu `no` và các phiếu khác. Chỉ nêu các cách cộng có phiếu đó. */
+export function SummedRowNotes({ no, duplicates, manySlips, catalog }: {
+  no: number; duplicates: readonly DeliveryDuplicate[]; manySlips: boolean; catalog: ReviewCatalog;
+}) {
+  if (duplicates.length === 0) return null;
+  const withThis = (d: DeliveryDuplicate) => ({ ...d, ways: d.ways!.filter((way) => way.some((p) => p.state === null && p.no === no)) });
+  return (
+    <div role="note" className="space-y-1 rounded-md border border-amber-300 p-3 text-sm">
+      <p className="font-medium">Phiếu này có thể đã nhập gộp vào sổ</p>
+      {duplicates.map((d) => <p key={d.key}>{summedText(withThis(d), manySlips, catalog)}</p>)}
+      <p className="text-xs text-muted-foreground">
+        Nếu dòng đó đã gồm phiếu này, {manySlips ? "bấm «Bỏ qua phiếu này»" : "không ghi phiếu này"}; nếu là lần giao khác thì cứ duyệt tiếp, lúc ghi sẽ phải tick xác nhận.
+      </p>
+    </div>
+  );
+}
+
+/** Dòng sổ nào, và những phiếu nào cộng lại đúng bằng nó. */
+const summedText = (d: DeliveryDuplicate, manySlips: boolean, catalog: ReviewCatalog): string =>
+  `Phiếu ngày #${d.targetId} (${d.source})${d.date ? ` ngày ${isoToDmy(d.date)}` : ""}: ${itemName(d.itemId, catalog)}, ${projectName(d.projectId, catalog)}, `
+    + `SL ${formatPlain(Number(d.qty))}, đúng bằng ${waysText(d.ways!, manySlips)}.`;
 
 const lineNumbers = (indexes: readonly number[]) => indexes.map((i) => i + 1).join(", ");
 
@@ -85,6 +109,11 @@ export function duplicateText(d: DeliveryDuplicate, manySlips: boolean, catalog:
   }
   if (d.kind === "slip") {
     return `${which}${recordedText(d, catalog)} Nếu là cùng tờ phiếu, ${orSkip}; chỉ tick khi chắc chắn là phiếu khác.`;
+  }
+  if (d.kind === "sum") {
+    const several = d.at.length > 1;
+    return `${several ? `Phiếu ${d.at.map((a) => a.no).join(", ")}: ` : which}${summedText(d, manySlips, catalog)} `
+      + `${several ? "Dòng đó đã gồm phiếu nào thì bỏ qua phiếu đó" : `Nếu dòng đó đã gồm phiếu này, ${orSkip}`}; chỉ tick khi chắc chắn là lần giao khác.`;
   }
   if (d.kind === "vat") {
     const amount = d.amount !== null ? `, ${formatPlain(Number(d.amount))} đ` : "";

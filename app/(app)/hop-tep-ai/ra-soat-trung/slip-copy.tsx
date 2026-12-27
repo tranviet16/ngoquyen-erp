@@ -8,7 +8,7 @@ import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import { formatPlain, isoToDmy } from "@/lib/hop-tep-ai/delivery-draft";
 import type { OtherSlipState } from "@/lib/hop-tep-ai/delivery-cross-file-match";
 import { slipNumberText } from "@/lib/hop-tep-ai/delivery-slip-number";
-import type { SlipDifferences } from "@/lib/hop-tep-ai/duplicate-review-choice";
+import { printedNameBeside, type SlipDifferences } from "@/lib/hop-tep-ai/duplicate-review-choice";
 import type { SlipView } from "@/lib/hop-tep-ai/duplicate-review-data";
 
 export const STATE_LABEL: Record<OtherSlipState, string> = { recorded: "Đã ghi sổ", held: "Giữ lại, chưa ghi", waiting: "Chờ duyệt", skipped: "Đã bỏ qua" };
@@ -28,6 +28,7 @@ function Fact({ label, different, children }: { label: string; different: boolea
 }
 
 export function SlipCopy({ slip, differences, children }: { slip: SlipView; differences: SlipDifferences; children?: ReactNode }) {
+  const printedSupplier = printedNameBeside(slip);
   return (
     <div className="min-w-0 space-y-2 rounded-md border p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -44,7 +45,9 @@ export function SlipCopy({ slip, differences, children }: { slip: SlipView; diff
       <dl className="space-y-0.5">
         <Fact label="Số phiếu" different={differences.number}>{slip.slipNumber ?? "không có số"}{slip.numberDoubted && " (AI đọc chưa chắc)"}</Fact>
         <Fact label="Ngày" different={differences.date}>{dateText(slip.date)}</Fact>
-        <Fact label="NCC" different={differences.supplier}>{slip.supplier ?? "—"}</Fact>
+        <Fact label="NCC" different={differences.supplier}>
+          {slip.supplier ?? "—"}{printedSupplier && <span className="text-muted-foreground"> (in trên phiếu: {printedSupplier})</span>}
+        </Fact>
         <Fact label="Công trình" different={differences.project}>{slip.project ?? "—"}</Fact>
       </dl>
       <ul className="space-y-0.5 border-t pt-2" aria-label={`Các dòng của phiếu ${slipNumberText(slip.slipNumber)}`}>

@@ -20,7 +20,7 @@ export function HeldNote({ recorded }: { recorded: RecordedSlipRef }) {
     <div role="note" className="space-y-1 rounded-md border border-amber-300 p-3 text-sm">
       <p className="font-medium">Phiếu này trùng phiếu đã ghi nên sẽ được giữ lại, không vào sổ</p>
       <p className="flex flex-wrap items-baseline gap-x-3">
-        <span>
+        <span className="min-w-0 break-words">
           Tệp #{recorded.fileId} («{recorded.filename}») đã ghi phiếu {slipNumberText(recorded.slipNumber)} ngày {isoToDmy(recorded.date)}: cùng
           số phiếu, cùng ngày và số lượng từng dòng.
         </span>
@@ -36,7 +36,7 @@ export function HeldNote({ recorded }: { recorded: RecordedSlipRef }) {
 export function ConfirmedCopyNote({ copy }: { copy: ConfirmedCopy }) {
   return (
     <p role="note" className="flex flex-wrap items-baseline gap-x-3 text-sm text-muted-foreground">
-      <span>
+      <span className="min-w-0 break-words">
         Đã xác nhận là bản chụp lại của phiếu{copy.otherNo !== null && ` ${copy.otherNo}`} ở tệp #{copy.fileId} («{copy.filename}») nên không ghi
         từ tệp này. Muốn xét lại thì mở <ReviewLink />.
       </span>

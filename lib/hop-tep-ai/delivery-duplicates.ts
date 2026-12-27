@@ -14,6 +14,7 @@ import {
 import { certainRecordedCopies } from "./delivery-certain-copy";
 import { recordedSlipsOf } from "./delivery-recorded-slips";
 import { compareSlipNumbers } from "./delivery-slip-number";
+import { otherSharesAt, type SharePool } from "./delivery-summed-rows";
 import type { InboxTx } from "./handoff-tx";
 
 /** Tiền tố ghi chú của dòng nghiệp vụ đến từ hộp tệp (truy ngược về mục qua `#id`). */
@@ -91,6 +92,25 @@ export async function loadLedgerRows(client: DuplicateClient, q: LedgerRowsQuery
   }));
 }
 
+/**
+ * Kèm vào mỗi dòng nhập tay hoặc import các tờ phiếu khác ở đúng chỗ của nó (`LedgerRowForMatch.others`), để nhận ra dòng gộp
+ * nhiều phiếu nằm ở nhiều ảnh.
+ */
+export async function withOtherShares(
+  client: Pick<InboxTx, "item">, rows: readonly LedgerRowForMatch[], pool: SharePool, fileId: number,
+): Promise<LedgerRowForMatch[]> {
+  const itemIds = [...new Set(rows.flatMap((r) => (r.recorded === null ? [r.itemId] : [])))];
+  if (itemIds.length === 0) return [...rows];
+  const items = await client.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, name: true } });
+  const nameOf = new Map(items.map((i) => [i.id, i.name]));
+  return rows.map((r) => (r.recorded !== null ? r : { ...r, others: otherSharesAt({ ...r, itemName: nameOf.get(r.itemId) ?? "" }, pool, fileId) }));
+}
+
+/** Có dòng nhập tay hoặc import nào ở đúng chỗ của một dòng sắp ghi không: có thì mới cần nạp phiếu của các ảnh khác. */
+const meetsHandRow = (slips: readonly ReviewedSlip[], rows: readonly LedgerRowForMatch[]): boolean =>
+  rows.some((r) => r.recorded === null && slips.some((s) =>
+    s.supplierId === r.supplierId && s.projectId === r.projectId && s.lines.some((l) => l.date === r.date && l.itemId === r.itemId)));
+
 /** Dòng Thuế HĐ chưa xóa cùng NCC, công trình, cùng tháng với chứng từ: thuế đó có thể đã được nhập tay. */
 async function vatDuplicates(client: DuplicateClient, slip: DuplicateSlipQuery, vatDate: string): Promise<DeliveryDuplicate[]> {
   const day = dayOf(vatDate);
@@ -139,14 +159,21 @@ export interface DeliveryDuplicateCheck {
   statements: ReadonlySet<number>;
 }
 
-/** `separate`: các cặp chủ đã xác nhận là hai phiếu khác nhau. */
-export async function findDeliveryDuplicates(
-  client: DuplicateClient, q: { fileId: number; slips: readonly DuplicateSlipQuery[]; separate: ReadonlySet<string> },
-): Promise<DeliveryDuplicateCheck> {
+export interface DuplicatesQuery {
+  fileId: number;
+  slips: readonly DuplicateSlipQuery[];
+  /** Các cặp chủ đã xác nhận là hai phiếu khác nhau. */
+  separate: ReadonlySet<string>;
+  /** Phiếu của mọi ảnh, chỉ nạp khi sổ có dòng nhập tay ở đúng chỗ của phiếu sắp ghi. */
+  loadPool: () => Promise<SharePool>;
+}
+
+export async function findDeliveryDuplicates(client: DuplicateClient & Pick<InboxTx, "item">, q: DuplicatesQuery): Promise<DeliveryDuplicateCheck> {
   const lines = q.slips.flatMap((s) => s.lines);
-  const rows = await loadLedgerRows(client, {
+  const found = await loadLedgerRows(client, {
     fileId: q.fileId, supplierIds: q.slips.map((s) => s.supplierId), dates: lines.map((l) => l.date), itemIds: lines.map((l) => l.itemId),
   });
+  const rows = meetsHandRow(q.slips, found) ? await withOtherShares(client, found, await q.loadPool(), q.fileId) : found;
   const copies = certainRecordedCopies(q.slips, rows, q.separate);
   const toWrite = q.slips.filter((s) => !copies.has(s.no));
   const vat: DeliveryDuplicate[] = [];

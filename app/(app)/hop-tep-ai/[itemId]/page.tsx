@@ -48,7 +48,7 @@ export default async function InboxItemPage({ params }: { params: Promise<{ item
     return (
       <div className="space-y-3">
         <BackLink />
-        <h1 className="text-xl font-semibold">{item.filename}</h1>
+        <h1 className="break-words text-xl font-semibold">{item.filename}</h1>
         <p className="text-sm text-muted-foreground">Tải lên lúc {formatDateTime(item.createdAt)} · {fileLink}</p>
         <StatusBadge label={UPLOADER_STATUS_LABELS[item.status]} />
       </div>
@@ -61,7 +61,7 @@ export default async function InboxItemPage({ params }: { params: Promise<{ item
     <div className="space-y-4">
       <BackLink />
       <div>
-        <h1 className="text-xl font-semibold">{card.filename}</h1>
+        <h1 className="break-words text-xl font-semibold">{card.filename}</h1>
         <p className="text-sm text-muted-foreground">
           #{card.id} · {card.uploaderName} tải lên lúc {formatDateTime(card.createdAt)} · {fileLink}
         </p>

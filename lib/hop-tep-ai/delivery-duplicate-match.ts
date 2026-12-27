@@ -9,6 +9,8 @@
  *     (`delivery-statement.ts`) thì báo khi trùng nội dung ở cùng công trình, vì bảng kê mang số riêng của nó;
  *   - `pair:<a>:<b>`: hai phiếu sẽ ghi trong cùng ảnh, cùng NCC, theo cùng cách nghĩ;
  *   - `row:<no>:<dòng>`: dòng nhập tay hoặc import trùng cả công trình, ngày, vật tư, số lượng;
+ *   - `sum:<dòng>:<các no>`: dòng nhập tay hoặc import đúng bằng tổng của các phiếu cùng công trình, ngày, vật tư
+ *     (`delivery-summed-rows.ts`), kể cả phiếu ở ảnh khác;
  *   - `vat:<no>:<bút toán>`, `vatpair:<a>:<b>`: Thuế HĐ cùng tháng trong sổ hoặc ở phiếu khác của ảnh (dựng ở
  *     `delivery-duplicates.ts`);
  *   - `near:<no>:<dòng>`: dòng khác cùng NCC, ngày, vật tư. Chỉ để người duyệt nhìn thấy, không phải tick.
@@ -18,6 +20,7 @@
 
 import { compareSlipNumbers, type SlipNumberMatch } from "./delivery-slip-number";
 import { isStatement, type ListedLine } from "./delivery-statement";
+import { waysToSum, type OtherShare, type SummedPart } from "./delivery-summed-rows";
 
 /** Một phiếu đang duyệt, chỉ gồm những gì cần để so trùng. */
 export interface ReviewedSlip {
@@ -59,16 +62,18 @@ export interface LedgerRowForMatch {
   /** Nguồn của dòng: nhập tay, import, hoặc ghi chú hộp tệp. */
   source: string;
   recorded: RecordedSlipRef | null;
+  /** Với dòng nhập tay hoặc import: các tờ phiếu khác ở đúng chỗ của dòng, có thể đã được nhập gộp vào nó. */
+  others?: readonly OtherShare[];
 }
 
-export type DuplicateKind = "slip" | "pair" | "row" | "vat" | "vatpair" | "near";
+export type DuplicateKind = "slip" | "pair" | "row" | "sum" | "vat" | "vatpair" | "near";
 
 export interface DeliveryDuplicate {
   key: string;
   kind: DuplicateKind;
-  /** Phiếu đang duyệt được nhắc tới, kèm các dòng (0-based) trùng; danh sách dòng rỗng khi trùng theo số phiếu. */
+  /** Phiếu đang duyệt được nhắc tới, kèm các dòng (0-based) trùng hoặc góp vào tổng; danh sách dòng rỗng khi trùng theo số phiếu. */
   at: { no: number; lineIndexes: number[] }[];
-  /** Dòng phiếu ngày (`row`, `near`), tệp đã ghi phiếu (`slip`), bút toán Thuế HĐ (`vat`); null với `pair`, `vatpair`. */
+  /** Dòng phiếu ngày (`row`, `sum`, `near`), tệp đã ghi phiếu (`slip`), bút toán Thuế HĐ (`vat`); null với `pair`, `vatpair`. */
   targetId: number | null;
   itemId: number | null;
   qty: string | null;
@@ -80,13 +85,15 @@ export interface DeliveryDuplicate {
   source: string;
   /** Phiếu đã ghi ở tệp khác (`slip`): số thứ tự, số phiếu, và còn bao nhiêu dòng trong sổ. */
   recorded: { no: number; slipNumber: string | null; liveLines: number; totalLines: number } | null;
+  /** Với `sum`: các cách cộng ra đúng số lượng của dòng sổ; null với loại khác. */
+  ways: SummedPart[][] | null;
 }
 
 /** Cảnh báo người duyệt phải tick (`near` chỉ để xem). */
 export const needsTick = (d: Pick<DeliveryDuplicate, "kind">): boolean => d.kind !== "near";
 
 /** Các trường chưa có gì của một cảnh báo; mỗi loại chỉ điền phần của nó. */
-export const NO_TARGET = { targetId: null, itemId: null, qty: null, date: null, projectId: null, amount: null, source: "", recorded: null } as const;
+export const NO_TARGET = { targetId: null, itemId: null, qty: null, date: null, projectId: null, amount: null, source: "", recorded: null, ways: null } as const;
 
 /** So số phiếu; số còn bị nghi ngờ thì không đủ để kết luận là hai phiếu khác nhau. */
 function numberMatch(a: Pick<ReviewedSlip, "slipNumber" | "numberDoubted">, b: Pick<ReviewedSlip, "slipNumber" | "numberDoubted">): SlipNumberMatch {
@@ -188,6 +195,29 @@ function ledgerDuplicates(
   return [...slips, ...exact, ...near];
 }
 
+/** Dòng nhập tay hoặc import đúng bằng tổng của các phiếu sắp ghi, có thể cộng thêm phiếu ở ảnh khác; null khi không phải. */
+function summedRowDuplicate(slips: readonly ReviewedSlip[], row: LedgerRowForMatch): DeliveryDuplicate | null {
+  if (row.recorded !== null) return null;
+  const own = slips.filter((s) => s.supplierId === row.supplierId && s.projectId === row.projectId).flatMap((slip) => {
+    const lineIndexes = slip.lines.flatMap((l, i) => (sameDayAndItem(l, row) ? [i] : []));
+    const qty = lineIndexes.reduce((sum, i) => sum + slip.lines[i].qty, 0);
+    // Một dòng bằng đúng dòng sổ thì đã có cảnh báo `row:`.
+    const alreadyExact = lineIndexes.length === 1 && qty === Number(row.qty);
+    return lineIndexes.length === 0 || alreadyExact ? [] : [{ fileId: null, no: slip.no, slipNumber: slip.slipNumber, state: null, qty, lineIndexes }];
+  });
+  if (own.length === 0) return null;
+  const nos = new Set(slips.map((s) => s.no));
+  const others = (row.others ?? []).filter((o) => !o.ownNos.some((no) => nos.has(no)));
+  const ways = waysToSum<SummedPart>([...own, ...others], Number(row.qty), (p) => p.state === null);
+  const inWays = own.filter((s) => ways.some((way) => way.some((p) => p.state === null && p.no === s.no))).sort((a, b) => a.no - b.no);
+  if (inWays.length === 0) return null;
+  return {
+    ...NO_TARGET, ...rowFacts(row), key: `sum:${row.id}:${inWays.map((s) => s.no).join(".")}`, kind: "sum",
+    at: inWays.map(({ no, lineIndexes }) => ({ no, lineIndexes })),
+    ways: ways.map((way) => way.map(({ fileId, no, slipNumber, state, qty }) => ({ fileId, no, slipNumber, state, qty }))),
+  };
+}
+
 const contentKey = (l: ReviewedSlip["lines"][number]) => `${l.date}|${l.itemId}|${l.qty}`;
 
 /** Các dòng của `slip` có trong `other`. */
@@ -220,5 +250,6 @@ export function matchDeliveryDuplicates(
   const ordered = [...slips].sort((a, b) => a.no - b.no);
   const statements = statementNos(slips, rows);
   const pairs = ordered.flatMap((a, i) => ordered.slice(i + 1).flatMap((b) => pairDuplicate(a, b, statements.has(a.no) || statements.has(b.no)) ?? []));
-  return [...pairs, ...ordered.flatMap((slip) => ledgerDuplicates(slip, statements.has(slip.no), rows.filter((r) => r.supplierId === slip.supplierId), separate))];
+  const summed = rows.flatMap((row) => summedRowDuplicate(ordered, row) ?? []);
+  return [...pairs, ...summed, ...ordered.flatMap((slip) => ledgerDuplicates(slip, statements.has(slip.no), rows.filter((r) => r.supplierId === slip.supplierId), separate))];
 }

@@ -6,7 +6,7 @@ import { matchDeliveryDuplicates, separateKey, type DeliveryDuplicate, type Ledg
 import { applyQuotePrice } from "../delivery-quote-prefill";
 import {
   commitPayloadOf, fileProblems, ledgerComparisons, ledgerMatchesOf, nearKeysOf, orFailure, reviewProblems, slipProblems, slipStatus,
-  onlyConfirmedCopies, recordedElsewhere, slipTaxCodeMismatch, targetsWarningOf, withHolds, writtenLineCount,
+  onlyConfirmedCopies, recordedElsewhere, slipTaxCodeMismatch, summedRows, targetsWarningOf, withHolds, writtenLineCount,
 } from "../delivery-review-submit";
 import { acceptLineDate, acceptSlipDate, changeDate, suggestedLineDate } from "../delivery-slip-dates";
 import { isNumberDoubted } from "../delivery-slip-number";
@@ -58,7 +58,7 @@ const open = (slips: Partial<StoredSlip>[], over: Parameters<typeof modelOf>[1] 
 const prices = (state: ReviewState) => state.slips.map((s) => s.lines.map((l) => l.unitPriceText));
 const duplicate = (key: string, kind: DeliveryDuplicate["kind"], ...nos: number[]): DeliveryDuplicate => ({
   key, kind, at: nos.map((no) => ({ no, lineIndexes: [0] })), targetId: 1, itemId: SAND.id, qty: "4", date: "2026-12-03", projectId: P1, amount: null,
-  source: "nhập tay", recorded: null,
+  source: "nhập tay", recorded: null, ways: null,
 });
 /** Phần sổ mà các hàm so trùng của trang cần. */
 const ledgerOf = (comparisonRows: LedgerRowForMatch[]) => ({ comparisonRows, separate: [] });
@@ -425,6 +425,23 @@ describe("phiếu trùng với phiếu đã ghi ở tệp khác", () => {
     const { model, state } = open([{}], { comparisonRows: [copied], separate: [separateKey(1, { fileId: 7, no: 2 })] });
     expect(withHolds(state, model).slips[0].heldFor).toBeNull();
     expect(recordedElsewhere(state, model)).toEqual([]);
+  });
+
+  it("dòng nhập tay gộp hai phiếu: báo sớm, thôi báo khi server đã đưa vào danh sách phải tick; bỏ qua một phiếu thì phiếu kia vẫn được báo", () => {
+    const own = (no: number, slipNumber: string) => ({ fileId: null, no, slipNumber, state: "waiting" as const, qty: 4, ownNos: [no] });
+    const { model, state } = open([{}, { slipNumber: "0072" }], { comparisonRows: [ledgerRow({ qty: "8", others: [own(1, "0071"), own(2, "0072")] })] });
+    const [found, ...rest] = summedRows(state, model);
+    expect(rest).toEqual([]);
+    expect(found).toMatchObject({ key: "sum:100:1.2", kind: "sum" });
+    const listed = receiveDuplicates(state, [found]);
+    expect(summedRows(listed, model)).toEqual([]);
+    expect(fileProblems(listed, model)).toContain("tick xác nhận từng trường hợp trùng");
+    expect(fileProblems(toggleAck(listed, found.key), model)).toEqual([]);
+
+    const skipped = toggleSkip(toggleAck(listed, found.key), 1);
+    expect(skipped.duplicates).toEqual([]);
+    expect(summedRows(skipped, model)).toMatchObject([{ key: "sum:100:2", at: [{ no: 2 }], ways: [[{ no: 2, state: null }, { no: 1, state: "waiting" }]] }]);
+    expect(summedRows(toggleSkip(skipped, 2), model)).toEqual([]);
   });
 
   it("chủ đã xác nhận là bản thừa: phiếu bỏ sẵn và không bật lại được; mọi phiếu đều vậy thì chỉ còn việc đóng tệp", () => {

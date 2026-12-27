@@ -10,7 +10,8 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { crossFileMatcher, type CrossFileHint } from "./delivery-cross-file-match";
 import { recordedCopyOf, reviewDuplicates, slipKey, type PoolSlip } from "./delivery-duplicate-groups";
-import { loadSlipPool } from "./delivery-slip-pool";
+import { loadSlipPool, type SlipPoolClient } from "./delivery-slip-pool";
+import type { SharePool } from "./delivery-summed-rows";
 
 export interface FileHints {
   slipCount: number;
@@ -22,11 +23,19 @@ export interface CrossFileNotices {
   hintsByFile: Map<number, FileHints>;
   /** Số nhóm phiếu đang chờ chủ rà soát. */
   openGroups: number;
+  /** Các phiếu đã nạp, để tìm dòng sổ nhập gộp mà không phải nạp lại. */
+  pool: SharePool;
+}
+
+/** Phiếu của mọi tệp chờ duyệt, các tệp đã ghi gần nhất và các tệp `fileIds`, cùng quan hệ giữa chúng. */
+export async function loadSharePool(client: SlipPoolClient, fileIds: readonly number[] = []) {
+  const { slips, decisions } = await loadSlipPool(client, { scope: "recent", fileIds });
+  return { slips, review: reviewDuplicates(slips, decisions) };
 }
 
 export async function loadCrossFileNotices(): Promise<CrossFileNotices> {
-  const { slips, decisions } = await loadSlipPool(prisma, { scope: "recent" });
-  const { groups, settled } = reviewDuplicates(slips, decisions);
+  const pool = await loadSharePool(prisma);
+  const { slips, review: { groups, settled } } = pool;
   const hintsFor = crossFileMatcher(slips.filter((s) => recordedCopyOf(settled, s) === null));
   const byKey = new Map(slips.map((s) => [slipKey(s), s]));
   const waiting = new Map<number, PoolSlip[]>();
@@ -37,5 +46,5 @@ export async function loadCrossFileNotices(): Promise<CrossFileNotices> {
       .filter((h) => !settled.apart(byKey.get(slipKey({ fileId, no: h.no }))!, byKey.get(slipKey({ fileId: h.fileId, no: h.otherNo ?? 1 }))!));
     return [fileId, { slipCount: own.length, hints }];
   }));
-  return { hintsByFile, openGroups: groups.length };
+  return { hintsByFile, openGroups: groups.length, pool };
 }

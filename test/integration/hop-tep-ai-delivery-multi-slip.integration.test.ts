@@ -37,7 +37,7 @@ import type { Classification } from "@/lib/hop-tep-ai/classify-schema";
 import { loadRecordedDelivery } from "@/lib/hop-tep-ai/delivery-ledger-state";
 import { getDeliveryReview } from "@/lib/hop-tep-ai/delivery-review-data";
 import { pickItem, switchSupplier } from "@/lib/hop-tep-ai/delivery-photo-edits";
-import { commitPayloadOf, recordedElsewhere, reviewProblems, supplierMismatchesOf } from "@/lib/hop-tep-ai/delivery-review-submit";
+import { commitPayloadOf, recordedElsewhere, reviewProblems, summedRows, supplierMismatchesOf } from "@/lib/hop-tep-ai/delivery-review-submit";
 import { changeSupplier, editSlip, initialReview, reviewCatalogOf, toggleSkip, updateLine } from "@/lib/hop-tep-ai/delivery-slip-state";
 import type { StoredSlip } from "@/lib/hop-tep-ai/extract/delivery-extract-schema";
 import { getOwnerCard } from "@/lib/hop-tep-ai/inbox-queries";
@@ -559,6 +559,56 @@ describe("Hộp tệp AI — một ảnh nhiều phiếu giao hàng (integration
       const shown = keysOf(await commit(id, [slip(1)]));
       expect(shown).toEqual([`near:1:${row.id}`]);
       expect(await commit(id, [slip(1)], { acks: shown })).toMatchObject(committed);
+    });
+
+    it("dòng nhập tay bằng tổng hai phiếu của ảnh: phải tick một lần; bỏ qua một phiếu thì phiếu còn lại vẫn phải tick", async () => {
+      const row = await manual({ qty: 8 });
+      const id = await read([{ date: DEC }, { date: DEC, slipNumber: "0072" }]);
+      const two = [slip(1), slip(2, { slipNumber: "0072" })];
+      const model = (await getDeliveryReview(id))!;
+      expect(summedRows(initialReview(model), model).map((d) => d.key)).toEqual([`sum:${row.id}:1.2`]);
+
+      const first = await commitDeliverySlip(id, commitPayloadOf(initialReview(model), model));
+      expect(keysOf(first)).toEqual([`sum:${row.id}:1.2`, `near:1:${row.id}`, `near:2:${row.id}`]);
+      const alone = await commit(id, [two[1]], { skipped: [1], acks: keysOf(first) });
+      expect(alone).toMatchObject({ committed: false, duplicates: [
+        { key: `sum:${row.id}:2`, ways: [[{ fileId: null, no: 2, state: null, qty: 4 }, { fileId: null, no: 1, state: "waiting", qty: 4 }]] }, { kind: "near" },
+      ] });
+      expect(await rows()).toHaveLength(1);
+      expect(await commit(id, two, { acks: keysOf(first) })).toMatchObject(committed);
+      expect(await rows()).toHaveLength(3);
+    });
+
+    it("một phiếu hai chuyến được nhập tay thành một dòng tổng; công trình khác thì không tính", async () => {
+      const row = await manual({ qty: 8 });
+      const id = await read([{ date: DEC, lines: [printedSand(4), printedSand(4)] }]);
+      const trips = { lines: [sand(4), sand(4)] };
+      expect(keysOf(await commit(id, [slip(1, trips)]))).toEqual([`sum:${row.id}:1`, `near:1:${row.id}`]);
+      expect(keysOf(await commit(id, [slip(1, { ...trips, projectId: w.p2 })]))).toEqual([`near:1:${row.id}`]);
+    });
+
+    it("hai phiếu của dòng gộp nằm ở hai ảnh: ảnh kia đã bỏ qua phiếu của nó thì phiếu này vẫn được báo, mở trang hay lúc ghi", async () => {
+      const row = await manual({ qty: 8 });
+      const other = await read([{ date: DEC }, { slipNumber: "0099", date: NOV }]);
+      const id = await read([{ date: DEC, slipNumber: "0072" }]);
+      const mine = slip(1, { slipNumber: "0072" });
+      expect(await commit(id, [mine])).toMatchObject({ duplicates: [{ key: `sum:${row.id}:1`, ways: [[{ no: 1, state: null }, { fileId: other, no: 1, state: "waiting" }]] }, { kind: "near" }] });
+      expect(await commit(other, [slip(2, { slipNumber: "0099", date: NOV, lines: [sand(4, NOV)] })], { skipped: [1] })).toMatchObject(committed);
+
+      const model = (await getDeliveryReview(id))!;
+      const partner = { fileId: other, no: 1, slipNumber: "0071", state: "skipped", qty: 4 };
+      expect(summedRows(initialReview(model), model)).toMatchObject([{ key: `sum:${row.id}:1`, ways: [[{ fileId: null, no: 1 }, partner]] }]);
+      const payload = commitPayloadOf(initialReview(model), model);
+      const blocked = await commitDeliverySlip(id, payload);
+      expect(blocked).toMatchObject({ committed: false, duplicates: [{ kind: "sum", ways: [[{ no: 1, state: null }, partner]] }, { kind: "near" }] });
+      expect(await commitDeliverySlip(id, { ...payload, acks: keysOf(blocked) })).toMatchObject(committed);
+    });
+
+    it("cùng một tờ chụp ở hai ảnh không tự cộng thành dòng gấp đôi", async () => {
+      const row = await manual({ qty: 8 });
+      await read([{ date: DEC }]);
+      const id = await read([{ date: DEC }]);
+      expect(keysOf(await commit(id, [slip(1)]))).toEqual([`near:1:${row.id}`]);
     });
   });
 

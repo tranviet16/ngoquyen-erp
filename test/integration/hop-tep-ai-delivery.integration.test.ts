@@ -480,7 +480,7 @@ describe("Hộp tệp AI — phiếu giao hàng (integration)", () => {
       ok: true, committed: false,
       duplicates: [{
         key: `vat:1:${sameMonth.id}`, kind: "vat", at: [{ no: 1, lineIndexes: [] }], targetId: sameMonth.id, itemId: null, qty: null,
-        date: "2026-11-05", projectId: w.p1, amount: "1500000", source: "0000123", recorded: null,
+        date: "2026-11-05", projectId: w.p1, amount: "1500000", source: "0000123", recorded: null, ways: null,
       }],
     });
     expect(await deliveries(w)).toHaveLength(0);

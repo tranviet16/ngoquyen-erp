@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Bốn phần của trang rà soát: các tờ chắc chắn trùng (chọn sẵn, xác nhận một lần), các tờ cần xem từng thẻ, các ảnh đã ghi để
- * đánh dấu «Đã kiểm tra và duyệt», và các quyết định đã lưu để xét lại. Câu báo kết quả nằm ở đầu trang vì thẻ vừa xử lý
+ * Các phần của trang rà soát: các tờ chắc chắn trùng (chọn sẵn, xác nhận một lần), các tờ cần xem từng thẻ, các dòng nhập tay có
+ * thể đã gồm phiếu chưa duyệt, các ảnh đã ghi để đánh dấu «Đã kiểm tra và duyệt», và các quyết định đã lưu để xét lại. Câu báo kết quả nằm ở đầu trang vì thẻ vừa xử lý
  * biến mất khỏi danh sách.
  */
 
@@ -16,6 +16,7 @@ import { confirmCertainGroups, decideDuplicateGroup } from "@/lib/hop-tep-ai/dup
 import type { RecordWarning } from "@/lib/hop-tep-ai/duplicate-slip-ledger";
 import { DecisionHistory } from "./decision-history";
 import { DuplicateGroupCard, groupReason, groupTitle } from "./duplicate-group-card";
+import { HandEnteredRows } from "./hand-entered-rows";
 import { PhotoChecklist } from "./photo-checklist";
 import { useReviewAction } from "./use-review-action";
 
@@ -65,6 +66,7 @@ export function DuplicateReview({ model }: { model: DuplicateReviewModel }) {
           {unsure.map(card)}
         </section>
       )}
+      <HandEnteredRows rows={model.handRows} />
       <PhotoChecklist photos={model.photos} />
       <DecisionHistory decisions={model.decisions} />
     </div>

@@ -174,6 +174,25 @@ describe("trang duyệt phiếu giao hàng", () => {
     expect(text).not.toMatch(/Cần |Còn \d+ việc/);
   });
 
+  it("dòng nhập tay bằng tổng hai phiếu: báo trên thẻ của cả hai và ở dải tóm tắt, chưa bắt tick", () => {
+    const row = { id: 100, supplierId: 10, projectId: 20, date: "2026-12-03", itemId: 1, qty: "8", source: "nhập tay", recorded: null };
+    const html = render(modelOf([slip(), slip({ slipNumber: "0072" }), slip({ slipNumber: "0073", lines: [] })], { comparisonRows: [row] }));
+    const text = textOf(html);
+    expect(text.match(/Phiếu này có thể đã nhập gộp vào sổ/g)).toHaveLength(2);
+    expect(text).toContain("Phiếu ngày #100 (nhập tay) ngày 03/12/2026: Cát vàng, HT-1, SL 8, đúng bằng phiếu 1 số 0071 (4) + phiếu 2 số 0072 (4).");
+    expect(text).toContain("bấm «Bỏ qua phiếu này»");
+    expect(text.match(/Có thể đã nhập gộp vào sổ · Đủ/g)).toHaveLength(2);
+    expect(text).not.toContain("Có thể trùng — tick");
+    // Hai phiếu 4 và một phiếu hai chuyến 4 đều có thể là dòng 8: thẻ nào chỉ nêu cách cộng có phiếu của thẻ đó.
+    const several = textOf(render(modelOf([slip(), slip({ slipNumber: "0072" }), slip({ slipNumber: "0073", lines: [...slip().lines, ...slip().lines] })], { comparisonRows: [row] })));
+    expect(several.match(/đúng bằng phiếu 1 số 0071 \(4\) \+ phiếu 2 số 0072 \(4\)\./g)).toHaveLength(2);
+    expect(several.match(/đúng bằng phiếu 3 số 0073 \(8\)\./g)).toHaveLength(1);
+    // Tệp một phiếu không có nút bỏ qua.
+    const single = textOf(render(modelOf([slip({ lines: [...slip().lines, ...slip().lines] })], { comparisonRows: [row] })));
+    expect(single).toContain("đúng bằng phiếu này (8).");
+    expect(single).toContain("Nếu dòng đó đã gồm phiếu này, không ghi phiếu này;");
+  });
+
   it("NCC mặc định đã bị xóa: trang vẫn mở, ô NCC trống để chọn lại", () => {
     const html = render(modelOf([slip()], { defaults: { supplierId: null, projectId: 20 } }));
     expect(html).toContain('data-searchable-select-input="delivery-supplier-1"');
@@ -185,7 +204,7 @@ describe("câu báo trùng", () => {
   const catalog = reviewCatalogOf(modelOf([slip()]));
   const duplicate = (over: Partial<DeliveryDuplicate>): DeliveryDuplicate => ({
     key: "k", kind: "row", at: [{ no: 2, lineIndexes: [0, 2] }], targetId: 9, itemId: 1, qty: "4.5", date: "2026-12-03", projectId: 20, amount: null,
-    source: "nhập tay", recorded: null, ...over,
+    source: "nhập tay", recorded: null, ways: null, ...over,
   });
 
   it("nêu phiếu nào, dòng nào, công trình nào và còn bao nhiêu dòng trong sổ", () => {
@@ -196,6 +215,11 @@ describe("câu báo trùng", () => {
       .toMatch(/^Phiếu 2: Mục hộp tệp #9 \(«anh-cu\.jpg»\) đã ghi phiếu số 0071 ngày 03\/12\/2026, công trình #99, còn 1\/2 dòng trong sổ\. Dòng 1, 3 trùng/);
     expect(duplicateText(duplicate({ kind: "pair", at: [{ no: 1, lineIndexes: [] }, { no: 3, lineIndexes: [] }] }), true, catalog))
       .toMatch(/^Phiếu 1 và phiếu 3 trong ảnh này có thể là một lần giao \(cùng số phiếu\)/);
+    const part = (no: number) => ({ fileId: null, no, slipNumber: null, state: null, qty: 4 });
+    const summed = { kind: "sum" as const, qty: "8", at: [{ no: 1, lineIndexes: [0] }, { no: 3, lineIndexes: [0] }], ways: [[part(1), part(3)]] };
+    expect(duplicateText(duplicate(summed), true, catalog))
+      .toMatch(/^Phiếu 1, 3: Phiếu ngày #9 \(nhập tay\) ngày 03\/12\/2026: Cát vàng, HT-1, SL 8, đúng bằng phiếu 1 \(4\) \+ phiếu 3 \(4\)\. Dòng đó đã gồm phiếu nào thì bỏ qua phiếu đó; chỉ tick khi/);
+    expect(duplicateText(duplicate({ ...summed, at: [{ no: 2, lineIndexes: [0] }], ways: [[part(2)]] }), true, catalog)).toMatch(/^Phiếu 2: .*đã gồm phiếu này, bỏ qua phiếu này;/);
     const taxed = { kind: "vatpair" as const, at: [{ no: 1, lineIndexes: [] }, { no: 3, lineIndexes: [] }] };
     expect(duplicateText(duplicate({ ...taxed, source: "HĐ-71" }), true, catalog)).toContain("đều ghi thuế GTGT, cùng số hóa đơn «HĐ-71».");
     expect(duplicateText(duplicate({ ...taxed, source: "" }), true, catalog)).toContain("cùng công trình và cùng tháng.");
