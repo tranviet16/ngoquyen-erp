@@ -9,12 +9,15 @@
 
 import { certainRecordedCopies } from "./delivery-certain-copy";
 import type { DeliveryCommitPayload, DeliveryCommitSlip } from "./delivery-commit-schema";
-import type { CrossFileHint } from "./delivery-cross-file-match";
+import { similarNames, type CrossFileHint } from "./delivery-cross-file-match";
 import { isIsoDate, lacksPrice, lineProblems, MISSING_LINE_DATE, parseLine, parseMoney, taxCodeMismatch, totalWarning, vatProblems } from "./delivery-draft";
-import { matchDeliveryDuplicates, needsTick, type DeliveryDuplicate, type LedgerRowForMatch, type RecordedSlipRef, type ReviewedSlip } from "./delivery-duplicate-match";
+import {
+  matchDeliveryDuplicates, needsTick, summedRowDuplicate, type DeliveryDuplicate, type LedgerRowForMatch, type RecordedSlipRef, type ReviewedSlip,
+} from "./delivery-duplicate-match";
+import { withSuggestedDates } from "./delivery-slip-dates";
 import { isNumberDoubted } from "./delivery-slip-number";
 import { printedLinesOf, printedSupplierMismatches, targetsWarning, type PrintedSupplierMismatch, type SlipTarget } from "./delivery-slip-set";
-import { recordsVat, type DeliveryReviewModel, type ReviewCatalog, type ReviewState, type ReviewSupplier, type SlipState } from "./delivery-slip-state";
+import { recordsVat, type DeliveryReviewModel, type ReviewCatalog, type ReviewState, type ReviewSupplier, type SlipLine, type SlipState } from "./delivery-slip-state";
 import { MAX_DELIVERY_LINES } from "./extract/delivery-extract-schema";
 
 // ── Còn thiếu gì ────────────────────────────────────────────────────────────
@@ -174,10 +177,23 @@ export function recordedElsewhere(state: ReviewState, model: LedgerFacts): Deliv
   return pageDuplicates(state, model).filter((d) => d.kind === "slip" && !listed.has(d.key));
 }
 
-/** Dòng nhập tay hoặc import đúng bằng tổng của các phiếu, trừ trường hợp server đã trả về để tick. Báo sớm như `recordedElsewhere`. */
-export function summedRows(state: ReviewState, model: LedgerFacts): DeliveryDuplicate[] {
-  const listed = new Set(state.duplicates.map((d) => d.key));
-  return pageDuplicates(state, model).filter((d) => d.kind === "sum" && !listed.has(d.key));
+/**
+ * Dòng nhập tay hoặc import đúng bằng một phiếu, hoặc bằng tổng vài phiếu, trừ phiếu mà server đã trả về để tick. Báo sớm như
+ * `recordedElsewhere`, và báo cả khi phiếu chưa điền xong: ô vật tư còn trống thì so theo tên in, ô ngày còn trống thì theo ngày
+ * AI đọc mà chưa chắc. Ô đã điền thì so đúng như server.
+ */
+export function summedRows(state: ReviewState, model: LedgerFacts, catalog: ReviewCatalog): DeliveryDuplicate[] {
+  const slips = written(state).map((s) => withSuggestedDates(s, catalog));
+  const rows = model.comparisonRows.filter((r) => r.recorded === null && slips.some((s) => s.supplierId === r.supplierId && s.projectId === r.projectId));
+  const listed = new Set(state.duplicates.filter((d) => d.kind === "sum" || d.kind === "row").flatMap((d) => d.at.map((a) => `${d.targetId}:${a.no}`)));
+  return rows.flatMap((row) => {
+    const itemName = catalog.items.get(row.itemId)?.name;
+    const couldBe = (l: SlipLine) => l.itemId === null && l.date === row.date && itemName !== undefined && similarNames(l.printedName, itemName);
+    const guessed = slips.map((s) => ({ ...s, lines: s.lines.map((l) => (couldBe(l) ? { ...l, itemId: row.itemId } : l)) }));
+    const found = summedRowDuplicate(reviewedSlips(guessed), row, true);
+    const at = found?.at.filter((a) => !listed.has(`${row.id}:${a.no}`)) ?? [];
+    return found && at.length > 0 ? [{ ...found, at }] : [];
+  });
 }
 
 /**

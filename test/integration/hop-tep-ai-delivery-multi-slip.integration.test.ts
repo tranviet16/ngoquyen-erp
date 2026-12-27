@@ -566,7 +566,7 @@ describe("Hộp tệp AI — một ảnh nhiều phiếu giao hàng (integration
       const id = await read([{ date: DEC }, { date: DEC, slipNumber: "0072" }]);
       const two = [slip(1), slip(2, { slipNumber: "0072" })];
       const model = (await getDeliveryReview(id))!;
-      expect(summedRows(initialReview(model), model).map((d) => d.key)).toEqual([`sum:${row.id}:1.2`]);
+      expect(summedRows(initialReview(model), model, reviewCatalogOf(model)).map((d) => d.key)).toEqual([`sum:${row.id}:1.2`]);
 
       const first = await commitDeliverySlip(id, commitPayloadOf(initialReview(model), model));
       expect(keysOf(first)).toEqual([`sum:${row.id}:1.2`, `near:1:${row.id}`, `near:2:${row.id}`]);
@@ -597,11 +597,24 @@ describe("Hộp tệp AI — một ảnh nhiều phiếu giao hàng (integration
 
       const model = (await getDeliveryReview(id))!;
       const partner = { fileId: other, no: 1, slipNumber: "0071", state: "skipped", qty: 4 };
-      expect(summedRows(initialReview(model), model)).toMatchObject([{ key: `sum:${row.id}:1`, ways: [[{ fileId: null, no: 1 }, partner]] }]);
+      expect(summedRows(initialReview(model), model, reviewCatalogOf(model))).toMatchObject([{ key: `sum:${row.id}:1`, ways: [[{ fileId: null, no: 1 }, partner]] }]);
       const payload = commitPayloadOf(initialReview(model), model);
       const blocked = await commitDeliverySlip(id, payload);
       expect(blocked).toMatchObject({ committed: false, duplicates: [{ kind: "sum", ways: [[{ no: 1, state: null }, partner]] }, { kind: "near" }] });
       expect(await commitDeliverySlip(id, { ...payload, acks: keysOf(blocked) })).toMatchObject(committed);
+    });
+
+    it("mở trang khi phiếu chưa gán vật tư và ngày còn nghi ngờ: đã báo dòng nhập tay, kể cả khi phần còn lại nằm ở ảnh khác", async () => {
+      const row = await manual({ qty: 12 });
+      const other = await read([{ date: DEC, slipNumber: "0099" }]);
+      const lines = [printedSand(4), printedSand(4)].map((l) => ({ ...l, name: "Cát vàng hạt to" }));
+      const id = await read([{ date: DEC, slipNumber: "0072", lines, unsure: [{ field: "date", line: null, note: "số 3 hay 8" }] }]);
+      const model = (await getDeliveryReview(id))!;
+      const state = initialReview(model);
+      expect(state.slips[0]).toMatchObject({ date: "", lines: [{ itemId: null, date: "" }, { itemId: null, date: "" }] });
+      expect(summedRows(state, model, reviewCatalogOf(model))).toMatchObject([
+        { key: `sum:${row.id}:1`, ways: [[{ fileId: null, no: 1, qty: 8 }, { fileId: other, no: 1, state: "waiting", qty: 4 }]] },
+      ]);
     });
 
     it("cùng một tờ chụp ở hai ảnh không tự cộng thành dòng gấp đôi", async () => {

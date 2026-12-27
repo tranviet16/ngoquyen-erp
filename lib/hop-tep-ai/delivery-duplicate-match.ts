@@ -195,14 +195,16 @@ function ledgerDuplicates(
   return [...slips, ...exact, ...near];
 }
 
-/** Dòng nhập tay hoặc import đúng bằng tổng của các phiếu sắp ghi, có thể cộng thêm phiếu ở ảnh khác; null khi không phải. */
-function summedRowDuplicate(slips: readonly ReviewedSlip[], row: LedgerRowForMatch): DeliveryDuplicate | null {
+/**
+ * Dòng nhập tay hoặc import đúng bằng tổng của các phiếu sắp ghi, có thể cộng thêm phiếu ở ảnh khác; null khi không phải.
+ * `withSingleLines`: tính cả phiếu chỉ có một dòng bằng đúng dòng sổ, vốn đã có cảnh báo `row:` lúc ghi.
+ */
+export function summedRowDuplicate(slips: readonly ReviewedSlip[], row: LedgerRowForMatch, withSingleLines = false): DeliveryDuplicate | null {
   if (row.recorded !== null) return null;
   const own = slips.filter((s) => s.supplierId === row.supplierId && s.projectId === row.projectId).flatMap((slip) => {
     const lineIndexes = slip.lines.flatMap((l, i) => (sameDayAndItem(l, row) ? [i] : []));
     const qty = lineIndexes.reduce((sum, i) => sum + slip.lines[i].qty, 0);
-    // Một dòng bằng đúng dòng sổ thì đã có cảnh báo `row:`.
-    const alreadyExact = lineIndexes.length === 1 && qty === Number(row.qty);
+    const alreadyExact = !withSingleLines && lineIndexes.length === 1 && qty === Number(row.qty);
     return lineIndexes.length === 0 || alreadyExact ? [] : [{ fileId: null, no: slip.no, slipNumber: slip.slipNumber, state: null, qty, lineIndexes }];
   });
   if (own.length === 0) return null;

@@ -24,7 +24,7 @@ export function SlipSummary({ state, catalog, recordedNos, otherFiles, summedNos
   recordedNos: ReadonlySet<number>;
   /** Báo theo kết quả đọc cho các phiếu còn lại; phiếu đã ghi đứng trước. */
   otherFiles: readonly CrossFileHint[];
-  /** Các phiếu có thể đã nhập gộp vào một dòng nhập tay. */
+  /** Các phiếu có thể đã nằm trong một dòng nhập tay. */
   summedNos: ReadonlySet<number>;
 }) {
   return (
@@ -32,7 +32,9 @@ export function SlipSummary({ state, catalog, recordedNos, otherFiles, summedNos
       {state.slips.map((slip) => {
         const status = slipStatus(slip, catalog);
         const state = recordedNos.has(slip.read.no) ? "recorded" : otherFiles.find((h) => h.no === slip.read.no)?.state;
-        const elsewhere = state ? ELSEWHERE_TEXT[state] : summedNos.has(slip.read.no) ? "Có thể đã nhập gộp vào sổ" : null;
+        // Bản kia bị bỏ qua thường chính là vì dòng nhập tay này, nên nêu dòng nhập tay trước.
+        const inHandRow = summedNos.has(slip.read.no) && (!state || state === "skipped");
+        const elsewhere = inHandRow ? "Có thể đã nhập tay vào sổ" : state ? ELSEWHERE_TEXT[state] : null;
         const facts = [
           slip.read.position, slipNumberText(slip.slipNumber.trim()),
           slip.date ? isoToDmy(slip.date) : "chưa có ngày",

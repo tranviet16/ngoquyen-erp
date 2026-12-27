@@ -54,7 +54,7 @@ interface DeliverySlipCardProps {
   duplicateLines: ReadonlySet<number>;
   /** Các phiếu đã ghi ở tệp khác có thể là chính phiếu này. */
   elsewhere: readonly DeliveryDuplicate[];
-  /** Các dòng nhập tay đúng bằng tổng của phiếu này và các phiếu khác. */
+  /** Các dòng nhập tay đúng bằng phiếu này, hoặc bằng tổng của nó và các phiếu khác. */
   summed: readonly DeliveryDuplicate[];
   /** Các phiếu ở tệp khác có thể là chính phiếu này mà `elsewhere` không nêu. */
   otherFiles: readonly CrossFileHint[];
@@ -109,7 +109,10 @@ function SlipBody({
       {slip.heldFor && <HeldNote recorded={slip.heldFor} />}
       <RecordedElsewhere duplicates={elsewhere} manySlips={many} catalog={catalog} />
       <CrossFileNotes hints={otherFiles} />
-      <SummedRowNotes no={read.no} duplicates={summed} manySlips={many} catalog={catalog} />
+      <SummedRowNotes
+        no={read.no} duplicates={summed} manySlips={many} catalog={catalog}
+        unfilled={slip.lines.some((l) => l.itemId === null || l.date === "")}
+      />
       <div className="grid gap-3 text-sm sm:grid-cols-2">
         <div>
           <TargetField

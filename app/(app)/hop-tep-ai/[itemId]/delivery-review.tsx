@@ -66,7 +66,7 @@ export function DeliveryReview({ model: opened }: { model: DeliveryReviewModel }
   // Báo sớm từ dữ liệu trang; server kiểm lại lúc ghi và khi đó mới phải tick.
   const elsewhere = recordedElsewhere(state, model);
   const otherFiles = otherFileHints(state, model.crossFileHints, elsewhere);
-  const summed = summedRows(state, model);
+  const summed = summedRows(state, model, catalog);
   const mustTick = state.duplicates.filter(needsTick);
   const comparisons = ledgerComparisons(state, ledgerMatchesOf(state, model));
   const duplicateLinesOf = (no: number) =>

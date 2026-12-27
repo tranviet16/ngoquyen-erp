@@ -55,6 +55,13 @@ export function suggestedLineDate(slip: SlipState, line: SlipLine): string | nul
   return (isIsoDate(slip.date) && isoOrNull(parseLineDate(line.dateText, yearOf(slip.date)))) || read;
 }
 
+/** Phiếu khi mọi ô ngày còn trống đã dùng ngày AI đọc mà chưa chắc, nếu có: như người duyệt bấm nhận hết các ngày đó. */
+export function withSuggestedDates(slip: SlipState, catalog: ReviewCatalog): SlipState {
+  let next = slip.date === "" ? acceptSlipDate(slip, catalog) : slip;
+  for (let i = 0; i < next.lines.length; i++) if (next.lines[i].date === "") next = acceptLineDate(next, i, catalog);
+  return next;
+}
+
 /** Dùng ngày đó cho dòng `index` và các dòng trống ngay dưới (bảng kê chỉ in ngày ở dòng đầu của mỗi ngày). */
 export function acceptLineDate(slip: SlipState, index: number, catalog: ReviewCatalog): SlipState {
   const date = suggestedLineDate(slip, slip.lines[index]);
