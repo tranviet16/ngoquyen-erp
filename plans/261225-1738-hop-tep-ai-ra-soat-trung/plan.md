@@ -41,7 +41,7 @@ created: 2026-12-25
 - Vòng rà thứ hai tìm ra 10 lỗi, đều tái hiện được trên dữ liệu bịa; các lỗi nặng ở chỗ bảng kê có phiếu lẻ và có thể làm mất một lần giao. Đã sửa hết, mỗi lỗi có kiểm thử.
 - 530 lượt thao tác ngẫu nhiên (130 lượt chạy hai thao tác cùng lúc) trên dữ liệu bịa: không mất phiếu, không ghi hai lần, không còn nhóm không đóng được.
 - Kiểm thử tích hợp 568 đạt; đơn vị 3089 đạt, còn `verify-risk-manifest` chỉ đạt khi `duplicate-review-service.ts` đã được đưa vào git. Kiểm kiểu, lint, bản build production sạch.
-- Chưa phát hành. Lần phát hành này có migration: sao lưu rồi chạy `prisma migrate deploy` trước khi đổi bản ứng dụng.
+- Lúc viết phần này chưa phát hành (xem "Phát hành"). Lần phát hành này có migration: sao lưu rồi chạy `prisma migrate deploy` trước khi đổi bản ứng dụng.
 
 ## Dữ liệu
 
@@ -73,3 +73,7 @@ Migration chỉ thêm: bảng `ai_slip_duplicate_decisions`; cột `checkedAt`, 
 - Chọn phiếu khác: phiếu giữ lại được ghi ngay với dữ liệu đã duyệt, cặp đó không bị báo lại.
 - Phiếu đã ghi hai lần: gỡ bản thừa khỏi sổ phiếu ngày, công nợ và dòng thuế; kỳ đã ký thì không đổi gì và nêu lý do.
 - Ảnh còn phiếu chờ xử lý thì không đánh dấu được; đánh dấu được cả đợt; nhân viên không thấy các phần này.
+
+## Phát hành
+
+Đã gộp (#98) và phát hành 26/12/2026 08:07 ở `a9543f1`. Hai lần sửa tiếp theo, #99 (dòng nhập tay gộp nhiều phiếu, ba chỗ hiển thị) và #100 (báo khi phiếu chưa điền xong), phát hành 27/12/2026 17:32 ở `c669420` và 28/12/2026 00:41 ở `abaede8`. Chi tiết ở đợt 18 đến 20 trong `plans/261201-1051-hop-tep-ai-claude-cli/reports/trien-khai-production-hop-tep-ai.md`.
