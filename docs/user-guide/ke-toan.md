@@ -182,16 +182,17 @@ Kỳ tháng **tự tạo**: khi có phiếu ngày (có đơn giá), chuyển kho
 
 ### Công nợ vật tư trong trang Dự án
 
-Hai tab của nhóm **Vật tư & công nợ** trong trang Dự án đọc thẳng sổ Công nợ vật tư. Không có số nào được chép sang giao dịch dự án, và hai nguồn không bao giờ cộng gộp.
+**Dashboard** và hai tab của nhóm **Vật tư & công nợ** trong trang Dự án đọc thẳng sổ Công nợ vật tư. Không có số nào được chép sang giao dịch dự án, và hai nguồn không bao giờ cộng gộp.
 
+- **Dashboard**: hàng thẻ **"Theo sổ Công nợ vật tư"** gồm Phát sinh vật tư (TT), Còn nợ NCC (TT), Còn nợ NCC (HĐ) và Phiếu chưa chốt, bằng đúng hàng tổng của tab Công Nợ NCC khi không lọc. Công trình chưa có NCC nào trong sổ thì không có hàng này. Thẻ "Hóa đơn đã lấy" và "Thực tế" ở hàng trên lấy từ nguồn khác (sổ dự án hoặc sổ DT-HĐ-TT), không cộng với hàng này; "Hóa đơn đã lấy" chưa gồm VAT, còn số HĐ của sổ công nợ gồm VAT.
 - **Công Nợ NCC**: mỗi NCC một dòng, gồm Đầu kỳ, Phát sinh, Đã trả, Còn nợ cho cả TT và HĐ, cộng mọi Chủ thể, lũy kế toàn bộ. Số khớp đúng báo cáo **Công Nợ VT > Chi Tiết** ở chế độ "Toàn bộ" khi lọc theo công trình đó. Lọc NCC bằng ô **Lọc NCC**; khi đang lọc, hàng cuối ghi "Tổng các NCC đang lọc". Cột **Phiếu chưa chốt** đếm phiếu vật tư ngày chưa chốt vào sổ (dấu \* = có phiếu chưa có giá); tiền của các phiếu này chưa nằm trong số. Người có quyền Vật tư – Nhà cung cấp thấy link **"Mở sổ NCC"** ở từng NCC và **"Theo công trình →"**.
 - **Giao Dịch** có công tắc **Nguồn**: **Sổ công nợ vật tư (n dòng)** là lưới chỉ xem các dòng sổ, số dư đầu kỳ nằm ở dải riêng phía trên lưới (không tính vào n); **Sổ dự án (m dòng)** là giao dịch dự án như trước, vẫn thêm / sửa / xóa được. Mặc định mở Sổ công nợ vật tư khi sổ có dòng. Muốn sửa dòng sổ thì sửa ở **Công nợ vật tư > Nhập liệu** (link "Sửa ở Công nợ vật tư →"). Nếu tạm thời không đọc được sổ, trang báo và chỉ hiện Sổ dự án.
 
-**Quyền xem** giống tab Hợp đồng: ai xem được dự án đều thấy công nợ từng NCC và tổng ở tab Công Nợ NCC; muốn xem từng dòng sổ ở tab Giao Dịch thì cần thêm quyền đọc **Công nợ vật tư**. Không có quyền đó thì Giao Dịch chỉ có Sổ dự án.
+**Quyền xem** giống tab Hợp đồng: ai xem được dự án đều thấy công nợ từng NCC và tổng ở tab Công Nợ NCC và Dashboard; muốn xem từng dòng sổ ở tab Giao Dịch thì cần thêm quyền đọc **Công nợ vật tư**. Không có quyền đó thì Giao Dịch chỉ có Sổ dự án.
 
 Công trình dùng sổ đội (Đối chiếu DT-HĐ-TT): số HĐ ở tab Công Nợ NCC nay lấy từ sổ Công nợ vật tư, không còn lấy từ sổ Hóa đơn, và tab có thêm TT, đã trả. Vì vậy số khác trước đây.
 
-Công trình chưa có dự toán / sổ dự án: Cân Đối VT, Định Mức (và Dashboard, nếu công trình có sổ Công nợ vật tư) hiện ghi chú giải thích vì sao trống, kèm link sang hai tab trên.
+Công trình chưa có dự toán / sổ dự án: Cân Đối VT, Định Mức hiện ghi chú giải thích vì sao trống, kèm link sang hai tab trên.
 
 ---
 

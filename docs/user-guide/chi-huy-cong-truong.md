@@ -58,6 +58,8 @@ Màu viền thẻ:
 
 Công trình chưa dùng sổ thì giữ thẻ cũ **"Thực tế (đã nhập)"**, với dòng "Biến động: …%". Nếu tạm thời không đọc được sổ, Dashboard cũng hiện thẻ cũ này. Các thẻ khác của Dashboard không đổi.
 
+Ngay dưới là hàng thẻ **"Theo sổ Công nợ vật tư"**: phát sinh vật tư, còn nợ nhà cung cấp theo TT và HĐ, và số phiếu ngày chưa chốt vào sổ. Bấm **"Xem từng NCC →"** để mở tab Công Nợ NCC. Hàng này chỉ có khi công trình có nhà cung cấp trong sổ Công nợ vật tư.
+
 ### 4.2 Trang Tổng quan
 
 Vào bằng cách bấm thẻ ở trên, hoặc bấm nhóm **Đối chiếu DT-HĐ-TT** ở hàng trên. Trang này chỉ để xem. Từ trên xuống:
