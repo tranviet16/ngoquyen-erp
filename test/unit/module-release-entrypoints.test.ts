@@ -195,6 +195,7 @@ describe("module release entrypoint contract", () => {
       "lib/du-an/project-ledger/supplier-balances.ts",
       "lib/du-an/project-ledger/project-ledger-loader.ts",
       "lib/du-an/project-ledger/transactions-source.ts",
+      "lib/du-an/project-ledger/dashboard-cards.ts",
       // Nhập hóa đơn từ PDF: gọi AI, kho tệp, truy vấn, ghi sổ — chỉ server action trong
       // invoice-pdf-service.ts được lộ ra client (mỗi hàm có guard riêng).
       "lib/du-an/dt-hd-tt/invoice-pdf/extract-invoice.ts",
