@@ -205,6 +205,8 @@ describe("nguồn số màn chi tiết hợp đồng (integration)", () => {
     if (!d1?.figures || d1.figures.partyKind === "cdt") throw new Error("thiếu khối số đội");
     expect(d1.figures.ledger.lists).toMatchObject({ layHang: [], hoaDon: [], chuyenTien: [] });
     expect(d1.figures.ledger.debt.conPhaiTraTt).toBe("0");
+    expect(d1.figures.ledger.byEntity).toEqual([]);
+    expect((await loadContractListFigures(w.p1))[doi.id].debtTt).toBeNull();
     const d2 = await loadContractDetail(w.p1, cdtC.id, ADMIN);
     if (!d2?.figures || d2.figures.partyKind !== "cdt") throw new Error("thiếu khối số CĐT");
     expect(d2.figures.cdt.lists).toEqual({ nghiemThu: [], hoaDonXuat: [], daNhan: [] });

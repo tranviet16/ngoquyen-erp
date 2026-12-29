@@ -33,6 +33,16 @@ export function ContractDebtSection({ figures }: { figures: ContractFigures }) {
       </section>
     );
   }
+  if (figures.ledger.byEntity.length === 0) {
+    return (
+      <section className="space-y-2">
+        <h3 className="font-semibold">Công nợ</h3>
+        <p className="rounded bg-muted px-3 py-2 text-sm text-muted-foreground">
+          Sổ công nợ chưa có dòng nào của đối tác này ở công trình, nên chưa có số công nợ. Đây không phải là đã trả hết.
+        </p>
+      </section>
+    );
+  }
   const d = figures.ledger.debt;
   return (
     <section className="space-y-2">

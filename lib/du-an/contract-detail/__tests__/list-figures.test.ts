@@ -107,8 +107,13 @@ describe("buildListFigure", () => {
     expect(buildListFigure(cdt, canonical, cdtTotals)).toEqual({ debtTt: "350" });
   });
 
-  it("cặp không có dòng báo cáo thì công nợ 0", () => {
-    expect(buildListFigure(contract({ supplierId: 99 }), canonical, cdtTotals)).toEqual({ debtTt: "0" });
+  it("cặp chưa có dòng sổ: null, không phải 0", () => {
+    expect(buildListFigure(contract({ supplierId: 99 }), canonical, cdtTotals)).toEqual({ debtTt: null });
+  });
+
+  it("cặp có dòng sổ và đã trả hết: 0", () => {
+    const paid = { ...canonical, material: [reportRow(1, 99, "300"), reportRow(2, 99, "-300")] };
+    expect(buildListFigure(contract({ supplierId: 99 }), paid, cdtTotals)).toEqual({ debtTt: "0" });
   });
 
   it("không phải hợp đồng kinh tế hoặc chưa gắn đối tác: null", () => {

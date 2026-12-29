@@ -161,7 +161,7 @@ export type ContractFigures =
   | (ContractFiguresBase & { partyKind: LedgerPartyKind; ledger: LedgerFigures })
   | (ContractFiguresBase & { partyKind: "cdt"; cdt: CdtFigures });
 
-/** Cột "Công nợ còn lại (TT)" của danh mục; null với loại không có số. */
+/** Cột "Công nợ còn lại (TT)" của danh mục; null với loại không có số hoặc cặp chưa có dòng sổ. */
 export interface ListFigure {
   debtTt: string | null;
 }
