@@ -134,6 +134,7 @@ export interface CdtTotalsInput {
 /**
  * "Công nợ còn lại (TT)": NCC/đội = Σ `cuoiKyTt` của cặp qua mọi Chủ thể; CĐT = A' − C';
  * loại không phải hợp đồng kinh tế, chưa gắn đối tác, hoặc đã xóa = null.
+ * Cặp chưa có dòng nào trong sổ cũng là null: "chưa có sổ" khác với "đã trả hết" (0).
  */
 export function buildListFigure(
   contract: ContractRef,
@@ -151,5 +152,6 @@ export function buildListFigure(
     kind === "ncc" ? [canonical.material, contract.supplierId] : [canonical.labor, contract.contractorId];
   if (partyId == null) return { debtTt: null };
   const pairRows = rows.filter((r) => r.partyId === partyId && r.projectId === contract.projectId);
+  if (pairRows.length === 0) return { debtTt: null };
   return { debtTt: sumReportRows(pairRows).cuoiKyTt };
 }

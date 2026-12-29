@@ -28,7 +28,7 @@ Quyền: xem cần quyền **đọc** công trình; thêm hợp đồng cần **
 Bảng có các cột: Tên tài liệu, Loại, Đối tác, Giá trị theo DT, Giá trị theo TT, **Công nợ còn lại (TT)**, Ngày ký, Hết hạn, Trạng thái.
 
 - Cột **Đối tác** ghi "NCC · tên", "Đội · tên" hoặc "CĐT · tên". Hợp đồng chưa gắn đối tác có mã hiện tên chữ màu xám kèm "(chưa gắn danh mục)".
-- Cột **Công nợ còn lại (TT)**: NCC / đội là số cuối kỳ TT của cặp (cộng mọi Chủ thể, bằng báo cáo công nợ lũy kế); CĐT là nghiệm thu − tiền đã nhận. Loại không phải hợp đồng kinh tế ghi "—".
+- Cột **Công nợ còn lại (TT)**: NCC / đội là số cuối kỳ TT của cặp (cộng mọi Chủ thể, bằng báo cáo công nợ lũy kế); CĐT là nghiệm thu − tiền đã nhận. Loại không phải hợp đồng kinh tế ghi "—". NCC / đội chưa có dòng nào trong sổ công nợ ở công trình cũng ghi "—"; số 0 nghĩa là sổ có dòng và đã trả hết. Màn chi tiết của hợp đồng đó ghi câu "Sổ công nợ chưa có dòng nào…" thay cho phần Công nợ.
 - Nhãn **gộp N**: công trình có N hợp đồng với cùng đối tác; số của cặp được dùng chung cho cả N hợp đồng. Cột này cố ý không có dòng tổng (cộng sẽ bị trùng).
 - Băng xám "N hợp đồng chưa gắn đối tác nên chưa có số liệu": gắn đối tác để có số.
 

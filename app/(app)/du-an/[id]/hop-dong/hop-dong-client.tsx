@@ -29,7 +29,7 @@ export interface ContractListRow extends ContractRowLike {
   contractor?: PartyRef;
 }
 
-/** Số của cột "Công nợ còn lại (TT)" theo id hợp đồng. `debtTt` null: loại không có số. */
+/** Số của cột "Công nợ còn lại (TT)" theo id hợp đồng. `debtTt` null: loại không có số, hoặc cặp chưa có dòng sổ. */
 export type ContractListFigures = Record<number, { debtTt: string | null; groupSize: number }>;
 
 interface Props {
