@@ -17,11 +17,13 @@ const TABS: SupplierTab[] = [
   { href: "/chot-ky", label: "Chốt kỳ" },
   { href: "/doi-chieu", label: "Đối chiếu công nợ" },
 ];
-/** "Thanh toán" chèn ngay sau các tab vật tư / báo giá (trước Chốt kỳ). */
+/** "Hóa đơn" chèn ngay sau Vật tư ngày; "Thanh toán" sau các tab vật tư / báo giá (trước Chốt kỳ). Tính trên TABS. */
+const INVOICE_TAB_INDEX = 1;
 const PAYMENT_TAB_INDEX = 4;
 
-// Tab ghi chuyển khoản / thuế hoá đơn qua sổ cái cong-no-vt: chỉ hiện khi module đó đã phát hành
+// Hai tab ghi hóa đơn và chuyển khoản qua sổ cái cong-no-vt: chỉ hiện khi module đó đã phát hành
 // và người dùng có quyền đọc cong-no-vt (cùng điều kiện mà requireReleasedModuleRequest áp cho server action).
+const INVOICE_TAB: SupplierTab = { href: "/hoa-don", label: "Hóa đơn" };
 const PAYMENT_TAB: SupplierTab = { href: "/thanh-toan", label: "Thanh toán" };
 
 const ADMIN_TABS: SupplierTab[] = [{ href: "/kiem-tra-khop", label: "Kiểm tra khớp" }];
@@ -51,10 +53,9 @@ export default async function SupplierLayout({ params, children }: Props) {
       orderBy: { code: "asc" },
     }),
   ]);
-  const showPaymentTab = canReadCongNoVt && congNoVtReleased;
-  // Chèn "Thanh toán" ngay sau "Báo giá ↔ Thực nhập"
-  const baseTabs = showPaymentTab
-    ? [...TABS.slice(0, PAYMENT_TAB_INDEX), PAYMENT_TAB, ...TABS.slice(PAYMENT_TAB_INDEX)]
+  const showLedgerTabs = canReadCongNoVt && congNoVtReleased;
+  const baseTabs = showLedgerTabs
+    ? [...TABS.slice(0, INVOICE_TAB_INDEX), INVOICE_TAB, ...TABS.slice(INVOICE_TAB_INDEX, PAYMENT_TAB_INDEX), PAYMENT_TAB, ...TABS.slice(PAYMENT_TAB_INDEX)]
     : TABS;
   const tabs = isAdmin ? [...baseTabs, ...ADMIN_TABS] : baseTabs;
 

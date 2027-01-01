@@ -9,6 +9,7 @@
 
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { loadTaxItemIds } from "@/lib/vat-tu-ncc/tax-item";
 import { deliveryTargetOf, liveDefaults, proposalHasSeveralDocuments } from "./delivery-commit-checks";
 import { loadCrossFileNotices } from "./delivery-cross-file";
 import { loadFileDecisions } from "./delivery-duplicate-decisions";
@@ -25,10 +26,10 @@ import { readTokenOf } from "./inbox-store";
 
 export type { DeliveryReviewModel } from "./delivery-slip-state";
 
-/** Báo giá đang dùng, gom theo NCC. */
+/** Báo giá đang dùng, gom theo NCC. Bỏ mặt hàng thuế: số ở đó là thuế của một hóa đơn trước, không phải giá để điền sẵn. */
 async function liveQuotesBySupplier(): Promise<Record<number, SlipQuote[]>> {
   const rows = await prisma.supplierPriceQuote.findMany({
-    where: { deletedAt: null },
+    where: { deletedAt: null, itemId: { notIn: await loadTaxItemIds(prisma) } },
     select: { id: true, supplierId: true, itemId: true, unitPrice: true, effectiveFrom: true },
     orderBy: { id: "asc" },
   });

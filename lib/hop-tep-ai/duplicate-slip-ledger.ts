@@ -17,7 +17,7 @@ import { assertSlipsWritable, deliveryTargetOf, slipLabeler } from "./delivery-c
 import { deliveryCommitSlipSchema, type DeliveryCommitSlip } from "./delivery-commit-schema";
 import { loadSharePool } from "./delivery-cross-file";
 import { formatPlain, isoToDmy, taxCodeMismatch } from "./delivery-draft";
-import { needsTick, type DeliveryDuplicate } from "./delivery-duplicate-match";
+import { needsTick, vatTargetText, type DeliveryDuplicate } from "./delivery-duplicate-match";
 import type { SlipRef } from "./delivery-duplicate-groups";
 import { findDeliveryDuplicates } from "./delivery-duplicates";
 import type { HeldSlip, RecordedSlip } from "./delivery-recorded-slips";
@@ -57,10 +57,14 @@ export async function removeExtraCopy(tx: InboxTx, file: ReviewedFile, slip: Rec
       throw new Error("các dòng đã được chuyển sang nhiều công trình hoặc NCC khác — gỡ tay ở trang phiếu ngày");
     }
     const tax = slip.vatTransactionId === null ? null : await tx.ledgerTransaction.findFirst({
-      where: { id: slip.vatTransactionId, deletedAt: null }, select: { id: true, amountTt: true, invoiceNo: true, partyId: true, projectId: true },
+      where: { id: slip.vatTransactionId, deletedAt: null }, select: { id: true, amountTt: true, totalHd: true, invoiceNo: true, partyId: true, projectId: true },
     });
     if (tax && (tax.partyId !== slip.supplierId || tax.projectId !== first.projectId)) {
       throw new Error("dòng thuế GTGT của phiếu đã được chuyển sang NCC hoặc công trình khác — gỡ tay ở trang của NCC");
+    }
+    // Kế toán đã điền hóa đơn thật vào dòng thuế này: gỡ theo phiếu thì mất cả hóa đơn.
+    if (tax && tax.totalHd.gt(0)) {
+      throw new Error(`dòng thuế của phiếu đã thành hóa đơn «${tax.invoiceNo ?? "—"}» — xử lý hóa đơn ở tab Hóa đơn của NCC trước, rồi gỡ phiếu`);
     }
     for (const row of rows) await softDeleteDeliveryInTx(tx, { id: row.id, supplierId: row.supplierId }, { adminUserId: null });
     if (tax) await new LedgerService("material").softDelete(tax.id, tx);
@@ -87,7 +91,7 @@ function warningText(slip: DeliveryCommitSlip, d: DeliveryDuplicate): string {
   const on = d.date ? ` ngày ${isoToDmy(d.date)}` : "";
   const name = `Phiếu ${slipNumberText(slip.slipNumber)}`;
   if (d.kind === "slip") return `${name}: tệp #${d.targetId} đã ghi phiếu ${slipNumberText(d.recorded!.slipNumber)}${on} có thể là cùng tờ.`;
-  if (d.kind === "vat") return `${name}: công nợ NCC đã có dòng Thuế HĐ #${d.targetId}${on} trong cùng tháng (số hóa đơn «${d.source || "—"}»).`;
+  if (d.kind === "vat") return `${name}: ${vatTargetText(d)} trong cùng tháng.`;
   const row = `sổ đã có dòng #${d.targetId} (${d.source}) cùng vật tư, SL ${formatPlain(Number(d.qty))}${on}`;
   return d.kind === "sum" ? `${name}: ${row}, đúng bằng ${waysText(d.ways!, false)}. Có thể phiếu đã được nhập gộp vào dòng đó.` : `${name}: ${row}.`;
 }
@@ -134,6 +138,6 @@ export async function prepareHeldSlip(tx: InboxTx, file: ReviewedFile, held: Hel
       ...duplicates.filter(needsTick).map((d) => ({ key: `${file.id}|${d.key}`, text: warningText(reviewed, d) })),
     ],
     write: async () => (await writeSlips(tx, { itemId: file.id, manySlips: file.slipCount > 1, facts, labelled }, [reviewed], { stored, queries, statements }))[0],
-    notes: reviewed.vat === null && printed.vatAmount ? [`Phiếu ${reviewed.no} của tệp #${file.id} có in thuế GTGT: thuế chưa được ghi, nhập tay ở tab Thanh toán nếu cần.`] : [],
+    notes: reviewed.vat === null && printed.vatAmount ? [`Phiếu ${reviewed.no} của tệp #${file.id} có in thuế GTGT: thuế chưa được ghi, nhập tay ở tab Hóa đơn của NCC nếu cần.`] : [],
   };
 }

@@ -40,7 +40,7 @@ describe("trang phiếu giao hàng đã chuyển", () => {
     expect(text).toContain("Phiếu 1 · hàng trên, bên trái · số 0071 · 03/12/2026 · Xi măng Phương Minh");
     expect(text).toContain("Phiếu 3 · hàng dưới · không có số · 03/12/2026 · Bãi cát Sông Lam");
     expect(text).toContain("Thuế GTGT 96.000 đ, số hóa đơn «HĐ-71»");
-    expect(html).toContain('href="/vat-tu-ncc/11/thanh-toan?projectId=20"');
+    expect(html).toContain('href="/vat-tu-ncc/11/hoa-don?projectId=20"');
     expect(text).toContain("Phiếu 2 · hàng trên, bên phải · số 0072 · 04/12/2026");
     expect(text).toContain("Phiếu 4 · góc dưới · không có số");
     expect(text).toContain("Phiếu 5 · góc trái · không có số · ngày in «tháng 12»");

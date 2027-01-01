@@ -11,17 +11,20 @@
 import { ZodError } from "zod";
 import { ModuleRequestError } from "@/lib/acl/released-module-request";
 import { BankPaymentRepeatError } from "@/lib/cong-no-vt/bank-payment-repeat";
+import { SupplierInvoiceConfirmError, type InvoiceConfirmation } from "@/lib/cong-no-vt/supplier-invoice-rules";
 import { MaterialScopeError, type MaterialScopeErrorCode } from "./pair-scope";
 
 /**
  * `code`: mã lỗi nghiệp vụ của MaterialScopeError (vd. `signed_period`, `cutover_locked`) nếu có, hoặc `bank_repeat`:
- * khoản nhập tay lặp lại khoản đã ghi từ sổ ngân hàng — gửi lại kèm `bankLedgerIds` đã xác nhận thì ghi được.
+ * khoản nhập tay lặp lại khoản đã ghi từ sổ ngân hàng — gửi lại kèm `bankLedgerIds` đã xác nhận thì ghi được. `invoice_confirm`:
+ * hóa đơn có điều phải hỏi trước khi ghi — gửi lại kèm `key` của các `confirmations` đã đồng ý.
  */
 export type ActionFailure = {
   ok: false;
   message: string;
-  code?: MaterialScopeErrorCode | BankPaymentRepeatError["code"];
+  code?: MaterialScopeErrorCode | BankPaymentRepeatError["code"] | SupplierInvoiceConfirmError["code"];
   bankLedgerIds?: number[];
+  confirmations?: InvoiceConfirmation[];
 };
 export type ActionResult<T extends object = object> = ({ ok: true } & T) | ActionFailure;
 
@@ -34,6 +37,7 @@ export const GENERIC_ACTION_MESSAGE = "Lỗi hệ thống — thử lại hoặc
  */
 export function userFacingMessage(err: unknown, generic: string = GENERIC_ACTION_MESSAGE): string {
   if (err instanceof MaterialScopeError || err instanceof BankPaymentRepeatError || err instanceof ModuleRequestError) return err.message;
+  if (err instanceof SupplierInvoiceConfirmError) return err.message;
   if (err instanceof ZodError) return err.issues.map((issue) => issue.message).join("; ") || generic;
   if (err instanceof Error && err.constructor === Error && err.message) return err.message;
   return generic;
@@ -54,6 +58,7 @@ export async function runAction<T extends object>(
     const message = userFacingMessage(err, generic);
     if (message === generic) console.error(`[${logTag}]`, err);
     if (err instanceof BankPaymentRepeatError) return { ok: false, message, code: err.code, bankLedgerIds: err.ledgerIds };
+    if (err instanceof SupplierInvoiceConfirmError) return { ok: false, message, code: err.code, confirmations: err.confirmations };
     return err instanceof MaterialScopeError ? { ok: false, message, code: err.code } : { ok: false, message };
   }
 }

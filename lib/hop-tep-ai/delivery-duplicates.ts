@@ -16,6 +16,7 @@ import { recordedSlipsOf } from "./delivery-recorded-slips";
 import { compareSlipNumbers } from "./delivery-slip-number";
 import { otherSharesAt, type SharePool } from "./delivery-summed-rows";
 import type { InboxTx } from "./handoff-tx";
+import { loadTaxItemIds } from "@/lib/vat-tu-ncc/tax-item";
 
 /** Tiền tố ghi chú của dòng nghiệp vụ đến từ hộp tệp (truy ngược về mục qua `#id`). */
 export const INBOX_NOTE_PREFIX = "Hộp tệp AI #";
@@ -111,25 +112,47 @@ const meetsHandRow = (slips: readonly ReviewedSlip[], rows: readonly LedgerRowFo
   rows.some((r) => r.recorded === null && slips.some((s) =>
     s.supplierId === r.supplierId && s.projectId === r.projectId && s.lines.some((l) => l.date === r.date && l.itemId === r.itemId)));
 
-/** Dòng Thuế HĐ chưa xóa cùng NCC, công trình, cùng tháng với chứng từ: thuế đó có thể đã được nhập tay. */
-async function vatDuplicates(client: DuplicateClient, slip: DuplicateSlipQuery, vatDate: string): Promise<DeliveryDuplicate[]> {
+/**
+ * Thuế chưa xóa cùng NCC, công trình, cùng tháng với chứng từ, đã cộng vào nợ thực tế: dòng Thuế HĐ (theo ngày ghi sổ hoặc
+ * ngày hóa đơn), phiếu ngày hoặc dòng lấy hàng nhập tay có mặt hàng thuế. Hóa đơn không cộng VAT vào nợ thực tế thì không tính.
+ */
+async function vatDuplicates(client: DuplicateClient & Pick<InboxTx, "item">, slip: DuplicateSlipQuery, vatDate: string): Promise<DeliveryDuplicate[]> {
   const day = dayOf(vatDate);
+  const month = {
+    gte: new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1)),
+    lt: new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 1)),
+  };
+  const taxItemIds = await loadTaxItemIds(client);
   const rows = await client.ledgerTransaction.findMany({
     where: {
-      ledgerType: "material", transactionType: "thue_hd", partyId: slip.supplierId, projectId: slip.projectId, deletedAt: null,
-      date: {
-        gte: new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1)),
-        lt: new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 1)),
-      },
+      ledgerType: "material", partyId: slip.supplierId, projectId: slip.projectId, deletedAt: null, totalTt: { gt: 0 },
+      OR: [
+        { transactionType: "thue_hd", OR: [{ date: month }, { invoiceDate: month }] },
+        // Dòng sinh từ phiếu thì nêu chính phiếu đó ở dưới.
+        { transactionType: "lay_hang", deliveryId: null, itemId: { in: taxItemIds }, date: month },
+      ],
     },
-    select: { id: true, date: true, amountTt: true, invoiceNo: true },
+    select: { id: true, date: true, totalTt: true, invoiceNo: true, transactionType: true },
     orderBy: { id: "asc" },
     take: 20,
   });
-  return rows.map((r) => ({
-    ...NO_TARGET, key: `vat:${slip.no}:${r.id}`, kind: "vat", at: [{ no: slip.no, lineIndexes: [] }],
-    targetId: r.id, date: isoOf(r.date), projectId: slip.projectId, amount: r.amountTt.toString(), source: (r.invoiceNo ?? "").slice(0, 60),
-  }));
+  const taxSlips = await client.supplierDeliveryDaily.findMany({
+    where: { supplierId: slip.supplierId, projectId: slip.projectId, deletedAt: null, itemId: { in: taxItemIds }, date: month },
+    select: { id: true, date: true, unitPrice: true, totalAmount: true },
+    orderBy: { id: "asc" },
+    take: 20,
+  });
+  const base = { ...NO_TARGET, kind: "vat" as const, at: [{ no: slip.no, lineIndexes: [] }], projectId: slip.projectId };
+  return [
+    ...rows.map((r) => ({
+      ...base, key: `vat:${slip.no}:${r.id}`, targetId: r.id, date: isoOf(r.date), amount: r.totalTt.toString(),
+      source: (r.invoiceNo ?? "").slice(0, 60), ...(r.transactionType === "lay_hang" ? { taxFrom: "item" as const } : {}),
+    })),
+    ...taxSlips.map((s) => ({
+      ...base, key: `vat:${slip.no}:d${s.id}`, targetId: s.id, date: isoOf(s.date), taxFrom: "slip" as const,
+      amount: s.unitPrice === null || s.totalAmount === null ? null : s.totalAmount.toString(),
+    })),
+  ];
 }
 
 /**

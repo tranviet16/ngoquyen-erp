@@ -38,7 +38,7 @@ Hệ thống chuẩn hoá tất cả ngày ghi sổ cái về **ngày nghiệp v
 
 **Loại giao dịch công nợ vật tư:**
 - **Lấy hàng** (lay_hang): tăng nợ — phiếu giao nhận ngày
-- **Thuế hoá đơn** (thue_hd): tăng nợ ở cột TT — ghi qua tab Thanh toán (bắt buộc số hoá đơn, khác ngày HĐ)
+- **Thuế hoá đơn** (thue_hd): một hóa đơn của NCC, ghi ở tab **Hóa đơn** — cột HĐ tăng bằng tổng thanh toán, cột TT chỉ tăng khi cộng VAT vào nợ thực tế (mục 3.3)
 - **Thanh toán** (thanh_toan): giảm nợ — chuyển khoản
 - **Điều chỉnh** (dieu_chinh): dương → phát sinh, âm → đã trả — lối thoát khi cần sửa kỳ đã ký
 
@@ -52,22 +52,40 @@ Công nợ vật tư được theo dõi theo **cặp NCC × công trình**. Mỗ
 - Mỗi cặp có dữ liệu tới 26/10 có một kỳ **"Kỳ chuyển đổi (khóa)"** 01/01/2026 → 26/10/2026, đã ký, không gỡ ký được. Kỳ đầu tiên chốt trong ERP là **27/10/2026 → 26/11/2026**.
 - Cặp được duyệt "lũy kế" khi import có 2 dòng **"Lũy kế chuyển đổi"** ngày 26/12/2025 (tổng lấy hàng và tổng đã trả từ trước tới cuối 2025). Cặp còn lại có số dư ban đầu ròng asOf 31/12/2025.
 
-### 3.3 Nhập liệu công nợ — Thanh toán & Thuế hoá đơn
+### 3.3 Nhập liệu công nợ — Thanh toán & Hóa đơn
 
 1. Menu → **Công nợ vật tư > Nhập liệu**
 2. Chọn **Công trình cho dòng mới** (bắt buộc) ở phía trên lưới, rồi thêm dòng
 3. Chọn loại:
    - **Trả tiền**: chuyển khoản thường
    - **Lấy hàng**: ghi không dùng (sinh tự động từ phiếu ngày sau chốt kỳ)
-   - **Thuế hoá đơn**: ghi qua tab **Thanh toán** trong `/vat-tu-ncc/[NCC]/thanh-toan?projectId=…` (bắt buộc số hoá đơn, ngày ghi sổ khác ngày HĐ)
+   - **Thuế hoá đơn**: nhập ở tab **Hóa đơn** của NCC (xem dưới), không nhập ở lưới này
 4. Điền:
    - Nhà cung cấp
    - Ngày (ngày sổ — múi giờ Bangkok; phải sau 26/10/2026 và không rơi vào kỳ đã ký của cặp)
    - Số tiền
-   - Số hoá đơn (bắt buộc khi loại Thuế hoá đơn)
 5. Click **Lưu**
 
 Lưới hiện 200 dòng mỗi trang, mới nhất trước; dùng nút **Trước / Sau** phía trên lưới để xem các dòng cũ hơn (dòng tổng "Hiển thị … / … bản ghi" cho biết tổng số dòng sổ).
+
+**Nhập hóa đơn của NCC.** Mở **Vật tư NCC**, chọn NCC và công trình, vào tab **Hóa đơn** (cạnh **Vật tư ngày**), bấm **Thêm hóa đơn**:
+
+1. Gõ số hóa đơn, ngày hóa đơn, tiền hàng chưa VAT. Thuế suất lấy theo hóa đơn gần nhất của NCC; tiền VAT tự tính, sửa được cho đúng hóa đơn. Hóa đơn có nhiều mức thuế thì chọn **Nhiều mức** rồi gõ VAT.
+2. Ô **Cộng VAT vào nợ thực tế** luôn tắt sẵn. Cách thường dùng: để tắt, và nhập tiền thuế bằng mặt hàng **Thuế GTGT** ở Vật tư ngày. Chỉ tick khi thuế của hóa đơn này **không** nhập ở Vật tư ngày. Dòng chữ dưới ô nêu các khoản thuế tháng đó đã có.
+3. Bấm **Lưu**. Nợ hóa đơn (HĐ) tăng bằng tổng thanh toán; nợ thực tế (TT) chỉ tăng phần VAT nếu đã tick.
+
+Ngày ghi sổ là ngày hóa đơn; nếu ngày đó đã khóa thì hệ thống ghi vào hôm nay và giữ nguyên ngày hóa đơn. Bấm **Đổi** để chọn ngày khác.
+
+Hệ thống hỏi trước khi lưu, mặc định là **Không lưu**, khi:
+
+- NCC đã có số hóa đơn này, ở công trình nào cũng vậy;
+- hóa đơn có ngày tới hết 26/10/2026 (hoặc tới hết ngày của số dư ban đầu): số liệu chuyển đổi có thể đã gồm hóa đơn đó, đối chiếu số nợ hóa đơn được nêu trước khi đồng ý;
+- tick cộng VAT mà tháng đó đã có thuế trong nợ thực tế: thuế sẽ bị cộng hai lần;
+- tick cộng VAT mà cặp chưa có kỳ đối chiếu: lần ghi này mở kỳ đầu tiên và đưa phiếu có giá của kỳ đó vào công nợ.
+
+**Thuế chưa có hóa đơn** (theo biên bản đối chiếu): bấm **Thêm thuế tạm**, chỉ gõ số chứng từ, ngày và tiền thuế. Khi hóa đơn thật về, bấm **Sửa** ở chính dòng đó rồi điền số hóa đơn, tiền hàng và VAT; không thêm dòng mới. Nếu dòng tạm nằm trong kỳ đã ký và bạn không phải admin thì thêm hóa đơn riêng, để tắt ô cộng VAT.
+
+**Trừ nợ hóa đơn:** nhập **Số tiền HĐ** khi ghi chuyển khoản ở tab **Thanh toán**. Đóng đợt thanh toán hiện chỉ trừ nợ thực tế, chưa trừ nợ hóa đơn.
 
 **Khoản đã ghi từ sổ ngân hàng.** Chủ AI có thể ghi thanh toán NCC thẳng từ sổ ngân hàng ([Hộp tệp AI](hop-tep-ai.md), theo lô). Ở tab **Thanh toán** của NCC, cột **Nguồn** của các dòng đó ghi **Sổ ngân hàng — lô #N** (ở lưới Nhập liệu: cột Ghi chú). Trước khi nhập một khoản chuyển khoản, xem khoản đó đã có chưa.
 
@@ -78,7 +96,7 @@ Nếu nhập tay (hoặc sửa một dòng thành) một khoản thanh toán **c
 
 Phím Enter hay Esc lúc hộp hỏi đang mở là **Không lưu**. Dán nhiều dòng vào lưới thì hỏi chung cho mọi dòng trùng (nêu số thứ tự dòng, mỗi câu hỏi tối đa 10 khoản đã có); bấm **Không lưu** thì không dòng nào được ghi. Hệ thống không hỏi khi hai khoản đều nhập tay, khi lệch quá 10 ngày, khi gộp nhiều lần chuyển tiền thành một dòng, hay khi **đóng đợt thanh toán**: các trường hợp này vẫn phải tự kiểm.
 
-**Ghi trong giai đoạn khoá (chỉ admin)**: ở tab **Thanh toán** của NCC, admin ghi / sửa / xoá được chuyển khoản hoặc thuế hoá đơn có ngày ≤ 26/10/2026 hoặc rơi vào kỳ đã ký. Hệ thống hiện thông báo khoá kèm câu hỏi xác nhận; bấm OK thì dòng được ghi đúng ngày nhập, các bảng đối chiếu đã ký của cặp từ ngày đó trở đi được tính lại số (giữ ngày ký, ghi lại người sửa). Dòng sinh từ đợt thanh toán vẫn không sửa tay được; lưới Nhập liệu vẫn từ chối các ngày này.
+**Ghi trong giai đoạn khoá (chỉ admin)**: ở tab **Thanh toán** và tab **Hóa đơn** của NCC, admin ghi / sửa / xoá được chuyển khoản hoặc hóa đơn có ngày ghi sổ ≤ 26/10/2026 hoặc rơi vào kỳ đã ký. Hệ thống hiện thông báo khoá kèm câu hỏi xác nhận; bấm OK thì dòng được ghi đúng ngày nhập, các bảng đối chiếu đã ký của cặp từ ngày đó trở đi được tính lại số (giữ ngày ký, ghi lại người sửa). Dòng sinh từ đợt thanh toán vẫn không sửa tay được; lưới Nhập liệu vẫn từ chối các ngày này.
 
 **Kế hoạch thanh toán** (`/thanh-toan/ke-hoach`): dòng loại **Vật tư** và **Nhân công** phải chọn **công trình** trước. Chủ thể tự điền theo công trình và bị khoá. Đợt đóng sẽ ghi "Trả tiền" vào sổ công nợ vật tư của đúng cặp NCC × công trình, với ngày là ngày đóng đợt (khoá kỳ và mốc chuyển đổi áp như nhau cho hai loại).
 
@@ -115,7 +133,7 @@ Phím Enter hay Esc lúc hộp hỏi đang mở là **Không lưu**. Dán nhiề
    - LH TT: lấy hàng TT
    - Trả TT: thanh toán TT
    - Nợ TT: còn nợ TT
-   - LH HĐ, Trả HĐ, Nợ HĐ: như trên nhưng cột thuế hoá đơn (HĐ luôn = 0 nếu không có thuế)
+   - LH HĐ, Trả HĐ, Nợ HĐ: như trên nhưng theo hóa đơn đã nhập
 5. Click **Xuất Excel** để tải file `cong-no-monthly-T<tháng>-<năm>.xlsx`. File theo đúng Chủ thể, mốc và Loại NCC đang xem; tiêu đề ghi loại khi có lọc.
 
 ### 3.6 Chi tiết sổ cái — Theo cửa sổ thời gian

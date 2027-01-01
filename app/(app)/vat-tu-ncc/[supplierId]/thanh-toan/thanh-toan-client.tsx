@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
@@ -15,6 +16,7 @@ import { SortableTableHead } from "@/components/sortable-table/sortable-table-he
 import { useSortableRows } from "@/components/sortable-table/use-sortable-rows";
 import { BankRepeatCancelled, createBankRepeatConfirm } from "@/components/ledger-grid/bank-repeat-confirm";
 import { useBankRepeatDialog } from "@/components/ledger-grid/use-bank-repeat-dialog";
+import { isLockedRefusal, LOCK_CONFIRM_TAIL } from "@/components/vat-tu-ncc/save-with-lock-confirm";
 import {
   createMaterialTransactionAction,
   patchMaterialTransactionAction,
@@ -22,15 +24,11 @@ import {
 } from "@/lib/cong-no-vt/material-ledger-actions";
 import { transactionSchema, type TransactionInput } from "@/lib/cong-no-vt/schemas";
 import type { ActionResult } from "@/lib/vat-tu-ncc/action-result";
-import { TRANSACTION_TYPE_LABELS } from "@/lib/ledger/transaction-classification";
 import { formatDate, formatNumber } from "@/lib/utils/format";
-
-type PaymentType = "thanh_toan" | "thue_hd";
 
 export type PaymentTxRow = {
   id: number;
   date: string;
-  transactionType: PaymentType;
   entityId: number;
   projectId: number | null;
   amountTt: string;
@@ -66,32 +64,17 @@ interface Props {
   canOverrideLocked?: boolean;
 }
 
-/** Lỗi khoá kỳ mà admin được phép xác nhận để vẫn ghi / sửa / xoá. */
-const isLockedRefusal = (r: ActionResult) => !r.ok && (r.code === "signed_period" || r.code === "cutover_locked");
-
 function sourceLabel(r: PaymentTxRow) {
   if (r.fromRound) return "Đợt thanh toán";
   return r.bankBatchId === null ? "Nhập tay" : `Sổ ngân hàng — lô #${r.bankBatchId}`;
 }
 
-const LOCK_CONFIRM_TAIL =
-  "Công nợ, báo cáo và bảng đối chiếu đã ký của kỳ này và các kỳ sau sẽ được cập nhật theo " +
-  "(có ghi lại người sửa).";
-
 type FormInput = z.input<typeof transactionSchema>;
-
-const TYPE_OPTIONS: { value: PaymentType; label: string }[] = [
-  { value: "thanh_toan", label: "Chuyển khoản" },
-  { value: "thue_hd", label: TRANSACTION_TYPE_LABELS.thue_hd },
-];
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
-/** Nội dung tự sinh: thuế HĐ theo số + ngày hoá đơn, chuyển khoản theo ngày ghi sổ. */
-function buildContent(type: PaymentType, date: string, invoiceNo?: string | null, invoiceDate?: string | null) {
-  if (type === "thue_hd") return `Thuế HĐ: ${invoiceNo?.trim() ?? ""} ngày ${isoToDmy(invoiceDate)}`;
-  return `CK ngày ${isoToDmy(date)}`;
-}
+/** Nội dung tự sinh theo ngày ghi sổ. */
+const buildContent = (date: string) => `CK ngày ${isoToDmy(date)}`;
 
 const SELECT_CLASS = "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm";
 
@@ -132,15 +115,12 @@ export function ThanhToanClient({
     resolver: zodResolver(transactionSchema),
     defaultValues: emptyValues(),
   });
-  const { register, handleSubmit, control, setValue, reset, setError, formState: { errors } } = form;
-  const type = useWatch({ control, name: "transactionType" }) as PaymentType;
+  const { register, handleSubmit, control, setValue, reset, formState: { errors } } = form;
   const date = useWatch({ control, name: "date" });
-  const watchedInvoiceNo = useWatch({ control, name: "invoiceNo" });
   const watchedInvoiceDate = useWatch({ control, name: "invoiceDate" });
 
   const sortColumns = useMemo(() => ({
     date: { accessor: (r: PaymentTxRow) => r.date, kind: "date" as const },
-    type: { accessor: (r: PaymentTxRow) => TRANSACTION_TYPE_LABELS[r.transactionType], kind: "text" as const },
     entity: { accessor: (r: PaymentTxRow) => entityMap.get(r.entityId) ?? "", kind: "text" as const },
     project: { accessor: (r: PaymentTxRow) => (r.projectId ? projectMap.get(r.projectId) ?? "" : ""), kind: "text" as const },
     tt: { accessor: (r: PaymentTxRow) => r.totalTt, kind: "currency" as const },
@@ -162,7 +142,7 @@ export function ThanhToanClient({
     setEditingId(r.id);
     reset({
       date: r.date,
-      transactionType: r.transactionType,
+      transactionType: "thanh_toan",
       entityId: r.entityId,
       partyId: supplierId,
       projectId: r.projectId ?? projectId,
@@ -174,16 +154,12 @@ export function ThanhToanClient({
   }
 
   const onValid = async (data: TransactionInput) => {
-    if (data.transactionType === "thue_hd" && !data.invoiceDate) {
-      setError("invoiceDate", { message: "Thuế hoá đơn bắt buộc có ngày hoá đơn" });
-      return;
-    }
     const payload: TransactionInput = {
       ...data,
       partyId: supplierId,
       invoiceNo: data.invoiceNo?.trim() || null,
       invoiceDate: data.invoiceDate || null,
-      content: buildContent(data.transactionType as PaymentType, data.date, data.invoiceNo, data.invoiceDate),
+      content: buildContent(data.date),
     };
     setSaving(true);
     try {
@@ -258,17 +234,17 @@ export function ThanhToanClient({
   }
 
   const showForm = canCreate || (canEdit && editingId != null);
-  const isTax = type === "thue_hd";
 
   return (
     <div className="space-y-4">
       {bankRepeatDialog}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight">Thanh toán và thuế hoá đơn</h2>
+          <h2 className="text-lg font-semibold tracking-tight">Thanh toán</h2>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Ghi chuyển khoản và thuế hoá đơn của NCC vào sổ cái công nợ vật tư. Thuế hoá đơn làm tăng nợ; kỳ đã ký
-            {canOverrideLocked ? " chỉ admin ghi/sửa được (có hỏi xác nhận)." : " không ghi/sửa được."}
+            Ghi chuyển khoản cho NCC vào sổ cái công nợ vật tư. Kỳ đã ký
+            {canOverrideLocked ? " chỉ admin ghi/sửa được (có hỏi xác nhận)." : " không ghi/sửa được."} Hóa đơn và thuế nhập ở{" "}
+            <Link href={`/vat-tu-ncc/${supplierId}/hoa-don?projectId=${projectId}`} className="font-medium text-primary underline">tab Hóa đơn</Link>.
           </p>
         </div>
         <div className="rounded-md border px-4 py-2 text-right">
@@ -279,13 +255,7 @@ export function ThanhToanClient({
 
       {showForm && (
         <form onSubmit={handleSubmit(onValid)} className="space-y-3 rounded-md border p-3">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <div>
-              <Label>Loại</Label>
-              <select className={SELECT_CLASS} {...register("transactionType")}>
-                {TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-            </div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
             <div>
               <Label>Ngày ghi sổ</Label>
               <DateInput value={date ?? ""} onChange={(v) => setValue("date", v, { shouldValidate: true })} />
@@ -323,12 +293,12 @@ export function ThanhToanClient({
               {errors.amountHd && <p className="text-xs text-destructive">{errors.amountHd.message}</p>}
             </div>
             <div>
-              <Label>Số HĐ{isTax ? " (bắt buộc)" : ""}</Label>
+              <Label>Số HĐ</Label>
               <Input type="text" {...register("invoiceNo")} />
               {errors.invoiceNo && <p className="text-xs text-destructive">{errors.invoiceNo.message}</p>}
             </div>
             <div>
-              <Label>Ngày HĐ{isTax ? " (bắt buộc)" : ""}</Label>
+              <Label>Ngày HĐ</Label>
               <DateInput
                 value={watchedInvoiceDate ?? ""}
                 onChange={(v) => setValue("invoiceDate", v, { shouldValidate: true })}
@@ -340,7 +310,7 @@ export function ThanhToanClient({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-0.5">
               <p className="text-xs text-muted-foreground">
-                Nội dung: {buildContent(type, date, watchedInvoiceNo, watchedInvoiceDate)}
+                Nội dung: {buildContent(date)}
               </p>
               {cutoverDate && (
                 <p className={date && date <= cutoverDate ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
@@ -371,7 +341,6 @@ export function ThanhToanClient({
           <thead className="bg-muted/50">
             <tr className="text-left">
               <SortableTableHead column="date" label="Ngày" sort={sort} onToggle={toggleSort} className="font-medium" />
-              <SortableTableHead column="type" label="Loại" sort={sort} onToggle={toggleSort} className="font-medium" />
               <SortableTableHead column="entity" label="Chủ thể" sort={sort} onToggle={toggleSort} className="font-medium" />
               <SortableTableHead column="project" label="Công trình" sort={sort} onToggle={toggleSort} className="font-medium" />
               <SortableTableHead column="tt" label="TT" sort={sort} onToggle={toggleSort} align="right" className="font-medium" />
@@ -386,8 +355,8 @@ export function ThanhToanClient({
           </thead>
           <tbody>
             {rows.length === 0 && (
-              <tr><td colSpan={12} className="px-3 py-6 text-center text-muted-foreground">
-                Chưa có giao dịch thanh toán hoặc thuế hoá đơn nào của NCC này.
+              <tr><td colSpan={11} className="px-3 py-6 text-center text-muted-foreground">
+                Chưa có khoản thanh toán nào cho NCC này.
               </td></tr>
             )}
             {sortedRows.map((r) => {
@@ -396,7 +365,6 @@ export function ThanhToanClient({
               return (
                 <tr key={r.id} className={editingId === r.id ? "border-t bg-muted/40" : "border-t"}>
                   <td className="px-3 py-2 whitespace-nowrap">{formatDate(r.date)}</td>
-                  <td className="px-3 py-2 whitespace-nowrap">{TRANSACTION_TYPE_LABELS[r.transactionType]}</td>
                   <td className="px-3 py-2">{entityMap.get(r.entityId) ?? `#${r.entityId}`}</td>
                   <td className="px-3 py-2">{r.projectId ? projectMap.get(r.projectId) ?? `#${r.projectId}` : ""}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{formatNumber(r.totalTt)}</td>

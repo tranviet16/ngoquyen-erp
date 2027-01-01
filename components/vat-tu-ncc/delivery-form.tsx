@@ -9,6 +9,8 @@ import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { deliverySchema, type DeliveryInput } from "@/lib/vat-tu-ncc/schemas";
 import { resolveQuote, type QuoteLike } from "@/lib/vat-tu-ncc/quote-resolver";
+import { isTaxItemName } from "@/lib/vat-tu-ncc/tax-item";
+import type { AddedVatNotice } from "@/lib/cong-no-vt/supplier-invoice-taxes";
 import { formatDate, formatNumber } from "@/lib/utils/format";
 import {
   QuickCreateOption,
@@ -37,10 +39,11 @@ interface Props {
   defaultValues?: Partial<DeliveryInput>;
   /** Trang đang xem một cặp NCC × công trình: công trình cố định, không đổi được trong form. */
   lockedProjectId?: number;
+  addedVat?: AddedVatNotice[];
   onSubmit: (d: DeliveryInput) => Promise<void>;
 }
 
-export function DeliveryForm({ supplierId, mode, quotes, items: baseItems, projects: baseProjects, defaultValues, lockedProjectId, onSubmit }: Props) {
+export function DeliveryForm({ supplierId, mode, quotes, items: baseItems, projects: baseProjects, defaultValues, lockedProjectId, addedVat = [], onSubmit }: Props) {
   const items = useOptionsWithCreated("item", baseItems, toItemOption);
   const projects = useOptionsWithCreated("project", baseProjects, toProjectOption);
   // Form nằm trong hộp thoại Thêm/Sửa phiếu → hộp thoại "Tạo mới" phải là hộp thoại con của nó.
@@ -69,11 +72,16 @@ export function DeliveryForm({ supplierId, mode, quotes, items: baseItems, proje
   const watchUnitPrice = useWatch({ control: form.control, name: "unitPrice" });
   const unitPriceDirty = !!form.formState.dirtyFields.unitPrice;
 
+  // Phiếu thuế là số thuế của một hóa đơn: không điền theo báo giá, và nhắc khi tháng đó đã có VAT trong nợ thực tế.
+  const isTax = isTaxItemName(items.find((i) => i.id === Number(watchItemId))?.name);
+  const vatNotices = isTax ? addedVat.filter((n) => n.ranges.some((r) => r.from <= watchDate && watchDate <= r.to)) : [];
+
   const suggestedQuote = useMemo(() => {
+    if (isTax) return null;
     const day = new Date(watchDate);
     if (Number.isNaN(day.getTime())) return null;
     return resolveQuote(quotes, Number(watchItemId), day);
-  }, [quotes, watchItemId, watchDate]);
+  }, [quotes, watchItemId, watchDate, isTax]);
 
   // Chỉ ở form tạo: khi vật tư/ngày đổi và người dùng chưa tự gõ đơn giá thì điền theo báo giá hiệu lực.
   // Không có báo giá hiệu lực → để trống (không lấy giá phiếu cũ).
@@ -128,6 +136,7 @@ export function DeliveryForm({ supplierId, mode, quotes, items: baseItems, proje
             </select>
           </FormControl><FormMessage /></FormItem>
         )} />
+        {vatNotices.map((n) => <p key={n.id} className="text-xs text-amber-800 dark:text-amber-300">{n.text}</p>)}
 
         <div className="grid grid-cols-2 gap-3">
           <FormField control={form.control} name="qty" render={({ field }) => (

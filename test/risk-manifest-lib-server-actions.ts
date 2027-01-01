@@ -17,6 +17,7 @@ export const LIB_SERVER_ACTION_RISK_MANIFEST: readonly RiskManifestRecord[] = [
   // Công nợ vật tư
   action("lib-material-ledger", "lib/cong-no-vt/material-ledger-service.ts", "P0", "finance", defined("cong-no-vt module access by level (read, create, edit) including bulk upserts; administrator-only single-row create, patch, and delete")),
   action("lib-material-ledger-actions", "lib/cong-no-vt/material-ledger-actions.ts", "P0", "finance", defined("cong-no-vt module access by level, then the material ledger service's own checks")),
+  action("lib-supplier-invoice-actions", "lib/cong-no-vt/supplier-invoice-actions.ts", "P0", "finance", defined("cong-no-vt module access by level (read for the entry defaults, create, edit); writes one supplier invoice row at a time through LedgerService under the supplier lock, after the server lists every point the user must confirm; administrator-only override of signed periods, which are refrozen")),
   action("lib-material-detail-report", "lib/cong-no-vt/material-detail-report-service.ts", "P1", "finance", defined("cong-no-vt module read access")),
   action("lib-project-debt-summary", "lib/cong-no-vt/project-debt-summary-service.ts", "P1", "finance", defined("cong-no-vt module read access")),
   // Dự án

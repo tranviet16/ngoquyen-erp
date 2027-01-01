@@ -4,6 +4,7 @@
  *    "Tự tạo từ phiếu ngày #id", hiệu lực từ ngày phiếu, gắn với phiếu (`sourceDeliveryId`).
  *  - Báo giá đó đi theo phiếu: sửa giá / ngày / vật tư của phiếu thì sửa luôn báo giá (không sinh thêm
  *    dòng); giá trở lại bằng mức đang hiệu lực, phiếu mất giá hay bị xoá thì báo giá bị xoá mềm.
+ *  - Mặt hàng thuế («Thuế GTGT») không có báo giá: mỗi phiếu là số thuế của một hóa đơn khác nhau.
  *  - Báo giá đã được sửa tay ở trang Báo giá thì thôi gắn với phiếu (updatePriceQuote) và được giữ.
  * Chốt kỳ không tạo báo giá (quyết định của người dùng). Không "use server": hàm nhận client
  * transaction; caller đã khoá NCC nên các phiếu cùng NCC không ghi chen nhau.
@@ -11,9 +12,10 @@
 
 import { Prisma } from "@prisma/client";
 import type { prisma } from "@/lib/prisma";
+import { isTaxItemName } from "./tax-item";
 
 // Structural Pick thay vì Prisma.TransactionClient vì client đã $extends.
-export type AutoQuoteTx = Pick<typeof prisma, "supplierPriceQuote">;
+export type AutoQuoteTx = Pick<typeof prisma, "supplierPriceQuote" | "item">;
 
 export interface QuoteSourceSlip {
   id: number;
@@ -48,6 +50,9 @@ export async function syncAutoQuote(
   };
 
   if (!slip || slip.unitPrice == null || slip.unitPrice.lte(0)) return remove();
+  // Số thuế của một hóa đơn không phải đơn giá: thành báo giá thì phiếu thuế sau bị điền sẵn số của lần trước.
+  const item = await tx.item.findUnique({ where: { id: slip.itemId }, select: { name: true } });
+  if (isTaxItemName(item?.name)) return remove();
 
   // Mức đang hiệu lực ở ngày phiếu, không tính báo giá của chính phiếu này.
   const effective = await tx.supplierPriceQuote.findFirst({

@@ -20,7 +20,7 @@ const WAITING_TEXT: Record<WaitingReason, string> = {
   no_period: "chưa có kỳ đối chiếu cho ngày của dòng",
 };
 
-const pageOf = (slip: RecordedSlipState, tab: "ngay" | "thanh-toan" | "doi-chieu", projectId = slip.project.id) =>
+const pageOf = (slip: RecordedSlipState, tab: "ngay" | "hoa-don" | "doi-chieu", projectId = slip.project.id) =>
   `/vat-tu-ncc/${slip.supplier.id}/${tab}?projectId=${projectId}`;
 /** Phiếu bỏ qua giữ cả ngày in mà hệ thống không hiểu, để còn so với giấy. */
 const dateText = (date: string | null) => (date && !isIsoDate(date) ? `ngày in «${date}»` : date && isoToDmy(date));
@@ -109,7 +109,7 @@ function VatFact({ slip, vat }: { slip: RecordedSlipState; vat: NonNullable<Reco
   return (
     <p className="text-muted-foreground">
       Thuế GTGT {formatPlain(Number(vat.amount))} đ{vat.invoiceNo && `, số hóa đơn «${vat.invoiceNo}»`}{" · "}
-      <Link href={pageOf(slip, "thanh-toan")} className="underline">Mở tab Thanh toán</Link>
+      <Link href={pageOf(slip, "hoa-don")} className="underline">Mở tab Hóa đơn</Link>
     </p>
   );
 }

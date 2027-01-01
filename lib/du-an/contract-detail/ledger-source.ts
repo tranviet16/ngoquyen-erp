@@ -12,6 +12,7 @@ import { prisma } from "@/lib/prisma";
 import type { LedgerType } from "@/lib/ledger/ledger-types";
 import { decreaseSql, increaseSql, type TransactionType } from "@/lib/ledger/transaction-classification";
 import { getMaterialCutoverDate } from "@/lib/vat-tu-ncc/pair-scope";
+import { INVOICE_TAX_TYPE } from "./ledger-figures";
 import type { LedgerRowInput, OpeningInput } from "./types";
 
 type RawClient = Pick<typeof prisma, "$queryRaw">;
@@ -28,6 +29,7 @@ interface RawLedgerRow {
   itemName: string | null;
   incTt: Prisma.Decimal;
   incHd: Prisma.Decimal;
+  invoiceVatHd: Prisma.Decimal;
   decTt: Prisma.Decimal;
   decHd: Prisma.Decimal;
 }
@@ -54,6 +56,7 @@ export async function loadLedgerRows(
            items.name AS "itemName",
            ${increaseSql("totalTt")} AS "incTt",
            ${increaseSql("totalHd")} AS "incHd",
+           CASE WHEN "transactionType" = ${INVOICE_TAX_TYPE} THEN "vatHd" ELSE 0 END AS "invoiceVatHd",
            ${decreaseSql("totalTt")} AS "decTt",
            ${decreaseSql("totalHd")} AS "decHd"
       FROM ledger_transactions
@@ -75,6 +78,7 @@ export async function loadLedgerRows(
     itemName: r.itemName,
     incTt: new Prisma.Decimal(r.incTt),
     incHd: new Prisma.Decimal(r.incHd),
+    invoiceVatHd: new Prisma.Decimal(r.invoiceVatHd),
     decTt: new Prisma.Decimal(r.decTt),
     decHd: new Prisma.Decimal(r.decHd),
   }));

@@ -12,11 +12,12 @@ import {
   createDeliveryAction,
   deleteDeliveryAction,
   updateDeliveryAction,
-  type DeliveryActionResult,
   type DeliverySaveResult,
 } from "@/lib/vat-tu-ncc/delivery-actions";
 import { type DeliveryInput } from "@/lib/vat-tu-ncc/schemas";
+import type { AddedVatNotice } from "@/lib/cong-no-vt/supplier-invoice-taxes";
 import { DeliveryForm } from "./delivery-form";
+import { isLockedRefusal, LOCK_CONFIRM_TAIL, saveWithLockConfirm } from "./save-with-lock-confirm";
 import { formatDate } from "@/lib/utils/format";
 
 const DataGrid = dynamic(
@@ -79,29 +80,8 @@ interface Props {
   canOverrideLocked?: boolean;
   /** Trang đang xem một cặp (`?projectId=`): form tạo/sửa khoá sẵn công trình này. */
   lockedProjectId?: number;
-}
-
-/** Lỗi khoá kỳ mà admin được phép xác nhận để vẫn thêm / sửa / xoá. */
-const isLockedRefusal = (r: DeliveryActionResult) =>
-  !r.ok && (r.code === "signed_period" || r.code === "cutover_locked");
-
-const LOCK_CONFIRM_TAIL =
-  "Công nợ, báo cáo và bảng đối chiếu đã ký của kỳ này và các kỳ sau sẽ được cập nhật theo " +
-  "(có ghi lại người sửa).";
-
-/**
- * Lưu phiếu; phiếu thuộc kỳ đã ký / kỳ chuyển đổi thì admin được hỏi xác nhận rồi lưu lại với cờ
- * `overrideLocked` (server kiểm admin, ghi thay đổi vào công nợ và đông cứng lại kỳ đã ký).
- */
-async function saveWithLockConfirm(
-  save: (overrideLocked: boolean) => Promise<DeliverySaveResult>,
-  canOverrideLocked: boolean,
-  verb: "thêm" | "sửa",
-): Promise<DeliverySaveResult> {
-  const first = await save(false);
-  if (!canOverrideLocked || !isLockedRefusal(first) || first.ok) return first;
-  const ok = window.confirm(`${first.message}\n\nBạn là admin: vẫn ${verb} phiếu này? ${LOCK_CONFIRM_TAIL}`);
-  return ok ? save(true) : { ok: false, message: `Đã huỷ ${verb} phiếu trong kỳ khoá.` };
+  /** Hóa đơn, dòng thuế của cặp đã cộng VAT vào nợ thực tế: nhắc khi nhập phiếu thuế cùng tháng. */
+  addedVat?: AddedVatNotice[];
 }
 
 /**
@@ -131,6 +111,7 @@ export function DeliveryGrid({
   canDelete,
   canOverrideLocked = false,
   lockedProjectId,
+  addedVat,
 }: Props) {
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
@@ -317,13 +298,13 @@ export function DeliveryGrid({
 
       <CrudDialog title="Thêm phiếu nhập vật tư" open={createOpen} onOpenChange={setCreateOpen}>
         <DeliveryForm mode="create" supplierId={supplierId} quotes={quotes} items={items} projects={projects}
-          lockedProjectId={lockedProjectId} onSubmit={handleCreate} />
+          lockedProjectId={lockedProjectId} addedVat={addedVat} onSubmit={handleCreate} />
       </CrudDialog>
 
       <CrudDialog title="Sửa phiếu nhập vật tư" open={!!editTarget} onOpenChange={(o) => !o && setEditTarget(null)}>
         {editTarget && (
           <DeliveryForm mode="edit" supplierId={supplierId} quotes={quotes} items={items} projects={projects}
-            lockedProjectId={lockedProjectId} defaultValues={defaultValues} onSubmit={handleEdit} />
+            lockedProjectId={lockedProjectId} addedVat={addedVat} defaultValues={defaultValues} onSubmit={handleEdit} />
         )}
       </CrudDialog>
     </div>

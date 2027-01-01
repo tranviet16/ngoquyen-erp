@@ -11,13 +11,14 @@
  *   - `row:<no>:<dòng>`: dòng nhập tay hoặc import trùng cả công trình, ngày, vật tư, số lượng;
  *   - `sum:<dòng>:<các no>`: dòng nhập tay hoặc import đúng bằng tổng của các phiếu cùng công trình, ngày, vật tư
  *     (`delivery-summed-rows.ts`), kể cả phiếu ở ảnh khác;
- *   - `vat:<no>:<bút toán>`, `vatpair:<a>:<b>`: Thuế HĐ cùng tháng trong sổ hoặc ở phiếu khác của ảnh (dựng ở
- *     `delivery-duplicates.ts`);
+ *   - `vat:<no>:<bút toán>`, `vat:<no>:d<phiếu ngày>`, `vatpair:<a>:<b>`: thuế cùng tháng đã có trong công nợ, ở phiếu ngày có
+ *     mặt hàng thuế, hoặc ở phiếu khác của ảnh (dựng ở `delivery-duplicates.ts`);
  *   - `near:<no>:<dòng>`: dòng khác cùng NCC, ngày, vật tư. Chỉ để người duyệt nhìn thấy, không phải tick.
  *
  * Hai phiếu thường mang hai số khác hẳn nhau là hai lần giao: không báo gì.
  */
 
+import { formatPlain, isoToDmy } from "./delivery-draft";
 import { compareSlipNumbers, type SlipNumberMatch } from "./delivery-slip-number";
 import { isStatement, type ListedLine } from "./delivery-statement";
 import { waysToSum, type OtherShare, type SummedPart } from "./delivery-summed-rows";
@@ -79,8 +80,10 @@ export interface DeliveryDuplicate {
   qty: string | null;
   date: string | null;
   projectId: number | null;
-  /** Tiền thuế của `vat`. */
+  /** Tiền thuế của `vat`; null khi phiếu thuế chưa có giá. */
   amount: string | null;
+  /** Với `vat`: thuế đã ghi bằng mặt hàng thuế, ở một phiếu ngày (`slip`) hoặc một dòng lấy hàng (`item`); bỏ trống = dòng Thuế HĐ. */
+  taxFrom?: "slip" | "item";
   /** Nguồn của dòng; tên tệp với `slip`; số hóa đơn với `vat`, `vatpair`. */
   source: string;
   /** Phiếu đã ghi ở tệp khác (`slip`): số thứ tự, số phiếu, và còn bao nhiêu dòng trong sổ. */
@@ -91,6 +94,15 @@ export interface DeliveryDuplicate {
 
 /** Cảnh báo người duyệt phải tick (`near` chỉ để xem). */
 export const needsTick = (d: Pick<DeliveryDuplicate, "kind">): boolean => d.kind !== "near";
+
+/** Khoản thuế đã có mà cảnh báo `vat` trỏ tới. */
+export function vatTargetText(d: Pick<DeliveryDuplicate, "targetId" | "date" | "amount" | "source" | "taxFrom">): string {
+  const on = d.date ? ` ngày ${isoToDmy(d.date)}` : "";
+  const amount = d.amount !== null ? `${formatPlain(Number(d.amount))} đ` : "chưa có giá";
+  if (d.taxFrom === "slip") return `Sổ phiếu ngày đã có phiếu Thuế GTGT #${d.targetId}${on} (${amount})`;
+  if (d.taxFrom === "item") return `Công nợ NCC đã có dòng lấy hàng mặt hàng thuế #${d.targetId}${on} (${amount})`;
+  return `Công nợ NCC đã có dòng Thuế HĐ #${d.targetId}${on} (số hóa đơn «${d.source || "—"}», ${amount})`;
+}
 
 /** Các trường chưa có gì của một cảnh báo; mỗi loại chỉ điền phần của nó. */
 export const NO_TARGET = { targetId: null, itemId: null, qty: null, date: null, projectId: null, amount: null, source: "", recorded: null, ways: null } as const;

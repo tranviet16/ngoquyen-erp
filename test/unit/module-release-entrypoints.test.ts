@@ -316,6 +316,12 @@ describe("module release entrypoint contract", () => {
       "lib/hop-tep-ai/bank-reconcile/bank-payment-write-service.ts",
       "lib/hop-tep-ai/bank-reconcile/bank-payment-batch-list.ts",
       "lib/cong-no-vt/material-ledger-paths.ts",
+      // Hóa đơn NCC: chỉ server action trong supplier-invoice-actions.ts được lộ ra client.
+      "lib/cong-no-vt/material-ledger-write-helpers.ts",
+      "lib/cong-no-vt/supplier-invoice-form-state.ts",
+      "lib/cong-no-vt/supplier-invoice-rules.ts",
+      "lib/cong-no-vt/supplier-invoice-taxes.ts",
+      "lib/cong-no-vt/supplier-invoice-writer.ts",
     ]) {
       expect(source(path), path).not.toMatch(/^\s*["']use server["'];/);
     }

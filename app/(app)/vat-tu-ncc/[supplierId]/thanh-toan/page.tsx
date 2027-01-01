@@ -25,7 +25,7 @@ export default async function ThanhToanPage({ params, searchParams }: Props) {
   const id = Number(supplierId);
   if (!Number.isInteger(id) || id <= 0) notFound();
   const { userId } = await requireModuleAccess("cong-no-vt", { minLevel: "read", scope: "module" });
-  // Thanh toán / thuế HĐ ghi theo cặp NCC × công trình: thiếu công trình thì chọn trước.
+  // Thanh toán ghi theo cặp NCC × công trình: thiếu công trình thì chọn trước.
   const projectId = parseProjectIdParam((await searchParams).projectId);
   if (projectId == null) return <PairProjectRequired supplierId={id} tab="thanh-toan" />;
 
@@ -36,7 +36,7 @@ export default async function ThanhToanPage({ params, searchParams }: Props) {
   if (!project) notFound();
 
   const [txResult, bankLinks, entities, signedPeriods, cutoverDate, currentDebt, canCreate, canEdit, user] = await Promise.all([
-    listMaterialTransactions({ partyId: id, projectId, transactionTypes: ["thanh_toan", "thue_hd"], pageSize: 500 }),
+    listMaterialTransactions({ partyId: id, projectId, transactionTypes: ["thanh_toan"], pageSize: 500 }),
     // Dòng ghi từ sổ ngân hàng (Hộp tệp AI): cột Nguồn nêu lô, để người nhập thấy khoản đã có.
     prisma.bankPaymentLink.findMany({
       where: { releasedAt: null, ledgerTransaction: { partyId: id, projectId, ledgerType: "material", deletedAt: null } },
@@ -77,7 +77,6 @@ export default async function ThanhToanPage({ params, searchParams }: Props) {
     return {
       id: t.id,
       date: isoDay(t.date),
-      transactionType: t.transactionType as PaymentTxRow["transactionType"],
       entityId: t.entityId,
       projectId: t.projectId,
       amountTt: t.amountTt.toString(),

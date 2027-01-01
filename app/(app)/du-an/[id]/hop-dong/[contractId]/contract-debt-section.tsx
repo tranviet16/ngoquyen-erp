@@ -54,7 +54,7 @@ export function ContractDebtSection({ figures }: { figures: ContractFigures }) {
         <Row
           label="Hóa đơn còn phải lấy"
           value={d.hoaDonConPhaiLay}
-          hint={`Lấy hàng (không gồm thuế HĐ) − hóa đơn đã lấy.${d.openingNote ? ` ${OPENING_NOTE}` : ""}`}
+          hint={`Lấy hàng (không gồm thuế) − hóa đơn đã lấy (chưa VAT).${d.openingNote ? ` ${OPENING_NOTE}` : ""}`}
         />
       </div>
     </section>

@@ -79,6 +79,8 @@ export default async function ReconDetailPage({ params, searchParams }: Props) {
   const isMonthView = view.parentPeriodLabel != null;
 
   const totalDebt = view.closing;
+  // Hóa đơn không cộng VAT vào nợ thực tế thì không phải số của bảng này.
+  const taxRows = view.taxRows.filter((r) => r.amount !== 0);
   const [sortCol, sortDir] = sp.sort?.split(":") ?? [];
   const layHangColumns: Record<string, {
     accessor: (row: ReconView["layHangRows"][number]) => unknown;
@@ -240,9 +242,9 @@ export default async function ReconDetailPage({ params, searchParams }: Props) {
               <td colSpan={7}>C. Chuyển khoản trong kỳ</td>
               <td className="text-right whitespace-nowrap">{formatVND(view.totalPaid)}</td>
             </tr>
-            {view.taxRows.length > 0 && (
+            {taxRows.length > 0 && (
               <>
-                {view.taxRows.map((r) => (
+                {taxRows.map((r) => (
                   <tr key={r.id}>
                     <td></td>
                     <td className="whitespace-nowrap">{formatDate(r.date)}</td>
@@ -278,7 +280,7 @@ export default async function ReconDetailPage({ params, searchParams }: Props) {
               </>
             )}
             <tr className="bg-muted font-bold">
-              <td colSpan={7}>Tổng nợ (A + B − C{view.taxRows.length > 0 ? " + D" : ""}{view.adjustRows.length > 0 ? " ± Điều chỉnh" : ""})</td>
+              <td colSpan={7}>Tổng nợ (A + B − C{taxRows.length > 0 ? " + D" : ""}{view.adjustRows.length > 0 ? " ± Điều chỉnh" : ""})</td>
               <td className="text-right whitespace-nowrap">{formatVND(totalDebt)}</td>
             </tr>
           </tbody>
