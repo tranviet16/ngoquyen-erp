@@ -21,8 +21,8 @@ export function ContractUnfulfilledSection({ figures }: { figures: ContractFigur
   const u = figures.unfulfilled;
   const cdt = figures.partyKind === "cdt";
   const rows: [string, keyof typeof u][] = [
-    [cdt ? "Giá trị − lũy kế nghiệm thu" : "Giá trị − lũy kế lấy hàng (không gồm thuế HĐ)", "layHang"],
-    [cdt ? "Giá trị − hóa đơn đã xuất" : "Giá trị − hóa đơn đã lấy", "hoaDon"],
+    [cdt ? "Giá trị − lũy kế nghiệm thu" : "Giá trị − lũy kế lấy hàng (không gồm thuế)", "layHang"],
+    [cdt ? "Giá trị − hóa đơn đã xuất" : "Giá trị − hóa đơn đã lấy (chưa VAT)", "hoaDon"],
     [cdt ? "Giá trị − đã nhận" : "Giá trị − đã chuyển tiền (theo số HĐ của các lần thanh toán)", "chuyenTien"],
   ];
   return (

@@ -45,6 +45,8 @@ export interface LedgerRowInput {
   itemName: string | null;
   incTt: DecimalLike;
   incHd: DecimalLike;
+  /** Phần VAT trong `incHd` của dòng thuế hóa đơn; bỏ trống = 0 (loại dòng khác không tách VAT ở đây). */
+  invoiceVatHd?: DecimalLike;
   decTt: DecimalLike;
   decHd: DecimalLike;
 }

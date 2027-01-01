@@ -70,6 +70,31 @@ export interface DeliveryEventInput {
   content?: string | null;
 }
 
+/** Cột HĐ của một dòng đang có, để giữ số VAT chép từ hóa đơn khi sửa trường khác. */
+type StoredInvoiceSide = { transactionType: string; amountHd: Prisma.Decimal; vatPctHd: Prisma.Decimal; vatHd: Prisma.Decimal; totalHd: Prisma.Decimal };
+
+/**
+ * Bốn cột HĐ sẽ ghi. VAT gửi tường minh thì dùng đúng số đó (hóa đơn làm tròn đồng, nhiều mức thuế). Sửa một dòng thuế hóa
+ * đơn mà không gửi VAT, tiền hàng và thuế suất không đổi thì giữ số đang có thay vì nhân lại theo thuế suất.
+ */
+function invoiceSideOf(input: LedgerTransactionInput, current?: StoredInvoiceSide | null) {
+  const amountHd = new Prisma.Decimal(input.amountHd);
+  const vatPctHd = new Prisma.Decimal(input.vatPctHd ?? "0");
+  if (input.vatHd !== undefined) {
+    const vatHd = new Prisma.Decimal(input.vatHd);
+    return { amountHd, vatPctHd, vatHd, totalHd: amountHd.plus(vatHd) };
+  }
+  const untouched = input.transactionType === "thue_hd" && current?.transactionType === "thue_hd"
+    && current.amountHd.equals(amountHd) && current.vatPctHd.equals(vatPctHd);
+  if (untouched) return { amountHd, vatPctHd, vatHd: current.vatHd, totalHd: current.totalHd };
+  const { vat: vatHd, total: totalHd } = computeTotals(amountHd, vatPctHd);
+  return { amountHd, vatPctHd, vatHd, totalHd };
+}
+
+/** Hóa đơn chỉ tăng nợ HĐ: không phải phát sinh của nợ thực tế nên không mở kỳ đối chiếu, không kéo phiếu chờ vào công nợ. */
+const isInvoiceOnly = (input: LedgerTransactionInput) =>
+  input.transactionType === "thue_hd" && new Prisma.Decimal(input.amountTt).isZero();
+
 export class LedgerService {
   /**
    * `materialGuard.cutoverImportRunId`: chỉ adapter import chuyển đổi truyền (bằng id của chính
@@ -199,7 +224,7 @@ export class LedgerService {
         toBusinessDateFromInput(scoped.date),
         c,
       );
-      await this.ensureMaterialMonth(scoped.partyId, scoped.projectId, toBusinessDateFromInput(scoped.date), c);
+      if (!isInvoiceOnly(scoped)) await this.ensureMaterialMonth(scoped.partyId, scoped.projectId, toBusinessDateFromInput(scoped.date), c);
       return this.createRow(scoped, c);
     });
   }
@@ -209,9 +234,7 @@ export class LedgerService {
     const vatPctTt = new Prisma.Decimal(input.vatPctTt ?? "0");
     const { vat: vatTt, total: totalTt } = computeTotals(amountTt, vatPctTt);
 
-    const amountHd = new Prisma.Decimal(input.amountHd);
-    const vatPctHd = new Prisma.Decimal(input.vatPctHd ?? "0");
-    const { vat: vatHd, total: totalHd } = computeTotals(amountHd, vatPctHd);
+    const { amountHd, vatPctHd, vatHd, totalHd } = invoiceSideOf(input);
 
     return client.ledgerTransaction.create({
       data: {
@@ -253,6 +276,10 @@ export class LedgerService {
           date: true,
           paymentRoundItemId: true,
           deliveryId: true,
+          amountHd: true,
+          vatPctHd: true,
+          vatHd: true,
+          totalHd: true,
         },
       });
       if (current) {
@@ -269,19 +296,17 @@ export class LedgerService {
         toBusinessDateFromInput(scoped.date),
         c,
       );
-      await this.ensureMaterialMonth(scoped.partyId, scoped.projectId, toBusinessDateFromInput(scoped.date), c);
-      return this.updateRow(id, scoped, c);
+      if (!isInvoiceOnly(scoped)) await this.ensureMaterialMonth(scoped.partyId, scoped.projectId, toBusinessDateFromInput(scoped.date), c);
+      return this.updateRow(id, scoped, c, current);
     });
   }
 
-  private updateRow(id: number, input: LedgerTransactionInput, client: LedgerWriteClient) {
+  private updateRow(id: number, input: LedgerTransactionInput, client: LedgerWriteClient, current: StoredInvoiceSide | null) {
     const amountTt = new Prisma.Decimal(input.amountTt);
     const vatPctTt = new Prisma.Decimal(input.vatPctTt ?? "0");
     const { vat: vatTt, total: totalTt } = computeTotals(amountTt, vatPctTt);
 
-    const amountHd = new Prisma.Decimal(input.amountHd);
-    const vatPctHd = new Prisma.Decimal(input.vatPctHd ?? "0");
-    const { vat: vatHd, total: totalHd } = computeTotals(amountHd, vatPctHd);
+    const { amountHd, vatPctHd, vatHd, totalHd } = invoiceSideOf(input, current);
 
     return client.ledgerTransaction.update({
       where: { id },

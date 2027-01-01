@@ -3,7 +3,7 @@
  *
  * Mỗi dòng đã mang `incTt, incHd, decTt, decHd` tính bằng fragment phân loại của
  * `lib/ledger/transaction-classification.ts`; ở đây chỉ cộng, không phân loại lại.
- * Ngoại lệ duy nhất: nhận ra dòng thuế HĐ để tách `T`, vì "hóa đơn còn phải lấy" và
+ * Ngoại lệ duy nhất: nhận ra thuế (dòng thuế HĐ, lấy hàng có mặt hàng thuế) để tách `T` và VAT của hóa đơn, vì "hóa đơn còn phải lấy" và
  * "giá trị − lũy kế lấy hàng" loại thuế HĐ (người dùng chốt 2026-11-18).
  * Tổng = Σ các dòng, cộng chính xác; UI làm tròn một lần khi hiển thị.
  */
@@ -12,6 +12,7 @@ import {
   TRANSACTION_TYPE_LABELS,
   type TransactionType,
 } from "@/lib/ledger/transaction-classification";
+import { isTaxItemName } from "@/lib/vat-tu-ncc/tax-item";
 import { groupInvoiceRows, type InvoiceGroup } from "./invoice-grouping";
 import { sumComponentsByEntity } from "./list-figures";
 import {
@@ -62,7 +63,7 @@ export interface LedgerLists {
 export interface LedgerTotals {
   /** ΣA = Σ incTt. */
   layHang: string;
-  /** T = Σ incTt của dòng thuế HĐ (dòng phụ của A). */
+  /** T = Σ incTt của dòng thuế HĐ và của lấy hàng có mặt hàng thuế (dòng phụ của A). */
   thueHd: string;
   /** ΣB = Σ incHd. */
   hoaDon: string;
@@ -78,7 +79,7 @@ export interface LedgerDebt {
   conPhaiTraTt: string;
   /** O_hd + ΣB − ΣC_hd. */
   conPhaiTraHd: string;
-  /** G = (ΣA − T) − ΣB. */
+  /** G = (ΣA − T) − ΣB chưa VAT. */
   hoaDonConPhaiLay: string;
   openingNote: boolean;
 }
@@ -94,7 +95,7 @@ export interface LedgerFigures {
   lists: LedgerLists | null;
   totals: LedgerTotals;
   debt: LedgerDebt;
-  /** Đầu vào của phần chưa thực hiện: ΣA − T, ΣB, ΣC_hd (chuyển tiền theo số HĐ). */
+  /** Đầu vào của phần chưa thực hiện: ΣA − T, ΣB chưa VAT, ΣC_hd (chuyển tiền theo số HĐ). */
   performed: PerformedTotals;
   /** Công nợ theo từng Chủ thể, tăng dần theo entityId (cho băng "≥ 2 Chủ thể"). */
   byEntity: EntityDebt[];
@@ -124,6 +125,7 @@ export function buildLedgerFigures(
   let sumA = ZERO;
   let sumT = ZERO;
   let sumB = ZERO;
+  let sumBVat = ZERO;
   let sumCtt = ZERO;
   let sumChd = ZERO;
 
@@ -133,15 +135,19 @@ export function buildLedgerFigures(
     const decTt = toDec(row.decTt);
     const decHd = toDec(row.decHd);
     const base = toListItem(row);
+    // Lấy hàng có mặt hàng thuế: cả dòng là thuế, ở cột TT lẫn cột HĐ.
+    const isTaxGoods = row.transactionType === "lay_hang" && isTaxItemName(row.itemName);
 
     if (!incTt.isZero()) {
       lists.layHang.push({ ...base, amount: decStr(incTt) });
       sumA = sumA.plus(incTt);
-      if (row.transactionType === INVOICE_TAX_TYPE) sumT = sumT.plus(incTt);
+      // Thuế vào nợ thực tế bằng dòng thuế hóa đơn, hoặc bằng phiếu có mặt hàng thuế.
+      if (row.transactionType === INVOICE_TAX_TYPE || isTaxGoods) sumT = sumT.plus(incTt);
     }
     if (!incHd.isZero()) {
       invoiceItems.push({ ...base, amount: decStr(incHd) });
       sumB = sumB.plus(incHd);
+      sumBVat = sumBVat.plus(isTaxGoods ? incHd : toDec(row.invoiceVatHd ?? "0"));
     }
     if (!decTt.isZero() || !decHd.isZero()) {
       lists.chuyenTien.push({ ...base, amountTt: decStr(decTt), amountHd: decStr(decHd) });
@@ -161,7 +167,9 @@ export function buildLedgerFigures(
     openingHd = openingHd.plus(toDec(o.openingHd));
   }
 
+  // So tiền hàng với tiền hàng: hai vế đều bỏ VAT. Nợ theo hóa đơn vẫn dùng ΣB gồm VAT.
   const layHangExTax = sumA.minus(sumT);
+  const hoaDonExTax = sumB.minus(sumBVat);
   const byEntity = [...sumComponentsByEntity([...openings, ...rows]).entries()].map(([entityId, c]) => ({
     entityId,
     conPhaiTraTt: decStr(c.openingTt.plus(c.incTt).minus(c.decTt)),
@@ -182,12 +190,12 @@ export function buildLedgerFigures(
       dauKyHd: decStr(openingHd),
       conPhaiTraTt: decStr(openingTt.plus(sumA).minus(sumCtt)),
       conPhaiTraHd: decStr(openingHd.plus(sumB).minus(sumChd)),
-      hoaDonConPhaiLay: decStr(layHangExTax.minus(sumB)),
+      hoaDonConPhaiLay: decStr(layHangExTax.minus(hoaDonExTax)),
       openingNote: !openingTt.isZero() || !openingHd.isZero(),
     },
     performed: {
       layHang: decStr(layHangExTax),
-      hoaDon: decStr(sumB),
+      hoaDon: decStr(hoaDonExTax),
       chuyenTien: decStr(sumChd),
     },
     byEntity,

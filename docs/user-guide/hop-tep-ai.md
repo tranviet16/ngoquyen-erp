@@ -172,7 +172,7 @@ Tài liệu in thuế (ví dụ "Thuế VAT 8% 7,510,000") thì trang có phần
 
 - **Ghi thuế GTGT vào công nợ NCC:** tick sẵn khi đọc được số thuế lớn hơn 0. Tick thì lúc ghi phiếu có thêm **một dòng Thuế HĐ** ở công nợ vật tư của cặp NCC × công trình, vào **ngày của chứng từ** (ngày của phiếu), cùng một lần ghi với các dòng. Module **Công nợ vật tư** phải đã mở; chưa mở thì bỏ tick để chỉ ghi các dòng.
 - **Số thuế:** gõ kiểu Việt Nam, phải lớn hơn 0; bên cạnh hiện thuế suất in trên tài liệu.
-- **Số hóa đơn:** **bắt buộc** khi ghi thuế — hệ thống không tự điền. Biên bản đối chiếu thường chưa có hóa đơn GTGT: bấm nút gợi ý **Dùng «BBĐC dd/mm/yyyy»** (theo ngày của chứng từ) nếu muốn. Khi có hóa đơn GTGT thật, kế toán sửa số hóa đơn của dòng thuế ở tab **Thanh toán** của NCC.
+- **Số hóa đơn:** **bắt buộc** khi ghi thuế — hệ thống không tự điền. Biên bản đối chiếu thường chưa có hóa đơn GTGT: bấm nút gợi ý **Dùng «BBĐC dd/mm/yyyy»** (theo ngày của chứng từ) nếu muốn. Khi có hóa đơn GTGT thật, kế toán mở dòng này ở tab **Hóa đơn** của NCC, điền số hóa đơn, tiền hàng và VAT.
 
 ### Ghi và kiểm trùng
 
@@ -183,7 +183,7 @@ Bấm **Ghi … dòng vào sổ phiếu ngày** (nhiều phiếu thì nút ghi r
 - **Hai phiếu trong cùng ảnh** có thể là một: cùng số, hoặc phiếu này nằm trọn trong phiếu kia (hai liên của một phiếu, bảng kê và phiếu lẻ của nó). Đúng vậy thì bỏ qua một phiếu.
 - **Dòng nhập tay hoặc import** cùng NCC, công trình, **ngày của dòng**, vật tư và số lượng. Nếu là cùng lần giao đã nhập, bấm **Bỏ** dòng đó; chỉ tick khi chắc chắn là lần giao khác.
 - **Dòng nhập tay hoặc import gộp nhiều phiếu:** dòng có số lượng **đúng bằng tổng** của một phiếu nhiều chuyến, hoặc của vài phiếu cùng NCC, công trình, ngày và vật tư. Phiếu góp vào tổng có thể nằm ở ảnh khác, kể cả ảnh chưa duyệt hay phiếu đã bỏ qua; câu báo nêu từng cách cộng. Thẻ phiếu báo ngay khi mở trang, kể cả khi ô vật tư hoặc ngày còn trống: lúc đó phần mềm tạm so theo tên in và ngày AI đọc, điền xong thì so lại theo ô đã điền. Dòng đúng bằng một phiếu chỉ có một chuyến cũng được báo sớm như vậy. Gán vật tư khác với vật tư của dòng nhập tay thì phần mềm không còn coi là trùng, kể cả lúc ghi, nên hãy nhìn câu báo trước khi gán. Dòng đó đã gồm phiếu nào thì bỏ qua phiếu đó; chỉ tick khi chắc chắn là lần giao khác. Hai phiếu khác nhau cũng có thể tình cờ cộng đúng bằng một dòng, nên phần mềm chỉ báo, không tự bỏ phiếu.
-- **Thuế GTGT:** công nợ đã có dòng **Thuế HĐ** của cùng NCC, công trình, trong **cùng tháng** với ngày của chứng từ (có thể thuế này đã được nhập tay); hoặc hai phiếu trong ảnh cùng ghi thuế cho một NCC với cùng số hóa đơn, hay ở cùng công trình và cùng tháng. Nếu là cùng khoản thuế, bỏ tick ghi thuế.
+- **Thuế GTGT:** công nợ đã có thuế của cùng NCC, công trình, trong **cùng tháng** với ngày của chứng từ: dòng **Thuế HĐ**, hóa đơn đã cộng VAT vào nợ thực tế, hoặc phiếu ngày mặt hàng **Thuế GTGT** (có thể thuế này đã được nhập tay); hoặc hai phiếu trong ảnh cùng ghi thuế cho một NCC với cùng số hóa đơn, hay ở cùng công trình và cùng tháng. Nếu là cùng khoản thuế, bỏ tick ghi thuế.
 
 Có trường hợp trùng thì **không ghi gì** và hiện danh sách; tick xác nhận **từng** trường hợp rồi bấm ghi lại. Sửa một phiếu sau khi đã hiện danh sách thì chỉ phiếu đó phải kiểm lại, và chỉ khi sửa thứ dùng để so trùng (NCC, công trình, ngày, số phiếu, vật tư, số lượng, số hóa đơn); dấu tick của các phiếu khác giữ nguyên.
 
@@ -191,7 +191,7 @@ Có trường hợp trùng thì **không ghi gì** và hiện danh sách; tick x
 
 Mất mạng lúc bấm ghi thì trang báo **"Chưa nhận được kết quả, bản sửa còn nguyên — bấm ghi lại"**. Bấm lại là an toàn: tệp đã ghi rồi thì hệ thống không ghi lần thứ hai. Nếu trang báo **ứng dụng vừa được cập nhật** thì bấm lại không được: tải lại trang rồi duyệt lại tệp đó.
 
-Cả tệp được ghi trong một lần: kỳ của cặp NCC × công trình đã được NCC ký mà phủ **bất kỳ ngày nào của các dòng** (hoặc ngày của chứng từ khi ghi thuế) thì báo lỗi kèm số thứ tự phiếu, không phiếu nào và không dòng thuế nào được ghi. Mỗi dòng mang ghi chú **"Hộp tệp AI #<số tệp> · phiếu <số phiếu>"**; dòng thuế mang nội dung **"Thuế GTGT theo chứng từ ngày dd/mm/yyyy — Hộp tệp AI #<số tệp>"**. Tab **Đã chuyển** có link tới trang phiếu ngày của NCC (lọc theo công trình). Sửa hay xóa dòng đã ghi ở trang phiếu ngày như phiếu nhập tay; sửa dòng thuế ở tab **Thanh toán** của NCC.
+Cả tệp được ghi trong một lần: kỳ của cặp NCC × công trình đã được NCC ký mà phủ **bất kỳ ngày nào của các dòng** (hoặc ngày của chứng từ khi ghi thuế) thì báo lỗi kèm số thứ tự phiếu, không phiếu nào và không dòng thuế nào được ghi. Mỗi dòng mang ghi chú **"Hộp tệp AI #<số tệp> · phiếu <số phiếu>"**; dòng thuế mang nội dung **"Thuế GTGT theo chứng từ ngày dd/mm/yyyy — Hộp tệp AI #<số tệp>"**. Tab **Đã chuyển** có link tới trang phiếu ngày của NCC (lọc theo công trình). Sửa hay xóa dòng đã ghi ở trang phiếu ngày như phiếu nhập tay; sửa dòng thuế ở tab **Hóa đơn** của NCC.
 
 **Sau khi ghi**, trang của tệp liệt kê từng phiếu đã ghi vào NCC, công trình, ngày nào, kèm link; còn bao nhiêu dòng trong sổ; dòng nào chưa có đơn giá; dòng nào có giá mà chưa vào công nợ và vì sao; các phiếu được giữ lại vì trùng, và các phiếu đã bỏ qua. Các con số được đọc từ sổ mỗi lần mở trang, nên đổi theo việc sửa, xóa và chốt kỳ sau đó.
 
@@ -225,7 +225,7 @@ Cũng ở trang **Rà soát trùng**, mục **Đánh dấu ảnh đã kiểm tra
 ### Sửa khi đã ghi nhầm
 
 - **Nhầm công trình:** ở trang phiếu ngày của NCC, sửa công trình của dòng rồi lưu.
-- **Nhầm NCC:** ở NCC đã ghi nhầm, xóa các dòng ở trang phiếu ngày, xóa dòng Thuế HĐ ở tab **Thanh toán** (nếu có), rồi ở tab **Đối chiếu** xóa kỳ mang ghi chú «Tự tạo khi có phát sinh trong tháng» nếu kỳ đó không còn phiếu nào. Sau đó ghi lại cho đúng NCC: nhập tay, hoặc bấm **Bỏ** tệp rồi tải ảnh lên lại.
+- **Nhầm NCC:** ở NCC đã ghi nhầm, xóa các dòng ở trang phiếu ngày, xóa dòng Thuế HĐ ở tab **Hóa đơn** (nếu có), rồi ở tab **Đối chiếu** xóa kỳ mang ghi chú «Tự tạo khi có phát sinh trong tháng» nếu kỳ đó không còn phiếu nào. Sau đó ghi lại cho đúng NCC: nhập tay, hoặc bấm **Bỏ** tệp rồi tải ảnh lên lại.
 - **Phiếu nằm trước một kỳ đối chiếu đã có** (đã ghi mà chưa vào công nợ; trang của tệp nêu cách sửa này khi nó có tác dụng): kỳ chỉ nối tiếp về sau, nên phiếu cũ hơn không tự có kỳ. Nếu trang báo có kỳ **đã ký** thì cần admin gỡ ký trước; nếu báo ngày của dòng **không sau ngày chốt số dư đầu kỳ** thì để nguyên, vì phiếu đó coi như đã nằm trong số dư.
   1. Ở tab **Đối chiếu** của cặp, xóa các kỳ nằm sau ngày của phiếu và nhớ lại từ ngày, tới ngày của chúng.
   2. Ở trang phiếu ngày, mở dòng cũ đó và lưu lại. Hệ thống tạo kỳ của tháng đó và đưa các dòng có giá vào công nợ.

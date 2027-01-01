@@ -21,7 +21,7 @@ interface Props {
   pairs: ProjectPairRow[];
   /** Hiện cột nợ TT/HĐ (người dùng có quyền đọc cong-no-vt). */
   debtVisible: boolean;
-  /** Hiện liên kết tab Thanh toán (cùng điều kiện với layout NCC). */
+  /** Hiện liên kết tab Hóa đơn và Thanh toán (cùng điều kiện với layout NCC). */
   showPaymentLink: boolean;
   /** NCC chưa có hoạt động ở công trình — để mở cặp mới (nhập phiếu đầu tiên). */
   otherSuppliers: { id: number; name: string }[];
@@ -127,7 +127,10 @@ export function ProjectPairTable({ projectId, pairs, debtVisible, showPaymentLin
                     <Link href={pairHref(r.supplierId, "chot-ky")} className="text-primary hover:underline">Chốt kỳ</Link>
                     <Link href={pairHref(r.supplierId, "doi-chieu")} className="text-primary hover:underline">Đối chiếu</Link>
                     {showPaymentLink && (
-                      <Link href={pairHref(r.supplierId, "thanh-toan")} className="text-primary hover:underline">Thanh toán</Link>
+                      <>
+                        <Link href={pairHref(r.supplierId, "hoa-don")} className="text-primary hover:underline">Hóa đơn</Link>
+                        <Link href={pairHref(r.supplierId, "thanh-toan")} className="text-primary hover:underline">Thanh toán</Link>
+                      </>
                     )}
                   </div>
                 </td>

@@ -57,7 +57,7 @@ export function DeliveryVatSection({ printedRate, docDate, value, onChange, prob
       {docDate && (
         <p className="text-xs text-muted-foreground">
           Ghi một bút toán Thuế HĐ vào ngày {isoToDmy(docDate)} (ngày của chứng từ); khi có hóa đơn GTGT thật, kế toán sửa
-          số hóa đơn ở tab Thanh toán của NCC (Vật tư – Nhà cung cấp).
+          dòng này ở tab Hóa đơn của NCC (Vật tư – Nhà cung cấp).
         </p>
       )}
       {problems.length > 0 && <p className="text-xs text-destructive">{problems.join(", ")}</p>}

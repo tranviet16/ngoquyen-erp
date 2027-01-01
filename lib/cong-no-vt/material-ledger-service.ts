@@ -9,23 +9,26 @@ import { LedgerService, type LedgerWriteClient } from "@/lib/ledger/ledger-servi
 import type { MonthlyByPartyRow } from "@/lib/ledger/ledger-types";
 import { assertMaterialTypeWritable, collectSupplierIds, lockSuppliers } from "@/lib/vat-tu-ncc/period-lock";
 import { MISSING_PROJECT_MESSAGE, requireProjectId } from "@/lib/vat-tu-ncc/pair-scope";
-import { refreezeSignedPeriodsFrom, type LockedEditTx } from "@/lib/vat-tu-ncc/locked-delivery-edit";
-import { formatDmy } from "@/lib/vat-tu-ncc/period-bounds";
-import { toBusinessDateFromInput, toBusinessDateUtc } from "@/lib/ledger/business-date";
+import { toBusinessDateFromInput } from "@/lib/ledger/business-date";
 import { computeTotals } from "@/lib/ledger/compute-totals";
-import { AUTO_GENERATED_GUARD, TRANSACTION_TYPE_LABELS } from "@/lib/ledger/transaction-classification";
+import { AUTO_GENERATED_GUARD } from "@/lib/ledger/transaction-classification";
 import { parseReportWindow, type ReportWindow } from "@/lib/ledger/report-period";
 import { transactionSchema, openingBalanceSchema } from "./schemas";
 import type { TransactionInput, OpeningBalanceInput } from "./schemas";
 import { assertNoBankRepeat, paymentFactsOf } from "./bank-payment-repeat-guard";
 import { MATERIAL_LEDGER_PATHS as REVALIDATE_PATHS } from "./material-ledger-paths";
+import {
+  LONG_TX_OPTIONS,
+  assertLiveMaterialRow,
+  describeAdminLedgerWrite,
+  mergeTransactionPatch,
+  refreezeTouchedPairs,
+  type LedgerRow,
+} from "./material-ledger-write-helpers";
 
 const service = new LedgerService("material");
 /** Chỉ dùng sau `requireActiveAdmin` + xác nhận của admin (xem LockedLedgerOverride). */
 const adminOverrideService = new LedgerService("material", { adminOverride: true });
-
-/** Giao dịch bulk chạm nhiều dòng + khoá advisory → cần thời gian dài hơn mặc định 5s. */
-const LONG_TX_OPTIONS = { timeout: 60_000, maxWait: 10_000 } as const;
 
 /**
  * Sổ vật tư theo cặp NCC × công trình: chặn sớm (trước transaction) dòng bulk thiếu công trình —
@@ -74,29 +77,7 @@ export interface ManualLedgerWriteOptions extends LockedLedgerOverride {
   confirmedBankLedgerIds?: number[];
 }
 
-type LedgerPlace = { partyId: number; projectId: number | null; date: Date; transactionType: string };
-
 const placeSelect = { partyId: true, projectId: true, date: true, transactionType: true } as const;
-
-/** Đông cứng lại kỳ đã ký của mọi cặp bị đụng (chỗ cũ + chỗ mới), mỗi cặp từ ngày sớm nhất. */
-async function refreezeTouchedPairs(client: LockedEditTx, places: LedgerPlace[], reason: string, adminUserId: string) {
-  const fromByPair = new Map<string, { supplierId: number; projectId: number; date: Date }>();
-  for (const p of places) {
-    const projectId = requireProjectId(p.projectId);
-    const key = `${p.partyId}|${projectId}`;
-    const prev = fromByPair.get(key);
-    if (!prev || p.date < prev.date) fromByPair.set(key, { supplierId: p.partyId, projectId, date: p.date });
-  }
-  for (const p of fromByPair.values()) {
-    await refreezeSignedPeriodsFrom(client, p.supplierId, p.projectId, p.date, { reason, adminUserId });
-  }
-}
-
-/** Lý do đông cứng lại (ghi vào audit của bảng đối chiếu). */
-function describeAdminLedgerWrite(verb: string, place: LedgerPlace, id: number) {
-  const label = TRANSACTION_TYPE_LABELS[place.transactionType as keyof typeof TRANSACTION_TYPE_LABELS] ?? place.transactionType;
-  return `Admin ${verb} ${label} ngày ${formatDmy(toBusinessDateUtc(place.date))} (#${id}) trong giai đoạn khoá`;
-}
 
 /** Số liệu so trùng của một đầu vào đã parse, tổng tính như lúc ghi (`LedgerService`). */
 function paymentFactsOfInput(data: TransactionInput) {
@@ -173,43 +154,6 @@ export async function softDeleteMaterialTransactions(ids: number[]) {
   await requireReleasedModuleRequest("cong-no-vt", { minLevel: "edit", scope: "module" });
   for (const id of ids) await service.softDelete(id);
   revalidateAll(records.map((record) => record.partyId));
-}
-
-type LedgerRow = Prisma.LedgerTransactionGetPayload<object>;
-
-/** Dòng sổ vật tư còn sống, hoặc lỗi "không tồn tại". */
-function assertLiveMaterialRow<T extends { ledgerType: string; deletedAt: Date | null }>(id: number, row: T | null | undefined): T {
-  if (!row || row.ledgerType !== "material" || row.deletedAt) throw new Error(`Giao dịch #${id} không tồn tại`);
-  return row;
-}
-
-/** Gộp patch vào dòng hiện có rồi kiểm bằng schema của nhập tay. */
-function mergeTransactionPatch(current: LedgerRow, patch: Record<string, unknown>): TransactionInput {
-  const id = current.id;
-  const merged: TransactionInput = {
-    date: (patch.date as string | undefined) ?? current.date.toISOString(),
-    transactionType: (patch.transactionType as TransactionInput["transactionType"]) ?? (current.transactionType as TransactionInput["transactionType"]),
-    entityId: (patch.entityId as number | undefined) ?? current.entityId,
-    partyId: (patch.partyId as number | undefined) ?? current.partyId,
-    projectId: requireProjectId(
-      "projectId" in patch ? (patch.projectId as number | null) : current.projectId,
-      `Giao dịch #${id}`,
-    ),
-    itemId: "itemId" in patch ? (patch.itemId as number | null) : current.itemId,
-    amountTt: "amountTt" in patch ? String(patch.amountTt ?? "0") : current.amountTt.toString(),
-    vatPctTt: "vatPctTt" in patch ? String(patch.vatPctTt ?? "0") : current.vatPctTt.toString(),
-    amountHd: "amountHd" in patch ? String(patch.amountHd ?? "0") : current.amountHd.toString(),
-    vatPctHd: "vatPctHd" in patch ? String(patch.vatPctHd ?? "0") : current.vatPctHd.toString(),
-    invoiceNo: "invoiceNo" in patch ? (patch.invoiceNo as string | null) : current.invoiceNo,
-    invoiceDate: "invoiceDate" in patch
-      ? (patch.invoiceDate as string | null)
-      : current.invoiceDate?.toISOString() ?? null,
-    content: "content" in patch ? (patch.content as string | null) : current.content,
-    status: (patch.status as TransactionInput["status"]) ?? (current.status as TransactionInput["status"]),
-    note: "note" in patch ? (patch.note as string | null) : current.note,
-  };
-
-  return transactionSchema.parse(merged);
 }
 
 /**

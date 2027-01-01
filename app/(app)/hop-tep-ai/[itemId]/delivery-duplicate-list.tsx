@@ -7,7 +7,7 @@
  *   - "Sổ đã có — để so sánh": sổ có dòng cùng NCC, ngày, vật tư nhưng khác số lượng hay công trình; chỉ để nhìn.
  */
 
-import type { DeliveryDuplicate } from "@/lib/hop-tep-ai/delivery-duplicate-match";
+import { vatTargetText, type DeliveryDuplicate } from "@/lib/hop-tep-ai/delivery-duplicate-match";
 import { formatPlain, isoToDmy } from "@/lib/hop-tep-ai/delivery-draft";
 import type { LedgerComparison } from "@/lib/hop-tep-ai/delivery-review-submit";
 import type { ReviewCatalog } from "@/lib/hop-tep-ai/delivery-slip-state";
@@ -120,8 +120,7 @@ export function duplicateText(d: DeliveryDuplicate, manySlips: boolean, catalog:
       + `${several ? "Dòng đó đã gồm phiếu nào thì bỏ qua phiếu đó" : `Nếu dòng đó đã gồm phiếu này, ${orSkip}`}; chỉ tick khi chắc chắn là lần giao khác.`;
   }
   if (d.kind === "vat") {
-    const amount = d.amount !== null ? `, ${formatPlain(Number(d.amount))} đ` : "";
-    return `${which}Công nợ NCC đã có dòng Thuế HĐ #${d.targetId}${on} (số hóa đơn «${d.source || "—"}»${amount}) trong cùng tháng với chứng từ. `
+    return `${which}${vatTargetText(d)} trong cùng tháng với chứng từ. `
       + "Chỉ tick khi chắc chắn đây là khoản thuế khác; nếu là cùng khoản thuế, bỏ chọn ghi thuế GTGT.";
   }
   return `${which}Dòng ${lineNumbers(first.lineIndexes)} trùng phiếu ngày #${d.targetId} (${d.source}): ${itemName(d.itemId, catalog)}, SL ${formatPlain(Number(d.qty))}${on}. `

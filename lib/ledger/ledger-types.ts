@@ -18,6 +18,8 @@ export interface LedgerTransactionInput {
   // HĐ
   amountHd: string; // Decimal string
   vatPctHd?: string; // Decimal string, default "0"
+  /** Tiền VAT đúng như hóa đơn; có thì `totalHd = amountHd + vatHd`, không nhân theo `vatPctHd`. */
+  vatHd?: string;
   invoiceNo?: string | null;
   invoiceDate?: string | null;
   content?: string | null;

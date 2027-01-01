@@ -70,7 +70,7 @@ Công trình có từ 2 hợp đồng trở lên với cùng đối tác: băng 
 
 | Hợp đồng NCC / đội | Hợp đồng CĐT |
 |---|---|
-| **Lấy hàng**: các dòng lấy hàng, thuế HĐ và điều chỉnh tăng (TT). Dòng tổng ghi riêng phần thuế HĐ. | **Lũy kế nghiệm thu**: giá trị CĐT của các đợt nghiệm thu (gồm VAT) |
+| **Lấy hàng**: các dòng lấy hàng, thuế HĐ và điều chỉnh tăng (TT). Dòng tổng ghi riêng phần thuế (dòng thuế HĐ và phiếu mặt hàng Thuế GTGT). | **Lũy kế nghiệm thu**: giá trị CĐT của các đợt nghiệm thu (gồm VAT) |
 | **Lấy hóa đơn**: gom theo số hóa đơn. Dòng chưa ghi số HĐ đứng riêng, có câu "N dòng chưa ghi số HĐ". | **Hóa đơn đã xuất**: từ Sổ hóa đơn xuất CĐT (gồm VAT, kể cả hóa đơn điều chỉnh âm) |
 | **Chuyển tiền**: hai cột theo TT và theo HĐ | **Đã nhận**: tiền CĐT trả công ty trừ tiền công ty trả lại CĐT |
 
@@ -85,7 +85,7 @@ Công trình có từ 2 hợp đồng trở lên với cùng đối tác: băng 
 | Số dư đầu kỳ | Số dư ban đầu của cặp trong sổ công nợ |
 | Còn phải trả theo thực tế | Đầu kỳ + lấy hàng − đã chuyển (TT) |
 | Còn phải trả theo hóa đơn | Đầu kỳ + hóa đơn đã lấy − đã chuyển (HĐ) |
-| Hóa đơn còn phải lấy | Lấy hàng **không gồm thuế HĐ** − hóa đơn đã lấy |
+| Hóa đơn còn phải lấy | Lấy hàng **không gồm thuế** − hóa đơn đã lấy **chưa VAT** |
 
 **CĐT** (mọi số gồm VAT): còn phải thu theo nghiệm thu (nghiệm thu − đã nhận), còn phải thu theo hóa đơn (hóa đơn đã xuất − đã nhận), hóa đơn còn phải xuất (nghiệm thu − hóa đơn đã xuất).
 
@@ -95,8 +95,8 @@ Bảng 3 dòng × 2 cột (theo giá trị DT và theo giá trị TT):
 
 | Dòng | NCC / đội | CĐT |
 |---|---|---|
-| Giá trị − lũy kế lấy hàng | lấy hàng **không gồm thuế HĐ** | nghiệm thu |
-| Giá trị − hóa đơn | hóa đơn đã lấy | hóa đơn đã xuất |
+| Giá trị − lũy kế lấy hàng | lấy hàng **không gồm thuế** | nghiệm thu |
+| Giá trị − hóa đơn | hóa đơn đã lấy **chưa VAT** | hóa đơn đã xuất |
 | Giá trị − đã chuyển tiền | **theo số HĐ của các lần thanh toán** | đã nhận |
 
 - Ô ghi "Chưa nhập giá trị (k/N hợp đồng có giá trị)" khi hợp đồng (hoặc một hợp đồng trong nhóm gộp) chưa nhập giá trị ở cột đó. Giá trị 0 vẫn tính là đã nhập.

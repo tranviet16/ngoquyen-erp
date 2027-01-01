@@ -16,6 +16,7 @@ import { LedgerService } from "@/lib/ledger/ledger-service";
 import { parseIsoDateUtc } from "@/lib/ledger/business-date";
 import { periodLabel } from "./period";
 import { resolveQuotePrice } from "./quote-resolver";
+import { isTaxItemName } from "./tax-item";
 import { addDays, latestMarkerOf, validatePeriodBounds, type PeriodRangeDates } from "./period-bounds";
 import { requireProjectId } from "./pair-scope";
 import {
@@ -206,7 +207,8 @@ export async function previewPeriodClose(
         entityName: project?.entity?.name ?? "",
         currentUnitPrice: d.unitPrice == null ? null : Number(d.unitPrice),
         suggestedUnitPrice:
-          resolveQuotePrice(quoteList, d.itemId, d.date) ?? suggestionMap.get(d.itemId) ?? null,
+          // Phiếu thuế không có giá gợi ý: số của lần trước là thuế của hóa đơn khác.
+          isTaxItemName(item?.name) ? null : resolveQuotePrice(quoteList, d.itemId, d.date) ?? suggestionMap.get(d.itemId) ?? null,
       };
     }),
     violations: collectViolations(deliveries, projectMap),

@@ -31,6 +31,7 @@ import { requireProjectId } from "./pair-scope";
 import { addDays } from "./period-bounds";
 import { lockSuppliers } from "./period-lock";
 import { resolveQuote } from "./quote-resolver";
+import { isTaxItemName } from "./tax-item";
 
 /** Khoảng ngày ISO (gồm cả hai đầu); bỏ trống = không giới hạn. */
 export interface QuoteFillRange {
@@ -173,7 +174,8 @@ async function planFill(client: FillClient, supplierId: number, projectId: numbe
       plan.skipped.push({ ...base, reason: "unit_mismatch", detail: `ĐVT phiếu «${s.unit}» khác ĐVT danh mục «${item.unit}» (giá báo giá theo «${item.unit}»)` });
       continue;
     }
-    const quote = resolveQuote(quoteList, s.itemId, s.date);
+    // Báo giá cũ của mặt hàng thuế là số thuế của một hóa đơn khác, không điền cho phiếu này.
+    const quote = isTaxItemName(item?.name) ? null : resolveQuote(quoteList, s.itemId, s.date);
     if (!quote) {
       plan.skipped.push({ ...base, reason: "no_quote", detail: "không có báo giá hiệu lực tại ngày phiếu" });
       continue;
